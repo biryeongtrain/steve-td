@@ -65,7 +65,7 @@ public record Blueprint(
         }
         stats.modules().forEach((module, level) -> lines.add("<aqua>" + module.displayName() + " " + level + "단계</aqua> <gray>"
                 + BlueprintTexts.effect(module, level) + "</gray>"));
-        lines.add("<gray>타워 수 " + slotCost() + "칸</gray>");
+        lines.add("<gray>기본 타워 수 " + slotCost() + "칸</gray>");
         return lines;
     }
 

@@ -21,16 +21,16 @@ class AugmentCatalogStateTest {
     private static final Predicate<AugmentDefinition> ALL = card -> true;
 
     @Test
-    void approvedCatalogHas168NormalNineReserveAndNineTowerCards() {
-        assertEquals(177, AugmentCatalog.definitions().size());
-        assertEquals(168, AugmentCatalog.normalDefinitions().size());
+    void approvedCatalogHas172NormalNineReserveAndNineTowerCards() {
+        assertEquals(181, AugmentCatalog.definitions().size());
+        assertEquals(172, AugmentCatalog.normalDefinitions().size());
         assertEquals(9, AugmentCatalog.reserveDefinitions().size());
         assertEquals(9, AugmentCatalog.normalDefinitions().stream().filter(AugmentDefinition::towerAugment).count());
-        assertEquals(177, AugmentCatalog.definitions().stream().map(AugmentDefinition::id).distinct().count());
+        assertEquals(181, AugmentCatalog.definitions().stream().map(AugmentDefinition::id).distinct().count());
         assertTrue(AugmentCatalog.find("honorable_retirement").isEmpty());
         assertTrue(AugmentCatalog.find("overcapacity_permit").isEmpty());
         assertTrue(AugmentCatalog.find("decisive_delivery").isEmpty());
-        assertEquals(List.of(45L, 80L, 43L), List.of(SILVER, GOLD, PRISMATIC).stream()
+        assertEquals(List.of(46L, 82L, 44L), List.of(SILVER, GOLD, PRISMATIC).stream()
                 .map(rarity -> AugmentCatalog.normalDefinitions().stream().filter(card -> card.rarity() == rarity).count()).toList());
         for (AugmentDefinition card : AugmentCatalog.definitions()) {
             for (String conflict : card.conflicts()) {
@@ -81,10 +81,26 @@ class AugmentCatalogStateTest {
     }
 
     @Test
+    void blueprintProductionIsUnavailableAtRound25IncludingRerollAndTimeout() {
+        PlayerAugmentState state = new PlayerAugmentState(PLAYER);
+        state.initialize(1, AugmentConfig.defaults(), List.of(GOLD, GOLD, GOLD));
+        var offer = state.offer(25, 25, 600, card -> card.id().equals("semiontd:job_blueprint_g1"));
+        assertTrue(offer.cardIds().stream().allMatch(id -> AugmentCatalog.find(id).orElseThrow().reserve()));
+        state.reroll(25, offer.revision(), UUID.randomUUID(), 20, card -> card.id().equals("semiontd:job_blueprint_g1"));
+        assertFalse(state.currentOffer().orElseThrow().cardIds().contains("semiontd:job_blueprint_g1"));
+        state.expire(600, card -> card.id().equals("semiontd:job_blueprint_g1"), card -> AugmentChoice.none(), (card, choice) -> true);
+        assertFalse(state.hasSelected("job_blueprint_g1"));
+        var blueprints = AugmentCatalog.normalDefinitions().stream()
+                .filter(card -> "semion-td:blueprint".equals(card.requiredJobId())).toList();
+        assertEquals(4, blueprints.stream().map(AugmentDefinition::familyKey).distinct().count());
+        assertTrue(blueprints.stream().allMatch(card -> card.conflicts().isEmpty()));
+    }
+
+    @Test
     void allJobCardsKeepStableOwnershipAndMergeValidatedDefaults() {
         var jobs = AugmentCatalog.definitions().stream().filter(card -> card.requiredJobId() != null).toList();
-        assertEquals(126, jobs.size());
-        assertEquals(31, jobs.stream().map(AugmentDefinition::requiredJobId).distinct().count());
+        assertEquals(130, jobs.size());
+        assertEquals(32, jobs.stream().map(AugmentDefinition::requiredJobId).distinct().count());
         for (String job : jobs.stream().map(AugmentDefinition::requiredJobId).distinct().toList()) {
             List<AugmentDefinition> owned = jobs.stream().filter(card -> job.equals(card.requiredJobId())).toList();
             String key = switch (job) {
@@ -102,7 +118,7 @@ class AugmentCatalogStateTest {
                     .map(rarity -> owned.stream().filter(card -> card.rarity() == rarity).count()).toList(), job);
         }
         for (var card : jobs) {
-            assertEquals(Set.of(5, 15, 25), card.milestoneRounds());
+            assertEquals(card.id().equals("semiontd:job_blueprint_g1") ? Set.of(5, 15) : Set.of(5, 15, 25), card.milestoneRounds());
             assertFalse(card.reserve());
         }
         AugmentConfig config = AugmentConfig.fromJson(JsonParser.parseString("{\"parameters\":{\"job_illager_towers_s\":{\"markDamageBonus\":0.35}}}").getAsJsonObject());

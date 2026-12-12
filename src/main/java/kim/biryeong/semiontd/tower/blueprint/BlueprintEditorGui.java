@@ -157,9 +157,9 @@ public final class BlueprintEditorGui extends SimpleGui {
     }
 
     private GuiElementBuilder summary(BlueprintStats stats) {
-        long price = BlueprintPricing.price(stats);
         return new GuiElementBuilder(Items.MAP)
-                .setName(text("가격 " + price + " · 타워 수 " + BlueprintPricing.slotCost(price), ChatFormatting.GREEN))
+                .setName(text(BlueprintTexts.purchaseSummary(stats, gameManager.playableGame(player.getUUID())
+                        .flatMap(game -> game.playerLane(player.getUUID())).orElse(null)), ChatFormatting.GREEN))
                 .addLoreLineRaw(text(BlueprintTexts.basicDps(stats)
                         + " (" + damageTypeName(stats.damageType()) + ")", ChatFormatting.WHITE))
                 .addLoreLineRaw(text("체력 " + BlueprintTexts.num(stats.maxHealth()) + " · 사거리 " + BlueprintTexts.num(stats.range()), ChatFormatting.WHITE))

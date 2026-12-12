@@ -66,6 +66,25 @@ class IncomeTowerBalanceTest {
     }
 
     @Test
+    void earlyInvasionUnitsLoseTwentyPercentStatsWithoutEconomyChanges() {
+        SummonConfig defaults = SummonConfig.defaultConfig();
+        String[] ids = {"goblin_scout", "elf_assassin", "dark_priest"};
+        double[] health = {36, 72, 80};
+        double[] damage = {2, 5.6, 6.4};
+        long[] costs = {35, 110, 140};
+        long[] income = {2, 5, 6};
+        for (int i = 0; i < ids.length; i++) {
+            var unit = defaults.summons().get(ids[i]);
+            assertEquals(health[i], unit.maxHealth(), 1.0e-9);
+            assertEquals(damage[i], unit.attackDamage(), 1.0e-9);
+            assertEquals(costs[i], unit.emeraldCost());
+            assertEquals(income[i], unit.incomeGain());
+        }
+        assertEquals(460, defaults.summons().get("siege_golem").maxHealth());
+        assertEquals(40, defaults.summons().get("siege_golem").attackDamage());
+    }
+
+    @Test
     void everyIncomeTowerUnitHasAnInvasionModelInTheDefaults() {
         SummonConfig defaults = SummonConfig.defaultConfig();
         for (String id : IncomeTowerBalance.UNIT_IDS) {

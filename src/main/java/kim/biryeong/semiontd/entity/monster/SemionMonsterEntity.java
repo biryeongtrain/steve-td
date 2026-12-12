@@ -94,8 +94,6 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
     private int revealedUntilTick;
     private boolean stealthVisualApplied;
     private float visibleScale = 1.0F;
-    /** 타워·마왕 어그로를 모두 무시하고 레인 끝의 보스만 노립니다. */
-    private boolean ignoresDefenses;
 
     public SemionMonsterEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -294,9 +292,6 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         if (runtimeMonster == null) {
             return true;
         }
-        if (ignoresDefenses && (target instanceof ServerPlayer || target instanceof LaneDefenseEntity)) {
-            return false;
-        }
         double targetSearchRange = defenseTargetSearchRange();
         double leashRangeSqr = targetSearchRange * targetSearchRange;
         if (target instanceof ServerPlayer player) {
@@ -436,17 +431,9 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         }
     }
 
-    public void setIgnoresDefenses(boolean ignoresDefenses) {
-        this.ignoresDefenses = ignoresDefenses;
-    }
-
-    public boolean ignoresDefenses() {
-        return ignoresDefenses;
-    }
-
     /** 이 몬스터가 레인을 지키는 대상(타워·마왕)을 때릴 수 있는지. 사거리 제한 없이 범위 공격에 씁니다. */
     public boolean canDamageDefense(LivingEntity target) {
-        if (runtimeMonster == null || target == null || !target.isAlive() || target.isRemoved() || ignoresDefenses) {
+        if (runtimeMonster == null || target == null || !target.isAlive() || target.isRemoved()) {
             return false;
         }
         if (target instanceof ServerPlayer player) {

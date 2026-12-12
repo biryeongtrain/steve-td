@@ -170,6 +170,7 @@ public final class ProductionTowerService {
     public static long placementCost(PlayerLane lane, TowerType type) {
         long cost = WarlockTower.placementCost(lane, type, Math.max(0, type.mineralCost()));
         cost = PirateAugments.placementCost(lane, type, cost);
+        cost = kim.biryeong.semiontd.tower.blueprint.BlueprintAugments.placementCost(lane, type, cost);
         return lane != null && ArmyStates.hasFreeStarter(lane.ownerPlayer(), type) ? 0 : Math.max(0, cost);
     }
 

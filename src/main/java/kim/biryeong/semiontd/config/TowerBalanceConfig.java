@@ -1527,6 +1527,9 @@ public record TowerBalanceConfig(
         putAbilities(abilities, kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID, Map.ofEntries(
                 Map.entry("priceScale", 16.5),
                 Map.entry("priceExponent", 1.6),
+                Map.entry("earlyDiscountRatio", 0.30),
+                Map.entry("earlyDiscountFullPrice", 150.0),
+                Map.entry("earlyDiscountEndPrice", 350.0),
                 Map.entry("dpsUnit", 8.0),
                 Map.entry("healthUnit", 88.0),
                 Map.entry("rangePivot", 6.0),
@@ -2019,6 +2022,12 @@ public record TowerBalanceConfig(
         validateFrostAbilities();
         validatePetAbilities();
         String blueprint = kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID;
+        validateRatios(blueprint, "earlyDiscountRatio");
+        validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice");
+        if (ability(blueprint, "earlyDiscountEndPrice", 350.0)
+                <= ability(blueprint, "earlyDiscountFullPrice", 150.0)) {
+            throw new IllegalArgumentException("Blueprint discount end price must exceed its full discount price.");
+        }
         validatePositive(blueprint, "summon.powerWeight", "summon.statRatio");
         validateIntegral(blueprint, false, "summon.count", "summon.intervalTicks",
                 "summon.durationTicks", "summon.minimumPricePerLevel");

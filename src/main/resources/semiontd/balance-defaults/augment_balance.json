@@ -401,6 +401,20 @@
       "maxCharges": 3,
       "allFailedScoreLoss": 3
     },
+    "semiontd:job_blueprint_s": {
+      "maxModuleKinds": 2,
+      "everyAttacks": 3
+    },
+    "semiontd:job_blueprint_g1": {
+      "discountRatio": 0.3
+    },
+    "semiontd:job_blueprint_g2": {
+      "radius": 4,
+      "maxModuleLevel": 2
+    },
+    "semiontd:job_blueprint_p": {
+      "slotReduction": 1
+    },
     "semiontd:job_body_s": {},
     "semiontd:job_body_g1": {
       "normalBeats": 2

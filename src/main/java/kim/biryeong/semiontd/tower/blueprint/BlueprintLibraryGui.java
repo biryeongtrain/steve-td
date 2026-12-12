@@ -40,7 +40,6 @@ public final class BlueprintLibraryGui extends SimpleGui {
             int index = i;
             BlueprintDesign design = designs.get(i);
             BlueprintStats stats = design.stats();
-            long price = BlueprintPricing.price(stats);
             Optional<String> invalid = BlueprintPricing.validate(stats)
                     .or(() -> BlueprintVisuals.find(design.visualSourceId()).isEmpty()
                             ? Optional.of("고를 수 없는 겉모습") : Optional.empty());
@@ -48,7 +47,8 @@ public final class BlueprintLibraryGui extends SimpleGui {
                             .map(option -> BlueprintVisuals.icon(option.visual()))
                             .orElse(new net.minecraft.world.item.ItemStack(Items.PAPER)))
                     .setName(text((i + 1) + ". " + design.name(), invalid.isEmpty() ? ChatFormatting.AQUA : ChatFormatting.RED))
-                    .addLoreLineRaw(text("가격 " + price + " · 타워 수 " + BlueprintPricing.slotCost(price), ChatFormatting.GREEN))
+                    .addLoreLineRaw(text(BlueprintTexts.purchaseSummary(stats, gameManager.playableGame(player.getUUID())
+                            .flatMap(game -> game.playerLane(player.getUUID())).orElse(null)), ChatFormatting.GREEN))
                     .addLoreLineRaw(text(BlueprintTexts.basicDps(stats) + " · 체력 "
                             + BlueprintTexts.num(stats.maxHealth()) + " · 사거리 " + BlueprintTexts.num(stats.range()), ChatFormatting.WHITE));
             if (stats.targetPriority() != BlueprintTargetPriority.FIRST) {

@@ -271,7 +271,7 @@ public final class BalanceFieldRegistry {
                     "otherDamagePenalty", "overflowRatio", "overkillRatio", "penaltyPerStack", "powerPerTier", "quickDamageBonus",
                     "redirectRatio", "refundRatio", "repeatDamageRatio", "reviveHealthRatio", "rewardBonus", "scalePerClone",
                     "secondaryRatio", "slow", "statBonus", "statRatio", "statReversalChance", "transferRatio", "upgradeCostBonus", "vanguardDamagePenalty",
-                    "vanguardDamageReduction", "waitReduction", "weaponDamageBonus" -> "ratio";
+                    "vanguardDamageReduction", "waitReduction", "weaponDamageBonus", "discountRatio" -> "ratio";
             case "castInterval", "neighborCount" -> "count";
             default -> AugmentConfig.parameterLimits(key).integer() ? "count" : null;
         };
@@ -289,6 +289,11 @@ public final class BalanceFieldRegistry {
             case "statReversalChance" -> "실패 능력치 반전 확률";
             case "amount" -> "보상 수량";
             case "radius" -> "효과 반경";
+            case "discountRatio" -> "건설 할인율";
+            case "maxModuleKinds" -> "원본 모듈 종류 상한";
+            case "maxModuleLevel" -> "복사 모듈 단계 상한";
+            case "slotReduction" -> "사용 슬롯 감소량";
+            case "everyAttacks" -> "발동에 필요한 기본 공격 수";
             case "maxTargets", "targetCount", "targets" -> "최대 대상 수";
             case "maxStacks" -> "최대 중첩 수";
             case "damagePerHitCap" -> "한 번에 받는 피해 상한";

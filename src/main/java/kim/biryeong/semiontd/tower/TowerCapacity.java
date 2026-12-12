@@ -1,6 +1,9 @@
 package kim.biryeong.semiontd.tower;
 
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
+import kim.biryeong.semiontd.augment.AugmentSnapshot;
+import kim.biryeong.semiontd.tower.blueprint.BlueprintAugments;
+import kim.biryeong.semiontd.tower.blueprint.BlueprintTowers;
 import kim.biryeong.semiontd.tower.augment.AugmentTowers;
 
 public final class TowerCapacity {
@@ -24,6 +27,12 @@ public final class TowerCapacity {
     }
 
     public static int slotCost(Tower tower) {
-        return tower == null ? 1 : Math.max(0, tower.slotWeight()) * slotCost(tower.type());
+        return tower == null ? 1 : Math.max(0, tower.slotWeight())
+                * slotCost(tower.type(), tower.isTemporaryCopy() ? AugmentSnapshot.none() : tower.augmentSnapshot());
+    }
+
+    public static int slotCost(TowerType type, AugmentSnapshot snapshot) {
+        int base = slotCost(type);
+        return BlueprintTowers.isBlueprintTower(type) ? BlueprintAugments.slotCost(base, snapshot) : base;
     }
 }

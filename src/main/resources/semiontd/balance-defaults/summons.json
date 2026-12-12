@@ -1435,10 +1435,10 @@
       "enabled": true,
       "emeraldCost": 35,
       "incomeGain": 2,
-      "maxHealth": 45.0,
+      "maxHealth": 36.0,
       "armor": 0.0,
       "resistance": 0.0,
-      "attackDamage": 2.5,
+      "attackDamage": 2.0,
       "attackKind": "MELEE",
       "damageType": "PHYSICAL",
       "entityTypeId": "minecraft:zombie",
@@ -1467,10 +1467,10 @@
       "enabled": true,
       "emeraldCost": 110,
       "incomeGain": 5,
-      "maxHealth": 90.0,
+      "maxHealth": 72.0,
       "armor": 1.0,
       "resistance": 4.0,
-      "attackDamage": 7.0,
+      "attackDamage": 5.6,
       "attackKind": "MELEE",
       "damageType": "PHYSICAL",
       "entityTypeId": "minecraft:zombie",
@@ -1498,10 +1498,10 @@
       "enabled": true,
       "emeraldCost": 140,
       "incomeGain": 6,
-      "maxHealth": 100.0,
+      "maxHealth": 80.0,
       "armor": 1.0,
       "resistance": 8.0,
-      "attackDamage": 8.0,
+      "attackDamage": 6.4,
       "attackKind": "RANGED",
       "damageType": "MAGIC",
       "entityTypeId": "minecraft:zombie",
@@ -1709,7 +1709,7 @@
         "PASSIVE"
       ],
       "description": [
-        "타워와 마왕의 어그로를 모두 무시하고 곧장 보스(철골렘)를 두들깁니다."
+        "높은 방어력과 묵직한 근접 공격으로 타워를 돌파합니다."
       ],
       "abilityValues": {}
     },

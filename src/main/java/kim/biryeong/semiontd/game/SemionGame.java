@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.game;
 
+import kim.biryeong.semiontd.augment.AugmentSnapshot;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -738,11 +740,13 @@ public final class SemionGame {
     }
 
     public boolean canFitTower(UUID playerId, TowerType towerType) {
-        return towerCapacityUsed(playerId) + TowerCapacity.slotCost(towerType) <= towerLimitForPlayer(playerId);
+        return towerCapacityUsed(playerId) + TowerCapacity.slotCost(towerType,
+                playerLane(playerId).map(PlayerLane::augmentSnapshot).orElse(AugmentSnapshot.none())) <= towerLimitForPlayer(playerId);
     }
 
     public boolean canFitUpgrade(UUID playerId, TowerType currentType, TowerType targetType) {
-        int capacityIncrease = TowerCapacity.slotCost(targetType) - TowerCapacity.slotCost(currentType);
+        var snapshot = playerLane(playerId).map(PlayerLane::augmentSnapshot).orElse(AugmentSnapshot.none());
+        int capacityIncrease = TowerCapacity.slotCost(targetType, snapshot) - TowerCapacity.slotCost(currentType, snapshot);
         return capacityIncrease <= 0
                 || towerCapacityUsed(playerId) + capacityIncrease <= towerLimitForPlayer(playerId);
     }

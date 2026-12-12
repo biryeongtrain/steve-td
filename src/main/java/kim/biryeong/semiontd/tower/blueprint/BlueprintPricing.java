@@ -17,7 +17,8 @@ import kim.biryeong.semiontd.entity.monster.DamageType;
  *   가격  = priceScale × P^priceExponent   (priceStep 단위로 반올림, 최소 minimumPrice)
  * </pre>
  * 기본 계수는 기존 빌더 타워의 가격대별 중앙값(가격 50·130·260 → 초당 피해 8·16.7·26.7, 체력 88·140·200)에
- * 맞췄습니다. 같은 가격이면 기존 타워 중앙값쯤의 위력이 나오고, 지수가 1보다 커서 세게 만들수록 값이 가파르게 오릅니다.
+ * 맞췄습니다. 저가 설계도는 최대 30% 할인하고, 기존 가격 150~350 구간에서 할인율을 선형으로 줄입니다.
+ * 지수가 1보다 커서 세게 만들수록 값이 가파르게 오릅니다.
  * 계수는 모두 {@link BlueprintTowers#CONFIG_ID} 아래 능력 값이라 설정에서 바꿀 수 있습니다.
  */
 public final class BlueprintPricing {
@@ -27,17 +28,29 @@ public final class BlueprintPricing {
     /** 이 능력치로 만든 타워의 설치 가격(다이아). */
     public static long price(BlueprintStats stats) {
         double power = power(stats);
-        long price = roundedPrice(power);
+        long price = discountedPrice(roundedPrice(power));
         int summonLevel = stats.level(BlueprintModule.SUMMON);
         if (summonLevel > 0) {
             long minimumSurcharge = (long) value("summon.minimumPricePerLevel") * summonLevel;
-            price = Math.max(price, roundedPrice(power - summonPower(stats)) + minimumSurcharge);
+            price = Math.max(price, discountedPrice(roundedPrice(power - summonPower(stats))) + minimumSurcharge);
         }
         return price;
     }
 
     private static long roundedPrice(double power) {
         double raw = value("priceScale") * Math.pow(Math.max(0.0, power), value("priceExponent"));
+        return roundPrice(raw);
+    }
+
+    /** 할인 전 가격으로 구간을 결정하며, 소환의 최소 추가 가격은 할인 뒤에도 보존합니다. */
+    static long discountedPrice(long price) {
+        double full = value("earlyDiscountFullPrice");
+        double end = value("earlyDiscountEndPrice");
+        double weight = Math.clamp((end - price) / (end - full), 0.0, 1.0);
+        return roundPrice(price * (1.0 - value("earlyDiscountRatio") * weight));
+    }
+
+    private static long roundPrice(double raw) {
         double step = Math.max(1.0, value("priceStep"));
         long rounded = Math.round(raw / step) * (long) step;
         return Math.max((long) value("minimumPrice"), rounded);

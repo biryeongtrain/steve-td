@@ -45,11 +45,33 @@ class BlueprintPricingTest {
     }
 
     @Test
-    void priceMatchesTheMedianTowerOfEachCostBracket() {
+    void earlyDesignsDiscountTheMedianBasedPrice() {
         // 기존 빌더 타워 가격대별 중앙값: 가격 50·130·260 → 체력 88·140·200, 초당 피해 8·16.7·26.7, 사거리 5.5·6.25·7.
-        assertBetween(40, 60, BlueprintPricing.price(stats(88, 8.0, 5.5)));
-        assertBetween(110, 150, BlueprintPricing.price(stats(140, 16.7, 6.25)));
-        assertBetween(230, 300, BlueprintPricing.price(stats(200, 26.7, 7.0)));
+        assertEquals(30, BlueprintPricing.price(stats(88, 8.0, 5.5)));
+        assertEquals(95, BlueprintPricing.price(stats(140, 16.7, 6.25)));
+        assertEquals(270, BlueprintPricing.price(stats(200, 26.7, 7.0)));
+    }
+
+    @Test
+    void discountTapersWithoutPriceInversionsAndPreservesRoundingAndMinimum() {
+        long[] original = {10, 50, 95, 130, 150, 200, 250, 300, 350, 500};
+        long[] expected = {10, 35, 65, 90, 105, 155, 215, 280, 350, 500};
+        for (int i = 0; i < original.length; i++) {
+            assertEquals(expected[i], BlueprintPricing.discountedPrice(original[i]));
+        }
+        long previous = 0;
+        for (long price = 10; price <= 1000; price += 5) {
+            long discounted = BlueprintPricing.discountedPrice(price);
+            assertTrue(discounted >= previous && discounted >= 10 && discounted % 5 == 0);
+            if (price >= 350) assertEquals(price, discounted);
+            previous = discounted;
+        }
+        assertEquals(65, BlueprintPricing.price(stats(150, 10, 6)));
+        TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 0.0)));
+        assertEquals(95, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
+        assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 1.1))));
+        assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountEndPrice", 150.0))));
+        assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountFullPrice", 400.0))));
     }
 
     @Test
@@ -260,15 +282,11 @@ class BlueprintPricingTest {
                 "Lifesteal heals from damage dealt, so it is priced on the offense side.");
     }
 
-    private static void assertBetween(long min, long max, long actual) {
-        assertTrue(actual >= min && actual <= max, "Expected " + min + ".." + max + " but was " + actual);
-    }
-
     @Test
     void summonsPayForBaseHealthAndDamageButNotInheritedModules() {
         BlueprintStats plain = stats(300, 0, 6);
-        assertEquals(115, BlueprintPricing.price(plain));
-        long[] expected = {190, 250, 270};
+        assertEquals(80, BlueprintPricing.price(plain));
+        long[] expected = {145, 215, 240};
         double[] powerRatios = {0.35, 0.60, 0.675};
         for (int level = 1; level <= 3; level++) {
             BlueprintStats summoned = plain.withModules(Map.of(BlueprintModule.SUMMON, level), BlueprintTargetPriority.FIRST);

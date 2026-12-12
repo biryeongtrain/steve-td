@@ -11,6 +11,14 @@ public final class BlueprintTexts {
         return "기본 초당 피해 " + num(stats.damagePerSecond());
     }
 
+    public static String purchaseSummary(BlueprintStats stats, kim.biryeong.semiontd.game.PlayerLane lane) {
+        long price = BlueprintPricing.price(stats);
+        long payment = BlueprintAugments.placementCost(lane, stats, price, price);
+        int slots = BlueprintAugments.slotCost(BlueprintPricing.slotCost(price),
+                lane == null ? kim.biryeong.semiontd.augment.AugmentSnapshot.none() : lane.augmentSnapshot());
+        return "가격 " + payment + (payment == price ? "" : " (정가 " + price + ")") + " · 타워 수 " + slots;
+    }
+
     public static String effect(BlueprintModule module, int level) {
         return switch (module) {
             case MULTISHOT -> "추가 대상 " + whole(module.value("extraTargets", level)) + " · 피해 " + pct(module.value("damageRatio", level));

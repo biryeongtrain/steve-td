@@ -38,9 +38,9 @@ public final class BlueprintService {
             messages.add("설계도를 계정에 저장하지 못했습니다. 이번 접속 동안만 남습니다.");
         }
         BlueprintStats stats = design.stats();
-        long price = BlueprintPricing.price(stats);
-        messages.add("설계도 '" + BlueprintStates.sanitizeName(design.name()) + "'를 저장했습니다. 가격 " + price
-                + ", 타워 수 " + BlueprintPricing.slotCost(price) + " (" + updated.size() + "번)");
+        messages.add("설계도 '" + BlueprintStates.sanitizeName(design.name()) + "'를 저장했습니다. "
+                + BlueprintTexts.purchaseSummary(stats, gameManager.playableGame(player.getUUID())
+                        .flatMap(game -> game.playerLane(player.getUUID())).orElse(null)) + " (" + updated.size() + "번)");
         activeParticipant(player, gameManager).ifPresent(participant -> {
             BlueprintStates.Creation creation = BlueprintStates.create(participant.uuid(), design.name(), stats,
                     design.visualSourceId());

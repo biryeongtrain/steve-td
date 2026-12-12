@@ -29,6 +29,102 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 public final class BlueprintBuilderGameTest {
+    @GameTest
+    public void blueprintDiscountAndCompressionSharePurchaseAndDisplayRules(GameTestHelper context) {
+        UUID owner = UUID.randomUUID();
+        SemionGame game = new SemionGame(EconomyConfig.defaultConfig(), WaveConfig.defaultConfig(),
+                SyntheticArenaFactory.create(context.getLevel(), context.absolutePos(BlockPos.ZERO)));
+        try {
+            require(game.selectJob(owner, BlueprintTowerJob.ID), "Select blueprint builder.");
+            require(game.start(context.getLevel().getServer(), new ParticipantSelectionPlan(MatchMode.NORMAL,
+                    List.of(new AssignedParticipant(owner, "blueprint-economy", TeamId.RED, 1)), java.util.Set.of(), 1)), "Start test match.");
+            PlayerLane lane = game.playerLane(owner).orElseThrow();
+            var economy = game.players().get(owner).economy();
+            economy.addMineral(10000);
+            String visual = BlueprintVisuals.options().getFirst().sourceTowerId();
+            var modules = new java.util.LinkedHashMap<kim.biryeong.semiontd.tower.blueprint.BlueprintModule, Integer>();
+            modules.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.SLOW, 1);
+            modules.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.ARMOR, 1);
+            BlueprintStats stats = new BlueprintStats(200, 20, 20, 6, 25, DamageType.PHYSICAL)
+                    .withModules(modules, kim.biryeong.semiontd.tower.blueprint.BlueprintTargetPriority.FIRST);
+            Blueprint design = BlueprintStates.create(owner, "원본", stats, visual).blueprint();
+            var reversed = new java.util.LinkedHashMap<kim.biryeong.semiontd.tower.blueprint.BlueprintModule, Integer>();
+            reversed.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.ARMOR, 1);
+            reversed.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.SLOW, 1);
+            Blueprint renamed = BlueprintStates.create(owner, "다른 이름", stats.withModules(reversed, stats.targetPriority()),
+                    BlueprintVisuals.options().getLast().sourceTowerId()).blueprint();
+            require(design.slotCost() == 2, "Fixture must occupy two undiscounted slots.");
+            long price = design.price();
+            require(ProductionTowerService.placeTower(game, owner, emptyPosition(lane), design.towerId()) == TowerPlacementResult.SUCCESS, "Build first tower at full price.");
+            Tower original = lane.towers().getFirst();
+            lane.assignAugmentSnapshot(snapshot("job_blueprint_g1"));
+            long quote = Math.round(price * .7);
+            require(ProductionTowerService.placementCost(lane, renamed.towerType()) == quote, "Names, appearance and module order do not evade same-design matching.");
+            require(original.paidMineralCost() == price, "Selection cannot refund previous purchases.");
+            original.syncHealth(0);
+            require(ProductionTowerService.placementCost(lane, renamed.towerType()) == quote, "A combat-dead permanent tower still qualifies.");
+            long before = economy.mineral();
+            require(ProductionTowerService.placeTower(game, owner, emptyPosition(lane), renamed.towerId()) == TowerPlacementResult.SUCCESS, "Build discounted tower.");
+            Tower second = lane.towers().getLast();
+            require(before - economy.mineral() == quote && second.paidMineralCost() == quote, "Quote, payment and investment must agree.");
+            require(game.towerCapacityUsed(owner) == 4, "Discount does not shrink slots.");
+            lane.assignAugmentSnapshot(snapshot("job_blueprint_g1", "job_blueprint_p"));
+            require(game.towerCapacityUsed(owner) == 2 && game.canFitTower(owner, design.towerType()), "Existing towers compress immediately.");
+            require(kim.biryeong.semiontd.tower.TowerCapacity.slotCost(design.towerType()) == 2, "Global design capacity is unchanged.");
+            require(kim.biryeong.semiontd.tower.blueprint.BlueprintTexts.purchaseSummary(stats, lane)
+                    .equals("가격 " + quote + " (정가 " + price + ") · 타워 수 1"), "GUI must show the actual quote and owner capacity.");
+            for (int base = 1; base <= 3; base++) require(kim.biryeong.semiontd.tower.blueprint.BlueprintAugments.slotCost(base, lane.augmentSnapshot())
+                    == Math.max(1, base - 1), "Slot mapping 1/2/3 must be 1/1/2.");
+            require(ProductionTowerService.placeTower(game, owner, emptyPosition(lane), design.towerId()) == TowerPlacementResult.SUCCESS, "Compressed capacity must allow the next purchase.");
+            long refund = second.sellRefundAmount();
+            before = economy.mineral();
+            ProductionTowerService.sellTower(game, owner, second.position());
+            require(!lane.towers().contains(second) && economy.mineral() == before + refund && refund <= quote,
+                    "Sale refunds only the actual investment.");
+            // Reattaching the same snapshot models reconnect/config refresh without duplicating discounts or capacity.
+            lane.assignAugmentSnapshot(snapshot("job_blueprint_g1", "job_blueprint_p"));
+            kim.biryeong.semiontd.tower.ProductionTowerCatalogs.reloadBuiltIns(kim.biryeong.semiontd.config.TowerBalanceConfig.defaultConfig());
+            require(game.towerCapacityUsed(owner) == 2 && ProductionTowerService.placementCost(lane, design.towerType()) == quote,
+                    "Reload cannot stack the discount or slot reduction.");
+            for (Tower tower : List.copyOf(lane.towers())) lane.removeTower(tower);
+            Tower copy = ProductionTowerCatalog.find(design.towerId()).orElseThrow().create(owner, TeamId.RED, 1, GridPosition.from(emptyPosition(lane)));
+            copy.markTemporaryCopy(UUID.randomUUID());
+            lane.addTower(copy);
+            require(ProductionTowerService.placementCost(lane, design.towerType()) == price, "Temporary copies never qualify for production.");
+            lane.removeTower(copy);
+            economy.spendMineral(economy.mineral());
+            require(ProductionTowerService.placeTower(game, owner, emptyPosition(lane), design.towerId()) == TowerPlacementResult.NOT_ENOUGH_MINERAL,
+                    "Discount cannot bypass insufficient funds.");
+            require(lane.towers().isEmpty(), "Failed purchases do not create a discount source.");
+            lane.assignAugmentSnapshot(kim.biryeong.semiontd.augment.AugmentSnapshot.none());
+            require(ProductionTowerService.placementCost(lane, design.towerType()) == price, "Removing match effects restores base pricing.");
+        } finally {
+            game.close();
+            BlueprintLibrary.forget(owner);
+        }
+        require(BlueprintStates.of(owner).isEmpty(), "Next match starts without runtime designs or effects.");
+        context.succeed();
+    }
+
+    private static kim.biryeong.semiontd.augment.AugmentSnapshot snapshot(String... cards) {
+        return new kim.biryeong.semiontd.augment.AugmentSnapshot(kim.biryeong.semiontd.augment.AugmentConfig.defaults(),
+                java.util.Arrays.stream(cards).map(id -> new kim.biryeong.semiontd.augment.PlayerAugmentState.Selection(5,
+                        kim.biryeong.semiontd.augment.AugmentCatalog.find(id).orElseThrow().rarity(), id,
+                        kim.biryeong.semiontd.augment.PlayerAugmentState.Outcome.SELECTED, null,
+                        kim.biryeong.semiontd.augment.AugmentChoice.none())).toList());
+    }
+
+    private static BlockPos emptyPosition(PlayerLane lane) {
+        var bounds = lane.laneLayout().laneArea();
+        for (int x = bounds.min().getX(); x <= bounds.max().getX(); x++) {
+            for (int z = bounds.min().getZ(); z <= bounds.max().getZ(); z++) {
+                BlockPos pos = new BlockPos(x, bounds.min().getY(), z);
+                if (lane.canPlaceTowerAt(pos) && !lane.hasTowerAt(GridPosition.from(pos))) return pos;
+            }
+        }
+        throw new AssertionError("No empty placement.");
+    }
+
     /** 빌더 빌더: 저장된 설계도는 경기 시작 때 타워가 되고, 경기 중에 설계도를 만들면 주인만 세울 수 있는 1단계 타워가 되고, 설계한 능력치·가격 그대로 서며, 경기가 끝나면 사라집니다. */
     @GameTest
     public void designedBlueprintBuildsWithItsStatsAndIsClearedWhenTheMatchCloses(GameTestHelper context) {

@@ -801,7 +801,8 @@ public final class SemionDialogService {
                         .filter(role -> !HeroPartyStates.state(player.getUUID()).isCommitted(role))
                         .map(role -> "/semiontd hero companion " + role.id())
                         .orElse("/semiontd tower build " + entry.type().id());
-                actions.add(towerButton(entry, mineralCost, economy.diamond() >= mineralCost, recommended, command));
+                actions.add(towerButton(entry, mineralCost, economy.diamond() >= mineralCost, recommended, command,
+                        TowerCapacity.slotCost(entry.type(), game.playerLane(player.getUUID()).orElseThrow().augmentSnapshot())));
             }
             if (group != null && (groups.size() >= 2 || demonLord)) {
                 actions.add(actionButton(
@@ -2111,7 +2112,7 @@ public final class SemionDialogService {
     }
 
     private static ActionButton towerButton(ProductionTowerCatalog.CatalogEntry entry, long mineralCost, boolean affordable, boolean recommended) {
-        return towerButton(entry, mineralCost, affordable, recommended, "/semiontd tower build " + entry.type().id());
+        return towerButton(entry, mineralCost, affordable, recommended, "/semiontd tower build " + entry.type().id(), TowerCapacity.slotCost(entry.type()));
     }
 
     private static ActionButton towerButton(
@@ -2119,12 +2120,13 @@ public final class SemionDialogService {
             long mineralCost,
             boolean affordable,
             boolean recommended,
-            String command
+            String command,
+            int slotCost
     ) {
         return actionButton(
                 towerButtonLabel(entry, affordable, recommended),
                 command,
-                towerTooltip(entry, mineralCost, affordable, recommended),
+                towerTooltip(entry, mineralCost, affordable, recommended, slotCost),
                 COMPACT_BUTTON_WIDTH
         );
     }
@@ -2254,10 +2256,10 @@ public final class SemionDialogService {
                         .withBold(true));
     }
 
-    private static Component towerTooltip(ProductionTowerCatalog.CatalogEntry entry, long mineralCost, boolean affordable, boolean recommended) {
+    private static Component towerTooltip(ProductionTowerCatalog.CatalogEntry entry, long mineralCost, boolean affordable, boolean recommended, int slotCost) {
         var type = entry.type();
         double attacksPerSecond = 20.0 / Math.max(1, type.attackIntervalTicks());
-        MutableComponent tooltip = mutableMiniMessage("<white><bold>" + type.displayName() + "</bold></white>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n<yellow>타워 수 " + TowerCapacity.slotCost(type) + "</yellow>\n");
+        MutableComponent tooltip = mutableMiniMessage("<white><bold>" + type.displayName() + "</bold></white>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n<yellow>타워 수 " + slotCost + "</yellow>\n");
         tooltip.append(dividerComponent(160)).append(Component.literal("\n"));
         tooltip.append(mutableMiniMessage(formatHealth(type.maxHealth(), "") + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
         tooltip.append(dividerComponent(160));
@@ -2276,7 +2278,7 @@ public final class SemionDialogService {
         List<String> customLines = currentTower.upgradeTooltipLines(option);
         boolean actionOnly = type.id().equals(currentTower.type().id()) && !customLines.isEmpty();
         double attacksPerSecond = 20.0 / Math.max(1, type.attackIntervalTicks());
-        int capacityDelta = TowerCapacity.slotCost(type) - TowerCapacity.slotCost(currentTower.type());
+        int capacityDelta = TowerCapacity.slotCost(type, currentTower.augmentSnapshot()) - TowerCapacity.slotCost(currentTower.type(), currentTower.augmentSnapshot());
         String capacityLine = capacityDelta == 0 ? "" : "<yellow>타워 수 +" + capacityDelta + "</yellow>\n";
         MutableComponent tooltip = mutableMiniMessage("<yellow><bold>" + option.displayName() + "</bold></yellow>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + "<gray>대상</gray> <white>" + type.displayName() + "</white>\n" + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n" + capacityLine + advExperienceRequirementLine(currentTower, option));
         if (!actionOnly) {

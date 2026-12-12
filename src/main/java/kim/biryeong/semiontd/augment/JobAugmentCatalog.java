@@ -388,7 +388,19 @@ final class JobAugmentCatalog {
                     Map.of("survivorCap", 2.0, "damageReduction", 0.25)),
             card("J31-P", "future_agency_towers", "p", "구조 타임루프", PRISMATIC,
                     "원본 요원이 처음 죽을 피해를 받으면 자신과 연결 생존자를 웨이브 시작 체력으로 복원합니다. 이번 웨이브에 죽은 연결 생존자도 복귀합니다. 원본마다 라운드당 1회이며 생존자를 추가 생성하거나 성장·시작 효과를 다시 발동하지 않습니다.",
-                    Map.of())
+                    Map.of()),
+            card("J32-S", "blueprint", "s", "미니멀리즘", SILVER,
+                    "모듈이 {maxModuleKinds}종 이하인 내 설계 타워는 기본 공격 {everyAttacks}회마다 같은 적을 한 번 더 공격합니다.",
+                    Map.of("maxModuleKinds", 2.0, "everyAttacks", 3.0)),
+            card("J32-G1", "blueprint", "g1", "양산 라인", GOLD,
+                    "같은 설계 타워를 보유하고 있으면 해당 설계의 추가 건설 비용이 {discountRatio:percent} 감소합니다.",
+                    Map.of("discountRatio", 0.3)),
+            card("J32-G2", "blueprint", "g2", "합체", GOLD,
+                    "웨이브 시작에 {radius}블록 안 이웃 설계 타워에서 자신이 가지고 있지 않은 전투 모듈 1개를 복사합니다. 최대 {maxModuleLevel}단계이며 원래 모듈 4개와 별도로 적용됩니다. 복사 가능: 다중 사격·광역·직선 관통·연쇄·둔화·독·흡혈·방호.",
+                    Map.of("radius", 4.0, "maxModuleLevel", 2.0)),
+            card("J32-P", "blueprint", "p", "압축 설계", PRISMATIC,
+                    "내 설계 타워가 차지하는 슬롯이 {slotReduction} 감소합니다. 최소 1슬롯은 사용합니다.",
+                    Map.of("slotReduction", 1.0))
     );
 
     private JobAugmentCatalog() {}
@@ -411,7 +423,8 @@ final class JobAugmentCatalog {
             default -> job;
         };
         return new Entry(reviewId, new AugmentDefinition(id, name, rarity, AugmentCategory.GENERAL,
-                id, false, false, false, false, Set.of(5, 15, 25), Set.of(), description, "semion-td:" + registeredJob),
+                id, false, false, false, false, id.equals("job_blueprint_g1") ? Set.of(5, 15) : Set.of(5, 15, 25),
+                Set.of(), description, "semion-td:" + registeredJob),
                 parameters);
     }
 }

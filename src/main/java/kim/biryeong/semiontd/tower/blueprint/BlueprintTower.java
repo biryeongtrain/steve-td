@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import kim.biryeong.semiontd.SemionTd;
+import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.api.SemionTdApi;
 import kim.biryeong.semiontd.api.area.AreaEffectOutcome;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
@@ -58,6 +59,13 @@ public class BlueprintTower extends ProductionTower {
     private int focusStacks;
     private int frenzyStacks;
     private int summonPulses;
+    private int minimalismHits;
+    private BlueprintModule copiedModule;
+    private int copiedLevel;
+    private String copiedFrom;
+    private static final Set<BlueprintModule> COPYABLE_MODULES = Set.of(
+            BlueprintModule.MULTISHOT, BlueprintModule.SPLASH, BlueprintModule.LINE, BlueprintModule.CHAIN,
+            BlueprintModule.SLOW, BlueprintModule.POISON, BlueprintModule.LIFESTEAL, BlueprintModule.ARMOR);
     /** 불러낸 하수인: 엔티티 id → 만료될 월드 틱. */
     private final java.util.LinkedHashMap<Integer, Long> minions = new java.util.LinkedHashMap<>();
 
@@ -83,7 +91,7 @@ public class BlueprintTower extends ProductionTower {
     }
 
     private int level(BlueprintModule module) {
-        return blueprintStats().level(module);
+        return module == copiedModule ? copiedLevel : blueprintStats().level(module);
     }
 
     private double value(BlueprintModule module, String param) {
@@ -174,11 +182,76 @@ public class BlueprintTower extends ProductionTower {
         if (towerEntity == null || target == null) {
             return;
         }
-        stackOnPrimaryHit(target);
+        if (AugmentCombat.allowsTriggers() && dealtDamage > 0) stackOnPrimaryHit(target);
         hitPackage(towerEntity, target, attemptedDamage, resolvedOutgoingDamage, dealtDamage, killedTarget);
         if (level(BlueprintModule.MULTISHOT) > 0) {
             multishot(towerEntity, target, attemptedDamage);
         }
+        if (AugmentCombat.allowsTriggers() && dealtDamage > 0 && !isTemporaryCopy()
+                && augmentSnapshot().has(BlueprintAugments.MINIMALISM)
+                && blueprintStats().modules().size() <= augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "maxModuleKinds", 2)
+                && ++minimalismHits >= augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "everyAttacks", 3)) {
+            minimalismHits = 0;
+            repeatAttack(towerEntity, target);
+        }
+    }
+
+    private void repeatAttack(SemionTowerEntity source, SemionMonsterEntity target) {
+        if (!validRepeatTarget(source, target)) {
+            List<SemionMonsterEntity> candidates = new ArrayList<>();
+            SemionTdApi.areaEffects().applyToMonsters(MonsterAreaEffectRequest.aroundTower(
+                    AreaEffectIds.tower(this, "minimalism_target"), source, source.attackRange(), AreaVfxSpec.none())
+                    .withFilter(enemy -> validRepeatTarget(source, enemy)), enemy -> {
+                candidates.add(enemy);
+                return AreaEffectOutcome.UNCHANGED;
+            });
+            target = selectAttackTarget(source, candidates).orElseGet(() -> candidates.stream()
+                    .max(Comparator.comparingDouble((SemionMonsterEntity enemy) -> enemy.runtimeMonster().targetPriorityScore())
+                            .thenComparingDouble(enemy -> -source.distanceToSqr(enemy))).orElse(null));
+        }
+        if (target != null) AugmentCombat.additionalAttack(source, target, 1.0);
+    }
+
+    private boolean validRepeatTarget(SemionTowerEntity source, SemionMonsterEntity target) {
+        return source.isValidAttackTarget(target) && !target.isStealthed() && !target.isDominated()
+                && source.distanceToSqr(target) <= source.attackRange() * source.attackRange()
+                && canAttackTarget(source, target);
+    }
+
+    @Override
+    public void onWaveStarted(PlayerLane lane, int currentRound) {
+        super.onWaveStarted(lane, currentRound);
+        clearAugmentWave();
+        if (isTemporaryCopy() || !lane.towers().contains(this) || !augmentSnapshot().has(BlueprintAugments.FUSION)) return;
+        double radius = augmentSnapshot().parameter(BlueprintAugments.FUSION, "radius", 4);
+        int bestLevel = 0;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        // Lane insertion order breaks distance ties; read original designs, never another copied module.
+        for (Tower tower : lane.towers()) {
+            if (!(tower instanceof BlueprintTower donor) || donor == this || donor.isTemporaryCopy()
+                    || donor.slotWeight() <= 0 || !ownerPlayer().equals(donor.ownerPlayer())) continue;
+            double dx = (double) position().x() - donor.position().x();
+            double dz = (double) position().z() - donor.position().z();
+            double distance = dx * dx + dz * dz;
+            if (distance > radius * radius) continue;
+            for (var module : donor.blueprintStats().modules().entrySet()) {
+                if (!COPYABLE_MODULES.contains(module.getKey()) || blueprintStats().level(module.getKey()) > 0) continue;
+                if (module.getValue() > bestLevel || module.getValue() == bestLevel && distance < bestDistance) {
+                    bestLevel = module.getValue();
+                    bestDistance = distance;
+                    copiedModule = module.getKey();
+                    copiedLevel = Math.min(bestLevel, (int) augmentSnapshot().parameter(BlueprintAugments.FUSION, "maxModuleLevel", 2));
+                    copiedFrom = donor.type().displayName();
+                }
+            }
+        }
+    }
+
+    private void clearAugmentWave() {
+        minimalismHits = 0;
+        copiedModule = null;
+        copiedLevel = 0;
+        copiedFrom = null;
     }
 
     /** 기본 공격 한 번마다: 집중 사격(같은 대상이면 쌓임, 바뀌면 처음부터)과 광란을 쌓습니다. */
@@ -600,6 +673,7 @@ public class BlueprintTower extends ProductionTower {
 
     @Override
     public void resetForRound(PlayerLane lane) {
+        clearAugmentWave();
         dismissMinions(lane);
         focusTarget = null;
         focusStacks = 0;
@@ -609,6 +683,7 @@ public class BlueprintTower extends ProductionTower {
 
     @Override
     public void onRemoved(PlayerLane lane) {
+        clearAugmentWave();
         dismissMinions(lane);
         super.onRemoved(lane);
     }
@@ -619,6 +694,14 @@ public class BlueprintTower extends ProductionTower {
         List<String> lines = new ArrayList<>();
         lines.add("대상 우선도: " + stats.targetPriority().displayName());
         stats.modules().forEach((module, moduleLevel) -> lines.add(module.displayName() + " " + moduleLevel + "단계"));
+        if (copiedModule != null) {
+            lines.add("합체: " + copiedModule.displayName() + " " + copiedLevel + "단계 · " + copiedFrom);
+        }
+        if (!isTemporaryCopy() && augmentSnapshot().has(BlueprintAugments.MINIMALISM)
+                && stats.modules().size() <= augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "maxModuleKinds", 2)) {
+            lines.add("미니멀리즘 " + minimalismHits + "/"
+                    + (int) augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "everyAttacks", 3));
+        }
         if (level(BlueprintModule.FOCUS) > 0) {
             lines.add("집중 사격 " + focusStacks + "/" + (int) value(BlueprintModule.FOCUS, "maxStacks"));
         }

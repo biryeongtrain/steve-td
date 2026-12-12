@@ -7864,6 +7864,9 @@
     "builder_blueprint": {
       "priceScale": 16.5,
       "priceExponent": 1.6,
+      "earlyDiscountRatio": 0.3,
+      "earlyDiscountFullPrice": 150.0,
+      "earlyDiscountEndPrice": 350.0,
       "dpsUnit": 8.0,
       "healthUnit": 88.0,
       "rangePivot": 6.0,

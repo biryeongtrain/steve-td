@@ -37,7 +37,7 @@ public final class InvasionUnits {
             Map.entry("necromancer", new Profile(0.95, 6.0, 28, 16)),
             // 크리킹: 바닐라 모델의 팔 휘두르기(0.4초 무렵에 닿음). 공격 1.2초. 느리지만 쓰러뜨리기 어렵습니다.
             Map.entry("creaking", new Profile(0.9, 2.6, 24, 8)),
-            // 공성 골렘: 공성추가 닿는 0.7초. 공격 1.4초. 느리게 걸어 보스만 칩니다.
+            // 공성 골렘: 공성추가 닿는 0.7초. 공격 1.4초. 가까운 방어 타워부터 공격합니다.
             Map.entry("siege_golem", new Profile(0.85, 2.8, 28, 14)),
             // 군단장: 내려베는 0.62초. 공격 1.2초.
             Map.entry("legion_commander", new Profile(0.9, 2.8, 24, 12)),

@@ -32,7 +32,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** 침공군 유닛 능력: 선딜 타격, 고블린 즉시 처치, 엘프 은신, 골렘 어그로 무시, 강령술사 소환, 트롤 재생. */
+/** 침공군 유닛 능력: 선딜 타격, 고블린 즉시 처치, 엘프 은신, 골렘 타워 공격, 강령술사 소환, 트롤 재생. */
 public final class InvasionUnitGameTest {
     private static final UUID OWNER = stableUuid("invasion-unit-owner");
     private static final UUID ENEMY = stableUuid("invasion-unit-enemy");
@@ -81,7 +81,7 @@ public final class InvasionUnitGameTest {
     }
 
     @GameTest(maxTicks = 60)
-    public void elfHidesUnlessAttackingAndGolemIgnoresEveryDefender(GameTestHelper context) {
+    public void elfHidesUnlessAttackingAndGolemTargetsDefenders(GameTestHelper context) {
         guard(context, () -> {
             Fixture fixture = Fixture.start(context);
             try {
@@ -91,14 +91,39 @@ public final class InvasionUnitGameTest {
                 require(!elf.isStealthed(), "The elf is revealed while attacking.");
 
                 SemionMonsterEntity golem = fixture.spawn("siege_golem", fixture.combatEntity.position());
-                require(golem.ignoresDefenses() && !golem.canTargetDefense(fixture.combatEntity),
-                        "The siege golem ignores towers and walks to the boss.");
+                require(golem.canTargetDefense(fixture.combatEntity), "The siege golem must not bypass towers.");
+                var acquire = new kim.biryeong.semiontd.entity.monster.goal.AcquireLaneDefenseTargetGoal(golem);
+                require(acquire.canUse(), "The golem must acquire a defender before walking to the boss.");
+                acquire.start();
+                require(golem.getTarget() == fixture.combatEntity, "The golem must select the combat tower.");
+                double health = fixture.combat.health();
+                golem.attackStyle().hit(golem, golem.getTarget());
+                require(fixture.combat.health() < health, "The golem's attack must damage the selected tower.");
                 SemionMonsterEntity orc = fixture.spawn("orc_warrior", fixture.combatEntity.position());
                 require(orc.canTargetDefense(fixture.combatEntity), "Ordinary units still fight towers.");
             } finally {
                 fixture.close();
             }
             context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = 60)
+    public void siegeGolemAutomaticallyAttacksATowerInsteadOfPassingIt(GameTestHelper context) {
+        guard(context, () -> {
+            Fixture fixture = Fixture.start(context);
+            fixture.enemyLane.killTower(fixture.workbench);
+            fixture.spawn("siege_golem", fixture.combatEntity.position());
+            double before = fixture.combat.health();
+            context.runAfterDelay(45, () -> guard(context, () -> {
+                try {
+                    require(fixture.combat.health() < before,
+                            "The golem must acquire and attack a tower without forcing its target or hit.");
+                } finally {
+                    fixture.close();
+                }
+                context.succeed();
+            }));
         });
     }
 
