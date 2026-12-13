@@ -24,6 +24,9 @@ run/mods/*
 !run/mods/*.jar
 logs/
 
+# Local connection history and SQLite WAL / journal files
+player-connections.db*
+
 # Hermes local planning artifacts
 .hermes/plans/
 
