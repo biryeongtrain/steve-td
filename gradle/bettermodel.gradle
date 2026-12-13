@@ -1,0 +1,99 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
+
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.ow2.asm:asm-commons:9.10.1' }
+}
+
+// Axiom 6.1.5 embeds a different Configurate core under the original package.
+// Give BetterModel its own core and YAML provider regardless of Fabric load order.
+class BetterModelConfigurate extends Remapper {
+    private static final String SOURCE = 'org/spongepowered/configurate'
+    private static final String TARGET = 'kim/biryeong/semiontd/internal/configurate'
+
+    BetterModelConfigurate() {
+        super(Opcodes.ASM9)
+    }
+
+    @Override
+    String map(String name) {
+        return name.startsWith(SOURCE + '/') ? TARGET + name.substring(SOURCE.length()) : name
+    }
+
+    @Override
+    String mapPackageName(String name) {
+        return name.replace(SOURCE, TARGET)
+    }
+
+    @Override
+    Object mapValue(Object value) {
+        // Kotlin also records JVM descriptors as strings in its class metadata.
+        return value instanceof String ? value.replace(SOURCE, TARGET) : super.mapValue(value)
+    }
+
+    private byte[] remapClass(byte[] data) {
+        def writer = new ClassWriter(0)
+        new ClassReader(data).accept(new ClassRemapper(writer, this), 0)
+        return writer.toByteArray()
+    }
+
+    void writeArchive(InputStream input, OutputStream output, boolean library = false) {
+        new ZipInputStream(input).withCloseable { source ->
+            new ZipOutputStream(output).withCloseable { target ->
+                ZipEntry entry
+                while ((entry = source.nextEntry) != null) {
+                    String name = entry.name
+                    if (entry.directory) continue
+                    byte[] data = source.readAllBytes()
+                    if (name ==~ /META-INF\/jars\/configurate-(core|yaml)-.*\.jar/) {
+                        def nested = new ByteArrayOutputStream()
+                        writeArchive(new ByteArrayInputStream(data), nested, true)
+                        data = nested.toByteArray()
+                    } else if (name.endsWith('.class') && (library || name.startsWith('kr/toxicity/model/impl/fabric/config/'))) {
+                        name = name.replace(SOURCE, TARGET)
+                        data = remapClass(data)
+                    } else if (library && name == 'fabric.mod.json') {
+                        def mod = new JsonSlurper().parse(data)
+                        mod.id = 'semiontd_bettermodel_' + mod.name
+                        data = JsonOutput.toJson(mod).getBytes('UTF-8')
+                    } else if (library && name.startsWith('META-INF/services/')) {
+                        String from = SOURCE.replace('/', '.')
+                        String to = TARGET.replace('/', '.')
+                        name = name.replace(from, to)
+                        data = new String(data, 'UTF-8').replace(from, to).getBytes('UTF-8')
+                    } else if (library && name == 'META-INF/MANIFEST.MF') {
+                        // Preserve the versioned implementations, with a fresh manifest for the relocated classes.
+                        data = 'Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n'.getBytes('UTF-8')
+                    } else if (library && name ==~ /META-INF\/[^\/]+\.(SF|RSA|DSA|EC)/) {
+                        continue
+                    }
+                    target.putNextEntry(new ZipEntry(name).tap { timeLocal = java.time.LocalDateTime.of(1980, 1, 2, 0, 0) })
+                    target.write(data)
+                    target.closeEntry()
+                }
+            }
+        }
+    }
+}
+
+// Only replace Loom's staging copy. Never rewrite a Gradle cache entry or a server mod.
+tasks.named('processIncludeJars') {
+    doLast {
+        File source = outputs.files.asFileTree.matching { include 'bettermodel-fabric-*.jar' }.singleFile
+        File destination = new File(temporaryDir, source.name)
+        new BetterModelConfigurate().writeArchive(source.newInputStream(), destination.newOutputStream())
+        Files.move(destination.toPath(), source.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}

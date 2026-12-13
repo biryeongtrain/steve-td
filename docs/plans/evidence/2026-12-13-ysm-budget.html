@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semion TD · YSM 타워 표시 예산</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172b36;--muted:#526674;--bg:#f4f5f1;--line:#d9dfdc;--deep:#112a39;--accent:#08675d;--h:#f2ba60;--m:#6bd5bc;--l:#415d70}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
+main{max-width:1100px;padding:30px 26px;margin:auto}
+header,.row,nav,.controls,.legend,.stats,.seg{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:12px;border-bottom:1px solid #cdd6d1;color:var(--muted);font-size:13px}
+header b{letter-spacing:1.8px;color:var(--accent)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.2;letter-spacing:-1.5px;margin:22px 0 8px}h2{margin:0;font-size:20px;letter-spacing:-.4px}
+p{margin:0;color:var(--muted)}
+.controls{justify-content:flex-start;flex-wrap:wrap;gap:12px 30px;margin:18px 0}
+nav{font-weight:600;font-size:14px}
+.seg{background:#e4e9e6;gap:2px;border-radius:10px;padding:4px}
+button{font:inherit;font-weight:600;color:var(--muted);cursor:pointer;background:none;border:0;border-radius:7px;padding:6px 15px}
+button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #26423920}
+button:focus-visible,input:focus-visible{outline:3px solid #368eff}
+#reset{margin-left:auto;color:var(--accent);padding:5px;font-size:14px}
+.grid{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);gap:18px}
+section{border:1px solid var(--line);border-radius:18px;padding:24px;background:white}
+.field{background:var(--deep);color:#fff;border-color:var(--deep);display:flex;flex-direction:column}
+.field p,.field small{color:#bbcfda;font-size:13px}
+.field p{margin-top:6px}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;max-width:360px;width:95%;margin:20px auto 10px}
+.cell{aspect-ratio:1.25;border-radius:6px;display:grid;place-items:center;font:600 13px/1 ui-monospace,monospace;color:#172d37;background:#203b4b}
+.H{background:var(--h)}.M{background:var(--m)}.L{background:var(--l);color:#eef7fa}
+.view{text-align:center;letter-spacing:.3px}
+.legend{justify-content:space-around;border-top:1px solid #37505e;margin-top:auto;padding-top:16px;font-size:14px}
+.legend b{font-size:20px;margin-left:6px}
+.legend span:before,.unit:before{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:var(--color);content:""}
+.cap{display:grid;grid-template-columns:94px 1fr 42px;gap:12px;align-items:center;margin:14px 0;font-size:14px}
+input{width:100%;min-width:0;accent-color:var(--accent);margin:0;cursor:pointer}
+output{font-weight:bold;text-align:right}
+small{font-size:13px;color:var(--muted)}
+.metrics{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+.value{font-size:40px;font-weight:700;line-height:1.3;color:var(--accent);letter-spacing:-1px}
+.value span{font-size:18px;letter-spacing:0}
+.bar{display:flex;overflow:hidden;height:14px;border-radius:4px;background:#e6ebe8;margin:12px 0}
+#note{font-size:14px}
+.fact{font-size:14px;margin:8px 0;color:var(--muted)}
+.fact strong{font-size:16px;color:var(--ink)}
+.foot{border-top:1px solid var(--line);padding-top:12px;font-size:13px;margin-top:16px}
+.base{margin:18px 0 12px;padding-block:18px}
+.stats{margin:10px 0 5px;justify-content:flex-start;gap:36px;flex-wrap:wrap}
+.stats b{font-size:23px;display:block;color:var(--ink);line-height:1.3}
+.stats div{font-size:13px;color:var(--muted)}
+a{color:var(--accent);text-underline-offset:3px}
+@media(max-width:800px){
+ main{padding:18px 14px}.grid{grid-template-columns:1fr;gap:12px}section{padding:18px}
+ .controls{gap:8px;margin:16px 0}nav{justify-content:space-between;width:100%}
+ .field{order:2}.legend{margin-top:14px;gap:4px;font-size:13px}.legend b{font-size:17px}
+ .stats{gap:12px 28px}.stats b{font-size:19px}.row{flex-wrap:wrap;gap:4px}
+ .cap{grid-template-columns:82px 1fr 34px;gap:8px}.value{font-size:34px}
+ #board{gap:4px}.cell{font-size:12px}header{font-size:12px}.base{margin-top:12px}
+}
+</style>
+<main>
+<header><b>SEMION TD</b> <span>26.3 &nbsp; / &nbsp; BetterModel 3.8.0</span></header>
+<h1>YSM 타워 표시 예산</h1>
+<p>타워 수와 등급별 상한을 바꿔 보세요. 모든 플레이어가 같은 전장을 보는 장면입니다.</p>
+<div class="controls">
+<nav aria-label="타워 수">타워 수<div class="seg" id="n"></div></nav>
+<nav aria-label="시청자 수">시청자 수<div class="seg" id="p"></div></nav>
+<button id="reset">기본안으로 복원 ↺</button>
+</div>
+<div class="grid">
+<section class="field">
+<div class="row"><h2>한 플레이어의 화면</h2><small>먼 쪽</small></div>
+<p>8열 시험 배치 · 각 칸은 타워 1기입니다.</p>
+<div id="board" aria-hidden="true"></div>
+<small class="view">▲ &nbsp; 주 시점</small>
+<div class="legend" aria-live="polite">
+<span style="--color:var(--h)">원본 H<b id="h"></b></span>
+<span style="--color:var(--m)">중간 M<b id="m"></b></span>
+<span style="--color:var(--l)">경량 L<b id="l"></b></span>
+</div>
+</section>
+<section>
+<div class="row"><h2>등급별 표시 상한</h2><small>나머지는 경량 모델</small></div>
+<label class="cap">원본 · 16블록<input type="range" min="0" max="16" value="8" id="hi"><output for="hi" id="hc"></output></label>
+<label class="cap">중간 · 28블록<input type="range" min="0" max="32" value="16" id="mi"><output for="mi" id="mc"></output></label>
+<div class="metrics" aria-live="polite">
+<div class="row"><b>모델 송신 예산 합계</b><small id="goal"></small></div>
+<div class="value"><span id="budget" style="font-size:inherit"></span> <span>Mbps</span></div>
+<div class="bar" aria-hidden="true"><div id="bh" class="H"></div><div id="bm" class="M"></div><div id="bl" class="L"></div></div>
+<p id="note"></p>
+<div class="row fact"><span>화면당 디스플레이</span><strong id="ds"></strong></div>
+<div class="row fact"><span>화면당 큐브</span><strong id="cs"></strong></div>
+</div>
+<p class="foot">한 기가 한 명에게 보내는 공격 동작에 원본 0.20, 중간 0.06, 경량 0.01 Mbps를 배정했습니다. 막대의 회색 부분은 다른 송신에 남긴 몫입니다. 최적화 후 실제 성능은 별도 측정이 필요합니다.</p>
+</section>
+</div>
+<section class="base">
+<div class="row"><h2>최적화 전 실측값</h2><small id="source"></small></div>
+<div class="stats">
+<div>서버 총 송신<b id="out"></b></div><div>주 화면<b id="fps"></b></div><div>Netty CPU 합계<b id="cpu"></b></div>
+</div>
+<small>15틱 주기 분산 공격 · Apple M4 Pro · 1708×960 · 논리 코어 하나가 100%입니다. 4·8인 조건은 화면 1대와 수신 전용 연결을 함께 사용했습니다.</small>
+</section>
+<p class="foot">배치는 주 시점에서의 초기 거리 순입니다. 전체 예산은 시청자별 위치 차이를 반영합니다. 8인 목표를 인원에 비례해 표시하며 1·2·4인 값은 비교용입니다. <a href="2026-12-13-ysm-baseline.csv">측정표 CSV</a></p>
+</main>
+<script>
+// 측정표의 atk 구간에서 얻은 총 송신 Mbps, FPS, Netty CPU. 8인은 지표별 중앙값.
+const samples={
+  16:{1:[2.9291,95.734,1.7224],2:[5.8599,92.1399,4.6834],4:[11.9938,89.1108,13.7279],8:[23.9964,97.6847,13.879]},
+  32:{1:[5.8579,54.4251,2.7498],2:[11.7143,52.4167,8.8359],4:[23.9955,54.0993,29.4331],8:[47.9587,54.5889,24.065]},
+  64:{1:[11.7157,27.9233,4.6586],2:[23.6166,25.9754,17.1207],4:[47.9813,28.0987,58.2396],8:[95.9021,28.2746,46.3552]}
+};
+const q = id=>document.getElementById(id);
+const put = (id,s)=>q(id).textContent=s;
+const options={n:64,p:8};
+const offsets={1:[0],2:[0,-1],4:[0,1,-2,2],8:[0,1,-2,2,-3,3,-4,4]};
+const depths=[10,12.5,15,17.5,20,22,24,26], heights=[156,155.5,156,157,158,159.5,161.5,164];
+function choose(id,values,suffix){
+    for(const v of values){
+        const b=document.createElement('button');
+        b.dataset.value=v;
+        b.textContent=v+suffix;
+        b.onclick=()=>{options[id]=v; render()};
+        q(id).appendChild(b);
+    }
+}
+function layout(offset){
+    const towers=Array.from({length:options.n},(_,i)=>{
+        const row=Math.floor(i/8), x=(i%8)*2-7;
+        return {i,d:Math.hypot(x-offset,depths[row],heights[row]+1.303-165)};
+    }).sort((a,b)=>a.d-b.d||a.i-b.i);
+    let h=0,m=0;
+    const slots=[];
+    for(const {i,d} of towers){
+        if(d<=16&&h<Number(q('hi').value)){slots[i]='H';h++}
+        else if(d<=28&&m<Number(q('mi').value)){slots[i]='M';m++}
+        else slots[i]='L';
+    }
+    return {h,m,l:options.n-h-m,slots};
+}
+function render(){
+    const {n,p}=options;
+    for(const id of ['n','p']){
+        for(const b of q(id).children)b.setAttribute('aria-pressed',Number(b.dataset.value)===options[id]);
+    }
+    put('hc',q('hi').value+'기');put('mc',q('mi').value+'기');
+    const viewers=offsets[p].map(layout);
+    const {h,m,l,slots}=viewers[0];
+    put('h',h);put('m',m);put('l',l);
+    q('board').replaceChildren();
+    for(let row=7;row>=0;row--){
+        for(let col=0;col<8;col++){
+            const tier=slots[row*8+col]||'';
+            const cell=document.createElement('span');
+            cell.className='cell '+tier;cell.textContent=tier;
+            q('board').appendChild(cell);
+        }
+    }
+    const parts=['h','m','l'].map((k,i)=>viewers.reduce((v,a)=>v+a[k],0)*[.20,.06,.01][i]);
+    const total=parts.reduce((v,b)=>v+b,0);
+    const limit=({16:20,32:24,64:32})[n]*p/8;
+    put('goal','총 송신 기준 '+limit+' Mbps');
+    put('budget',total.toFixed(2));
+    ['bh','bm','bl'].forEach((id,i)=>q(id).style.width=100*parts[i]/Math.max(limit,total)+'%');
+    const spare=limit-total;
+    put('note',spare>0.001?'기타 송신에 '+spare.toFixed(2)+' Mbps 남음':spare<-.001?'모델 배정량만으로 '+(-spare).toFixed(2)+' Mbps 초과':'기타 송신 여유 없음');
+    q('note').style.color=spare<.001?'#a63712':'#096659';
+    const transition=(before,after)=>[before,after].map(v=>v.toLocaleString('ko-KR')).join(' → ');
+    put('ds',transition(n*33,h*33+m*8+l));
+    put('cs',transition(n*1456,h*1456+m*280+l*60));
+    const [out,fps,cpu]=samples[n][p];
+    put('source',p+'명 · '+n+'기 · '+(p===8?'3회 중앙값':'1회 측정'));
+    put('out',out.toFixed(2)+' Mbps');put('fps',fps.toFixed(1)+' FPS');put('cpu',cpu.toFixed(1)+'%');
+}
+choose('n',[16,32,64],'기');choose('p',[1,2,4,8],'명');
+for(const id of ['hi','mi'])q(id).oninput=render;
+q('reset').onclick=()=>{options.n=64;options.p=8;q('hi').value=8;q('mi').value=16;render()};
+render();
+</script>
+</html>

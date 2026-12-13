@@ -7,6 +7,7 @@
   "entrypoints": {
     "main": ["kim.biryeong.semiontd.gametest.MockPlayerNetworking"],
     "fabric-gametest": [
+      "kim.biryeong.semiontd.gametest.YsmTowerGameTest",
       "kim.biryeong.semiontd.gametest.BugReportGameTest",
       "kim.biryeong.semiontd.gametest.BalanceRuntimeGameTest",
       "kim.biryeong.semiontd.gametest.BlueprintBuilderGameTest",

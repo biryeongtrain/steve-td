@@ -72,6 +72,9 @@ public final class SemionTowerInteractionService {
             return InteractionResult.SUCCESS;
         }
 
+        if (towerEntity != null) {
+            kim.biryeong.semiontd.entity.ysm.YsmTowers.focus(serverPlayer, towerEntity);
+        }
         gameManager.dialogService().showTowerDetails(
                 serverPlayer,
                 game,
