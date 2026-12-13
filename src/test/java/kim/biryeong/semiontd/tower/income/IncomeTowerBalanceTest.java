@@ -3,8 +3,12 @@ package kim.biryeong.semiontd.tower.income;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import kim.biryeong.semiontd.config.SummonConfig;
+import kim.biryeong.semiontd.config.TowerBalanceConfig;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.config.WaveConfig;
+import kim.biryeong.semiontd.tower.demonlord.DemonLordTowers;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,6 +31,38 @@ class IncomeTowerBalanceTest {
         assertEquals(1.0, IncomeTowerBalance.statMultiplier(1), 1.0E-9);
         assertEquals(2.6, IncomeTowerBalance.statMultiplier(5), 1.0E-9);
         assertEquals(55, IncomeTowerBalance.sellRefund(110));
+    }
+
+    @Test
+    void enemyDispatchUsesItsOwnLevelCurveWhileGuardsKeepFullGrowth() {
+        var original = TowerBalanceRuntime.current();
+        var defaults = TowerBalanceConfig.defaultConfig();
+        var wave = new IncomeTowerBalance.WaveScale(7.5, 5.0);
+        try {
+            TowerBalanceRuntime.apply(defaults);
+            double[] ratios = {0.40, 0.45, 0.50, 0.55, 0.60};
+            for (int level = 1; level <= IncomeTowerBalance.MAX_LEVEL; level++) {
+                var enemy = IncomeTowerBalance.dispatchScale(wave, level, true);
+                var ally = IncomeTowerBalance.dispatchScale(wave, level, false);
+                double growth = 1.0 + 0.4 * (level - 1);
+                assertEquals(7.5 * growth, ally.health(), 1.0E-9);
+                assertEquals(5.0 * growth, ally.attackDamage(), 1.0E-9);
+                assertEquals(wave.health() * ratios[level - 1], enemy.health(), 1.0E-9);
+                assertEquals(wave.attackDamage() * ratios[level - 1], enemy.attackDamage(), 1.0E-9);
+            }
+            for (double step : new double[] {0.0, 0.03}) {
+                var custom = new TowerBalanceConfig(Map.of(), Map.of(),
+                        Map.of(DemonLordTowers.GLOBAL_CONFIG_ID, Map.of(
+                                "enemyDispatchStatRatio", 0.80, "enemyDispatchRatioPerLevel", step)));
+                TowerBalanceRuntime.apply(custom.withMissingDefaults(defaults));
+                var enemy = IncomeTowerBalance.dispatchScale(wave, 5, true);
+                assertEquals(7.5 * (0.80 + step * 4), enemy.health(), 1.0E-9);
+                assertEquals(5.0 * (0.80 + step * 4), enemy.attackDamage(), 1.0E-9);
+                assertEquals(wave, IncomeTowerBalance.dispatchScale(wave, 1, false));
+            }
+        } finally {
+            TowerBalanceRuntime.apply(original);
+        }
     }
 
     @Test

@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import kim.biryeong.semiontd.config.RoundWaveConfig;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.config.WaveConfig;
 import kim.biryeong.semiontd.config.WaveMonsterEntry;
+import kim.biryeong.semiontd.tower.demonlord.DemonLordTowers;
 
 /**
  * 인컴 타워 수치.
@@ -32,8 +34,10 @@ public final class IncomeTowerBalance {
 
     public static final String TOWER_ID_PREFIX = "income_";
     public static final int MAX_LEVEL = 5;
-    /** 레벨마다 보내는 유닛의 체력·공격력이 기본치의 이만큼씩 더해집니다. */
+    /** 아군 호위의 레벨당 체력·공격력 증가율입니다. */
     public static final double STAT_BONUS_PER_LEVEL = 0.40;
+    public static final double DEFAULT_ENEMY_DISPATCH_STAT_RATIO = 0.40;
+    public static final double DEFAULT_ENEMY_DISPATCH_RATIO_PER_LEVEL = 0.05;
     /** 판매 시 낸 에메랄드 중 돌려받는 비율. */
     public static final double SELL_REFUND_RATE = 0.50;
     /** 라운드별 웨이브 세기를 볼 때, 보스 라운드 한 번이 튀지 않도록 이만큼의 라운드 중앙값을 씁니다. */
@@ -81,6 +85,20 @@ public final class IncomeTowerBalance {
 
     public static double statMultiplier(int level) {
         return 1.0 + STAT_BONUS_PER_LEVEL * (Math.max(1, level) - 1);
+    }
+
+    /** 웨이브 성장 후 능력치에 대한 파견 비율입니다. 호위의 레벨 보정과 중첩하지 않습니다. */
+    public static double enemyDispatchRatio(int level) {
+        double base = TowerBalanceRuntime.ability(DemonLordTowers.GLOBAL_CONFIG_ID,
+                "enemyDispatchStatRatio", DEFAULT_ENEMY_DISPATCH_STAT_RATIO);
+        double perLevel = TowerBalanceRuntime.ability(DemonLordTowers.GLOBAL_CONFIG_ID,
+                "enemyDispatchRatioPerLevel", DEFAULT_ENEMY_DISPATCH_RATIO_PER_LEVEL);
+        return base + perLevel * (Math.clamp(level, 1, MAX_LEVEL) - 1);
+    }
+
+    public static WaveScale dispatchScale(WaveScale wave, int level, boolean enemyLane) {
+        double multiplier = enemyLane ? enemyDispatchRatio(level) : statMultiplier(level);
+        return new WaveScale(wave.health() * multiplier, wave.attackDamage() * multiplier);
     }
 
     public static long sellRefund(long paidEmerald) {

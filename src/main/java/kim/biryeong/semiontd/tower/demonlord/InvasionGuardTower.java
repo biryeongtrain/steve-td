@@ -13,8 +13,8 @@ import kim.biryeong.semiontd.tower.TowerType;
  * 침공군 호위 패시브로 아군 라인을 지키러 간 침공군 유닛.
  *
  * <p>마수처럼 레인의 타워 목록에 임시 복제본으로 들어갑니다. 타워 수를 차지하지 않고, 팔 수 없으며, 라운드가 끝나면
- * 레인이 치웁니다. 라인 방어·최종 방어 판정에서는 빠집니다. 능력치는 그 웨이브에 적 레인으로 보냈을 유닛의
- * 체력·공격력·사거리·공격 간격을 그대로 따릅니다.
+ * 레인이 치웁니다. 라인 방어·최종 방어 판정에서는 빠집니다. 라운드와 타워 레벨에 따라 성장한 체력·공격력에
+ * 호위 패시브 배율을 곱합니다. 적 레인 파견 배율은 적용하지 않습니다.
  */
 public class InvasionGuardTower extends ProductionTower {
     public static final String TYPE_PREFIX = "invasion_guard_";

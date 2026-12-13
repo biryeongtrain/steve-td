@@ -37,7 +37,7 @@ public final class DemonLordTowerJob extends SemionJob {
     public List<Component> description() {
         return List.of(
                 SemionText.mini("<green><bold>시작</bold></green> <gray>타워 관리 창의 <aqua>[스킬 배정]</aqua>에서 <aqua>1~4, 마검 우클릭, F, Q</aqua> 슬롯에 스킬을 다이아로 삽니다. 타워 수를 차지하지 않고, 빼면 전액 환불됩니다.</gray>"),
-                SemionText.mini("<aqua><bold>운영</bold></aqua> <gray>마왕이 직접 레인에서 싸웁니다. 인컴 유닛은 에메랄드가 한도의 설정 비율(기본 70%) 이상이면 살 수 있는 가장 비싼 것을 자동으로 보냅니다.</gray>"),
+                SemionText.mini("<aqua><bold>운영</bold></aqua> <gray>마왕이 직접 레인에서 싸웁니다. 에메랄드로 세운 인컴 타워는 매 웨이브마다 침공군 한 기를 적 레인에 자동 파견합니다. 침공군 호위를 장착하면 아군 레인을 지킵니다.</gray>"),
                 SemionText.mini("<yellow><bold>성장</bold></yellow> <gray>처치로 레벨과 스탯 포인트를 얻고 <aqua>[스탯 배정]</aqua>에서 분배합니다. 체력이 0이 되면 그 라운드 전투에서 빠집니다.</gray>")
         );
     }

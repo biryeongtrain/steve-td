@@ -105,8 +105,8 @@ public enum DemonLordPassive {
             case INVASION_GUARD -> List.of(
                     "웨이브가 시작될 때 인컴 타워의 침공군이 적 레인으로 가지 않고,",
                     "각자 무작위 아군 라인(내 라인 포함)에 나타나 그 웨이브 동안 라인을 지킵니다.",
-                    "체력은 보낼 때의 " + percent(ability("healthRatio", 1.0)) + ", 공격력은 "
-                            + percent(ability("damageRatio", 1.0)) + "입니다. 인컴은 그대로 받습니다."
+                    "호위의 레벨 성장치를 기준으로 체력 " + percent(ability("healthRatio", 1.0))
+                            + ", 공격력 " + percent(ability("damageRatio", 1.0)) + "를 적용합니다. 인컴은 그대로 받습니다."
             );
         };
     }

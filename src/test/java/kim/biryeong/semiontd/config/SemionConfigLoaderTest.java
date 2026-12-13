@@ -430,6 +430,30 @@ final class SemionConfigLoaderTest {
     }
 
     @Test
+    void migratesOldEnemyDispatchDefaultOnceAndKeepsExplicitSettings() throws Exception {
+        Path path = tempDir.resolve("tower_balance.json");
+        String global = DemonLordTowers.GLOBAL_CONFIG_ID;
+        Files.writeString(path, """
+                {"abilities":{"demon_lord_global":{"enemyDispatchStatRatio":0.8,"bladeDamage":23.0}}}
+                """);
+        TowerBalanceConfig migrated = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
+        assertEquals(0.40, migrated.ability(global, "enemyDispatchStatRatio", -1));
+        assertEquals(0.05, migrated.ability(global, "enemyDispatchRatioPerLevel", -1));
+        assertEquals(23.0, migrated.ability(global, "bladeDamage", -1));
+        String saved = Files.readString(path);
+        assertTrue(saved.contains("enemyDispatchRatioPerLevel"));
+        assertEquals(migrated, SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance());
+        assertEquals(saved, Files.readString(path));
+
+        Files.writeString(path, """
+                {"abilities":{"demon_lord_global":{"enemyDispatchStatRatio":0.8,"enemyDispatchRatioPerLevel":0.02}}}
+                """);
+        var edited = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
+        assertEquals(0.80, edited.ability(global, "enemyDispatchStatRatio", -1));
+        assertEquals(0.02, edited.ability(global, "enemyDispatchRatioPerLevel", -1));
+    }
+
+    @Test
     void invalidArmyThresholdOrderRetainsLastKnownGoodBalance() throws Exception {
         TowerBalanceConfig defaults = TowerBalanceConfig.defaultConfig();
         LinkedHashMap<String, Map<String, Double>> abilities = new LinkedHashMap<>(defaults.abilities());
