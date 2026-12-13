@@ -23,17 +23,17 @@
     "minecraft": "${minecraft_version}",
     "sgui": "*",
     "bil": "*",
-    "polymer-core": "*",
+    "polymer-core": ">=0.18.7",
     "polymer-networking": "*",
     "polymer-resource-pack": "*",
     "polymer-virtual-entity": "*",
-    "placeholder-api": ">=2.7.2+1.21.8",
-    "sidebar-api": ">=0.5.1+1.21.1",
-    "factorytools": ">=0.7.5+1.21.8",
-    "apel": "=0.1.5+1.21.8",
-    "friendsandfoes": ">=4.0.10",
-    "flowerymooblooms": ">=3.0.2",
-    "friendsandfoes-polymer-patch": ">=4.0.10-0+1.21.8",
-    "flowerymooblooms-polymer-patch": ">=3.0.2-polymer-0+1.21.8"
+    "placeholder-api": ">=3.2.0",
+    "sidebar-api": ">=0.6.0",
+    "factorytools": ">=0.12.1",
+    "apel": "=0.1.5+26.3",
+    "friendsandfoes": "=5.0.4",
+    "flowerymooblooms": ">=3.0.3",
+    "friendsandfoes-polymer-patch": ">=5.0.4-0",
+    "java": ">=25"
   }
 }

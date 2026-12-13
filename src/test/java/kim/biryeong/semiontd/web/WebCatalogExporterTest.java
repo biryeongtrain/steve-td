@@ -115,7 +115,13 @@ final class WebCatalogExporterTest {
                 defaults.villagerAdv(),
                 defaults.schemaVersion()
         ));
-        assertNotEquals(first.versionHash(), WebCatalogExporter.snapshot(3L).versionHash());
+        var next = WebCatalogExporter.snapshot(3L);
+        assertNotEquals(first.versionHash(), next.versionHash());
+        WebCatalogExporter.useSnapshot(next);
+        WebCatalogExporter.writePrepared(tempDir, next);
+        WebCatalogExporter.writePrepared(tempDir, first);
+        assertEquals(next.versionHash(), WebCatalogExporter.currentVersion().orElseThrow());
+        assertTrue(Files.readString(tempDir.resolve("web_catalog/current.json")).contains(next.versionHash()));
     }
 
     @Test

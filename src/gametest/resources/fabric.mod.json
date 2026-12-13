@@ -5,6 +5,7 @@
   "name": "semion-td-gametest",
   "environment": "*",
   "entrypoints": {
+    "main": ["kim.biryeong.semiontd.gametest.MockPlayerNetworking"],
     "fabric-gametest": [
       "kim.biryeong.semiontd.gametest.BugReportGameTest",
       "kim.biryeong.semiontd.gametest.BalanceRuntimeGameTest",
@@ -68,6 +69,7 @@
       "kim.biryeong.semiontd.command.SemionCommandsPetVfxGameTest",
       "kim.biryeong.semiontd.entity.tower.vfx.TowerVfxGameTest",
       "kim.biryeong.semiontd.game.RatingProfileCacheGameTest",
+      "kim.biryeong.semiontd.game.ServerIoGameTest",
       "kim.biryeong.semiontd.cosmetic.NekopenHatGameTest"
     ]
   }

@@ -35,6 +35,14 @@ class BalancePatchNotifierTest {
     private URI endpoint;
     private Path statePath;
 
+    @Test
+    void managedServersUseTheirOwnAnnouncementsUnlessExplicitlyOverridden() {
+        assertFalse(BalancePatchNotifier.shouldPoll(true, null));
+        assertTrue(BalancePatchNotifier.shouldPoll(false, null));
+        assertTrue(BalancePatchNotifier.shouldPoll(true, "true"));
+        assertFalse(BalancePatchNotifier.shouldPoll(false, "false"));
+    }
+
     @BeforeEach
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

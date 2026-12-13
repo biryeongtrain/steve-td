@@ -10,7 +10,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
@@ -167,7 +167,7 @@ public final class SemionCosmeticItems {
     }
 
     private static Item register(Definition definition) {
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(SemionTd.MOD_ID, definition.path());
+        Identifier id = Identifier.fromNamespaceAndPath(SemionTd.MOD_ID, definition.path());
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id);
         Item.Properties properties = new Item.Properties()
                 .setId(key)

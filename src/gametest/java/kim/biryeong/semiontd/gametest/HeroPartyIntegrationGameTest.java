@@ -157,12 +157,8 @@ public final class HeroPartyIntegrationGameTest {
             if (!equals(context, -18.0F, heroFakePlayer.getXRot(), "The Hero visual should copy vertical aim.")) {
                 return;
             }
-            var packet = ServerboundInteractPacket.createInteractionPacket(
-                    heroFakePlayer,
-                    false,
-                    InteractionHand.MAIN_HAND
-            );
-            if (!check(context, packet.getTarget(context.getLevel()) == heroAnchor,
+            var packet = new ServerboundInteractPacket(heroFakePlayer.getId(), InteractionHand.MAIN_HAND, net.minecraft.world.phys.Vec3.ZERO, false);
+            if (!check(context, FakePlayerTowerVisuals.resolveInteractionAnchor(context.getLevel(), packet.entityId()) == heroAnchor,
                     "Right-clicking the Hero visual must resolve to its tower anchor.")) {
                 return;
             }

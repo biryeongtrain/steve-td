@@ -23,7 +23,7 @@ public final class EngineerTowers {
             .damage(0.0)
             .attackIntervalTicks(20)
             .aggroPriority(-100)
-            .visual(EntityVisual.vanilla("friendsandfoes:copper_golem"))
+            .visual(EntityVisual.vanilla("minecraft:copper_golem"))
             .description(List.of(
                     "<gray>웨이브 중 <aqua>발판</aqua>을 우선순위와 거리 순으로 순회합니다.</gray>",
                     "<gold>성공한 발판 작동 횟수는 매치 동안 누적되어 연결된 함정을 강화합니다.</gold>",

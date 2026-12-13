@@ -1,0 +1,6 @@
+Night Lights 1.3.0 (Fabric 26.1), by samgj15, Joosh, Flechazo
+https://modrinth.com/mod/nightlights/version/JX4K66qZ
+https://github.com/bonsaistudi0s/night-lights
+LGPL-3.0-only https://www.gnu.org/licenses/lgpl-3.0.html
+This server compatibility module uses the unmodified mushroom, octopus and frog item
+resources and translations from the version above. No upstream program classes are included.

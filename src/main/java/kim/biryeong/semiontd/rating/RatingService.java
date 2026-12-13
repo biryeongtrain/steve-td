@@ -3,6 +3,7 @@ package kim.biryeong.semiontd.rating;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import kim.biryeong.semiontd.SemionTd;
@@ -95,7 +96,11 @@ public final class RatingService {
         this.eligibilityPolicy = eligibilityPolicy == null ? new RatingEligibilityPolicy(this.ratingConfig) : eligibilityPolicy;
     }
 
-    public synchronized RatingMatchResult applyMatchResult(MinecraftServer server, MatchResult matchResult) {
+    public RatingMatchResult applyMatchResult(MinecraftServer server, MatchResult matchResult) {
+        return applyMatchResult(matchResult);
+    }
+
+    public synchronized RatingMatchResult applyMatchResult(MatchResult matchResult) {
         if (appliedMatchRepository.hasApplied(matchResult.matchId(), RATING_SUBSYSTEM)) {
             return ratingEventRepository.findMatchResult(matchResult.matchId())
                     .orElseGet(() -> RatingMatchResult.empty(matchResult.matchId()));
@@ -170,7 +175,26 @@ public final class RatingService {
             return List.of();
         }
         int boundedLimit = Math.min(100, limit);
-        return ratingRepository.findAllProfiles().values().stream()
+        return ranked(ratingRepository.findAllProfiles(), boundedLimit);
+    }
+
+    public View snapshot() {
+        var profiles = Map.copyOf(ratingRepository.findAllProfiles());
+        return new View(profiles, ranked(profiles, 100));
+    }
+
+    public record View(Map<UUID, PlayerRatingProfile> profiles, List<PlayerRatingProfile> leaderboard) {
+        public Optional<PlayerRatingProfile> profile(UUID id) {
+            return Optional.ofNullable(profiles.get(id));
+        }
+
+        public List<PlayerRatingProfile> top(int limit) {
+            return leaderboard.subList(0, Math.clamp(limit, 0, leaderboard.size()));
+        }
+    }
+
+    private static List<PlayerRatingProfile> ranked(Map<UUID, PlayerRatingProfile> profiles, int boundedLimit) {
+        return profiles.values().stream()
                 .filter(profile -> profile.gamesPlayed() > 0)
                 .sorted(Comparator
                         .comparingInt(PlayerRatingProfile::displayElo).reversed()

@@ -134,6 +134,57 @@ final class BuildGuideServiceTest {
     }
 
     @Test
+    void listReadsOnlyVisiblePagesWithoutDecodingOtherHistories() throws Exception {
+        Path database = tempDir.resolve("pages.db");
+        BuildGuideStore store = new BuildGuideStore(database);
+        UUID owner = guide("PRIV01", "mine").authorId();
+        for (int i = 1; i <= 9; i++) {
+            store.put(guide("PAGE0" + i, "build " + i).withVisibility(BuildGuide.VISIBILITY_PUBLIC));
+        }
+        store.put(guide("PRIV01", "mine"));
+        store.put(guide("DEBUG1", "debug").withVisibility(BuildGuide.VISIBILITY_PUBLIC));
+        BuildGuideList list = store.list(owner, List.of("debug1", "priv01", "page01"), 2, 99, false);
+        assertEquals(3, list.published().count());
+        assertEquals(List.of("PAGE05", "PAGE06", "PAGE07", "PAGE08"),
+                list.published().rows().stream().map(BuildGuideList.Row::code).toList());
+        assertEquals(3, list.owned().number());
+        assertEquals(List.of("PAGE09", "PRIV01"), list.owned().rows().stream().map(BuildGuideList.Row::code).toList());
+        assertEquals(List.of("PRIV01", "PAGE01"), list.recent().stream().map(BuildGuideList.Row::code).toList());
+        assertEquals(1, list.recent().getFirst().actionCount());
+        assertEquals("DEBUG1", store.list(owner, List.of(), 1, 1, true).published().rows().getFirst().code());
+
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + database);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE build_guides SET actions_json = 'invalid' WHERE code = 'PAGE09'");
+            statement.executeUpdate("UPDATE build_guides SET trait_loadout_json = 'invalid' WHERE code = 'PAGE01'");
+        }
+        BuildGuideList other = store.list(UUID.randomUUID(), List.of("PRIV01", "DEBUG1", "PAGE01"), -2, 1, false);
+        assertEquals(1, other.published().number());
+        assertTrue(other.owned().rows().isEmpty());
+        assertEquals(List.of("PAGE01"), other.recent().stream().map(BuildGuideList.Row::code).toList());
+    }
+
+    @Test
+    void trackingReadsMemoryAndInvalidatesPrivateAndDeletedGuides() throws Exception {
+        Path database = tempDir.resolve("tracking.db");
+        BuildGuide guide = guide("TEST01", "tracked").withVisibility(BuildGuide.VISIBILITY_PUBLIC);
+        new BuildGuideStore(database).put(guide);
+        BuildGuideService service = new BuildGuideService(database);
+        UUID viewer = UUID.randomUUID();
+        assertTrue(service.track(viewer, guide.code()));
+        assertTrue(service.track(guide.authorId(), guide.code()));
+        Path moved = Files.move(database, tempDir.resolve("unavailable.db"));
+        assertEquals(guide, service.trackedGuide(viewer).orElseThrow());
+        assertEquals(guide.actions(), service.trackedActionsForRound(viewer, 1));
+        Files.move(moved, database);
+        service.setVisibility(guide.authorId(), guide.code(), BuildGuide.VISIBILITY_PRIVATE);
+        assertTrue(service.trackedGuide(viewer).isEmpty());
+        assertTrue(service.trackedGuide(guide.authorId()).orElseThrow().isPrivate());
+        assertTrue(service.delete(guide.authorId(), guide.code()));
+        assertTrue(service.trackedGuide(guide.authorId()).isEmpty());
+    }
+
+    @Test
     void legacyJsonMigratesOnceAndRemainsUntouched() throws Exception {
         Path database = tempDir.resolve("semiontd.db");
         Path legacyJson = tempDir.resolve("build_guides.json");

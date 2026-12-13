@@ -3,7 +3,12 @@ package kim.biryeong.semiontd.cosmetic;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import kim.biryeong.semiontd.game.SemionGameManager;
 import kim.biryeong.semiontd.progression.ProgressionService.CosmeticUpdateResult;
 import kim.biryeong.semiontd.progression.SemionPlayerProfile;
@@ -21,6 +26,8 @@ import net.minecraft.world.item.equipment.Equippable;
 public final class CosmeticService {
     private final SemionGameManager gameManager;
     private final CosmeticCatalog catalog;
+    private boolean editingCatalog;
+    private final Map<UUID, CompletableFuture<Void>> pending = new HashMap<>();
 
     public CosmeticService(SemionGameManager gameManager, Path catalogPath) {
         this.gameManager = gameManager;
@@ -56,6 +63,20 @@ public final class CosmeticService {
         return true;
     }
 
+    public CompletableFuture<Boolean> reloadAsync(MinecraftServer server) {
+        if (editingCatalog) {
+            return CompletableFuture.completedFuture(false);
+        }
+        editingCatalog = true;
+        return gameManager.storageTask(server, catalog::read).thenApply(json -> {
+            if (!catalog.install(server.registryAccess(), json)) {
+                return false;
+            }
+            server.getPlayerList().getPlayers().forEach(this::syncPlayer);
+            return true;
+        }).whenComplete((result, error) -> editingCatalog = false);
+    }
+
     public void openShop(ServerPlayer player) {
         if (!catalog.available()) {
             player.sendSystemMessage(SemionText.prefixedError("치장 상점 데이터를 불러오지 못했습니다."));
@@ -69,30 +90,44 @@ public final class CosmeticService {
     }
 
     public SemionPlayerProfile profile(ServerPlayer player) {
-        return gameManager.profile(player.getServer(), player.getUUID(), player.getGameProfile().getName());
+        return gameManager.profile(player.level().getServer(), player.getUUID(), player.getGameProfile().name());
     }
 
-    public void handleCatalogClick(ServerPlayer player, String cosmeticId) {
+    CompletableFuture<Void> pendingClick(ServerPlayer player) {
+        return pending.getOrDefault(player.getUUID(), CompletableFuture.completedFuture(null));
+    }
+
+    public CompletableFuture<Void> handleCatalogClick(ServerPlayer player, String cosmeticId) {
+        UUID id = player.getUUID();
+        var previous = pending.get(id);
+        if (previous != null && !previous.isDone()) {
+            return previous;
+        }
         CosmeticCatalog.Entry entry = catalog.find(cosmeticId).orElse(null);
         if (entry == null) {
             player.sendSystemMessage(SemionText.prefixedError("더 이상 판매하지 않는 치장 아이템입니다."));
-            return;
+            return CompletableFuture.completedFuture(null);
         }
         SemionPlayerProfile profile = profile(player);
-        if (!profile.ownsCosmetic(cosmeticId)) {
-            handlePurchase(player, entry);
-            return;
-        }
-        handleToggle(player, entry, profile);
+        CompletableFuture<Void> action = profile.ownsCosmetic(cosmeticId)
+                ? handleToggle(player, entry, profile)
+                : gameManager.purchaseCosmetic(player.level().getServer(), id, player.getGameProfile().name(), entry.id(), entry.price())
+                        .thenAccept(result -> {
+                            if (!player.isRemoved()) {
+                                purchaseFeedback(player, result);
+                            }
+                        });
+        pending.put(id, action);
+        action.whenComplete((ignored, error) -> {
+            pending.remove(id, action);
+            if (error != null && !player.isRemoved()) {
+                player.sendSystemMessage(SemionText.prefixedError("치장 정보를 저장하지 못했습니다."));
+            }
+        });
+        return action;
     }
 
-    private void handlePurchase(ServerPlayer player, CosmeticCatalog.Entry entry) {
-        CosmeticUpdateResult result = gameManager.purchaseCosmetic(
-                player.getUUID(),
-                player.getGameProfile().getName(),
-                entry.id(),
-                entry.price()
-        );
+    private void purchaseFeedback(ServerPlayer player, CosmeticUpdateResult result) {
         switch (result) {
             case SUCCESS -> player.sendSystemMessage(SemionText.prefixedPlain(
                     "치장 아이템을 구매했습니다. 다시 클릭하면 착용합니다."
@@ -104,7 +139,7 @@ public final class CosmeticService {
         }
     }
 
-    private void handleToggle(ServerPlayer player, CosmeticCatalog.Entry entry, SemionPlayerProfile profile) {
+    private CompletableFuture<Void> handleToggle(ServerPlayer player, CosmeticCatalog.Entry entry, SemionPlayerProfile profile) {
         boolean selected = profile.isCosmeticSelected(entry.id());
         if (!selected) {
             ItemStack equipped = player.getItemBySlot(entry.slot());
@@ -112,7 +147,7 @@ public final class CosmeticService {
                 player.sendSystemMessage(SemionText.prefixedError(
                         CosmeticItemSupport.slotName(entry.slot()) + " 슬롯의 아이템을 먼저 치워야 합니다."
                 ));
-                return;
+                return CompletableFuture.completedFuture(null);
             }
         }
 
@@ -123,22 +158,22 @@ public final class CosmeticService {
             selections.removeIf(id -> catalog.find(id).map(existing -> existing.slot() == entry.slot()).orElse(false));
             selections.add(entry.id());
         }
-        CosmeticUpdateResult result = gameManager.selectCosmetics(
-                player.getUUID(),
-                player.getGameProfile().getName(),
-                selections
-        );
-        if (result != CosmeticUpdateResult.SUCCESS) {
-            player.sendSystemMessage(SemionText.prefixedError(result == CosmeticUpdateResult.PERSISTENCE_FAILED
-                    ? "착용 정보를 저장하지 못했습니다."
-                    : "보유하지 않은 치장 아이템입니다."));
-            return;
-        }
-
-        syncPlayer(player);
-        player.sendSystemMessage(SemionText.prefixedPlain(selected
-                ? "치장 아이템을 해제했습니다."
-                : "치장 아이템을 착용했습니다."));
+        return gameManager.selectCosmetics(player.level().getServer(), player.getUUID(), player.getGameProfile().name(), selections)
+                .thenAccept(result -> {
+                    if (player.isRemoved()) {
+                        return;
+                    }
+                    if (result != CosmeticUpdateResult.SUCCESS) {
+                        player.sendSystemMessage(SemionText.prefixedError(result == CosmeticUpdateResult.PERSISTENCE_FAILED
+                                ? "착용 정보를 저장하지 못했습니다."
+                                : "보유하지 않은 치장 아이템입니다."));
+                        return;
+                    }
+                    syncPlayer(player);
+                    player.sendSystemMessage(SemionText.prefixedPlain(selected
+                            ? "치장 아이템을 해제했습니다."
+                            : "치장 아이템을 착용했습니다."));
+                });
     }
 
     public void syncPlayer(ServerPlayer player) {
@@ -156,9 +191,13 @@ public final class CosmeticService {
         }
 
         List<String> validIds = selectedEntries.stream().map(CosmeticCatalog.Entry::id).toList();
-        if (!validIds.equals(profile.selectedCosmeticIds())
-                && gameManager.selectCosmetics(player.getUUID(), player.getGameProfile().getName(), validIds)
-                != CosmeticUpdateResult.SUCCESS) {
+        if (!validIds.equals(profile.selectedCosmeticIds())) {
+            gameManager.selectCosmetics(player.level().getServer(), player.getUUID(), player.getGameProfile().name(), validIds)
+                    .thenAccept(result -> {
+                        if (result == CosmeticUpdateResult.SUCCESS && !player.isRemoved()) {
+                            syncPlayer(player);
+                        }
+                    });
             return;
         }
         for (EquipmentSlot slot : CosmeticItemSupport.supportedSlots()) {
@@ -209,7 +248,7 @@ public final class CosmeticService {
         return result;
     }
 
-    private void syncUpdatedEntry(MinecraftServer server, String id, CosmeticCatalog.MutationResult result) {
+    public void syncUpdatedEntry(MinecraftServer server, String id, CosmeticCatalog.MutationResult result) {
         if (result == CosmeticCatalog.MutationResult.SUCCESS) {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (profile(player).isCosmeticSelected(id)) {
@@ -219,16 +258,47 @@ public final class CosmeticService {
         }
     }
 
-    public RemoveResult remove(MinecraftServer server, String id) {
-        CosmeticCatalog.MutationResult result = catalog.remove(server.registryAccess(), id);
+    public CompletableFuture<CosmeticCatalog.MutationResult> edit(
+            MinecraftServer server, Function<CosmeticCatalog, CosmeticCatalog.MutationResult> mutation
+    ) {
+        if (editingCatalog) {
+            return CompletableFuture.completedFuture(CosmeticCatalog.MutationResult.UNAVAILABLE);
+        }
+        var draft = catalog.draft();
+        var result = mutation.apply(draft);
         if (result != CosmeticCatalog.MutationResult.SUCCESS) {
-            return new RemoveResult(result, true);
+            return CompletableFuture.completedFuture(result);
         }
-        boolean profilesSaved = gameManager.clearSelectedCosmetic(id);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            removeEquipped(player, id);
+        // ItemStack codecs use Minecraft registries. Only the detached JSON crosses threads.
+        com.google.gson.JsonObject encoded;
+        try {
+            encoded = draft.encode(server.registryAccess());
+        } catch (RuntimeException exception) {
+            kim.biryeong.semiontd.SemionTd.LOGGER.error("Failed to encode cosmetic catalog", exception);
+            return CompletableFuture.completedFuture(CosmeticCatalog.MutationResult.SAVE_FAILED);
         }
-        return new RemoveResult(result, profilesSaved);
+        editingCatalog = true;
+        return gameManager.storageTask(server, () -> catalog.write(encoded)).handle((saved, error) -> {
+            editingCatalog = false;
+            if (error != null || !saved) {
+                return CosmeticCatalog.MutationResult.SAVE_FAILED;
+            }
+            catalog.install(draft);
+            return CosmeticCatalog.MutationResult.SUCCESS;
+        });
+    }
+
+    public CompletableFuture<RemoveResult> remove(MinecraftServer server, String id) {
+        return edit(server, draft -> draft.remove(server.registryAccess(), id)).thenCompose(result -> {
+            if (result != CosmeticCatalog.MutationResult.SUCCESS) {
+                return CompletableFuture.completedFuture(new RemoveResult(result, true));
+            }
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                removeEquipped(player, id);
+            }
+            return gameManager.clearSelectedCosmetic(server, id)
+                    .handle((saved, error) -> new RemoveResult(result, error == null && saved));
+        });
     }
 
     private void removeEquipped(ServerPlayer player, String id) {

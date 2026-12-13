@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.MatchParticipantResult;
 import kim.biryeong.semiontd.game.MatchResult;
@@ -41,7 +42,7 @@ public final class BuildGuideService {
     private BuildGuideStore store;
     private final Map<UUID, Recording> activeRecordings = new HashMap<>();
     private final Map<UUID, Recording> lastRecordings = new HashMap<>();
-    private final Map<UUID, String> trackedCodes = new HashMap<>();
+    private final Map<UUID, BuildGuide> trackedGuides = new HashMap<>();
 
     public BuildGuideService(Path storePath) {
         this.store = new BuildGuideStore(storePath);
@@ -52,8 +53,16 @@ public final class BuildGuideService {
     }
 
     public void configure(Path storePath, Path legacyJsonPath) {
-        this.store = new BuildGuideStore(storePath, legacyJsonPath);
-        this.trackedCodes.clear();
+        replaceStore(new BuildGuideStore(storePath, legacyJsonPath));
+        this.trackedGuides.clear();
+    }
+
+    public void replaceStore(BuildGuideStore next) {
+        this.store = next;
+    }
+
+    public void clearTracking() {
+        trackedGuides.clear();
     }
 
     public void startMatch(SemionGame game) {
@@ -87,7 +96,16 @@ public final class BuildGuideService {
     }
 
     public Optional<BuildGuide> publishLastRecording(UUID playerId, String title) {
+        return preparePublication(playerId, title).get();
+    }
+
+    // Capture the finished, immutable recording before the next match can overwrite it.
+    public Supplier<Optional<BuildGuide>> preparePublication(UUID playerId, String title) {
         Recording recording = lastRecordings.get(playerId);
+        return () -> publish(recording, title);
+    }
+
+    private Optional<BuildGuide> publish(Recording recording, String title) {
         if (recording == null || !recording.ended() || recording.actions().isEmpty()) {
             return Optional.empty();
         }
@@ -188,6 +206,10 @@ public final class BuildGuideService {
                 .filter(guide -> guide.viewableBy(playerId));
     }
 
+    public BuildGuideList list(UUID playerId, List<String> recent, int publicPage, int myPage, boolean debug) {
+        return store.list(playerId, recent, publicPage, myPage, debug);
+    }
+
     public List<BuildGuide> publicGuides() {
         return store.publicGuides().stream()
                 .filter(guide -> !isDebugGuide(guide))
@@ -240,20 +262,46 @@ public final class BuildGuideService {
         if (playerId == null || guide.isEmpty()) {
             return false;
         }
-        trackedCodes.put(playerId, guide.get().code());
+        trackLoaded(playerId, guide.get());
         return true;
     }
 
+    public void trackLoaded(UUID playerId, BuildGuide guide) {
+        if (guide.viewableBy(playerId)) {
+            trackedGuides.put(playerId, guide);
+        }
+    }
+
     public void clearTracked(UUID playerId) {
-        trackedCodes.remove(playerId);
+        trackedGuides.remove(playerId);
     }
 
     public Optional<BuildGuide> trackedGuide(UUID playerId) {
-        String code = trackedCodes.get(playerId);
-        return code == null ? Optional.empty() : find(code).filter(guide -> guide.viewableBy(playerId));
+        return Optional.ofNullable(trackedGuides.get(playerId));
+    }
+
+    // Only the server thread touches the tracked snapshots used during combat and preparation.
+    public void refreshTracked(String code, Optional<BuildGuide> replacement) {
+        String normalized = BuildGuideStore.normalizeCode(code);
+        trackedGuides.entrySet().removeIf(entry -> {
+            if (!normalized.equals(BuildGuideStore.normalizeCode(entry.getValue().code()))) {
+                return false;
+            }
+            if (replacement.isEmpty() || !replacement.get().viewableBy(entry.getKey())) {
+                return true;
+            }
+            entry.setValue(replacement.get());
+            return false;
+        });
     }
 
     public Optional<BuildGuide> setVisibility(UUID playerId, String code, String visibility) {
+        Optional<BuildGuide> saved = saveVisibility(playerId, code, visibility);
+        saved.ifPresent(guide -> refreshTracked(code, saved));
+        return saved;
+    }
+
+    public Optional<BuildGuide> saveVisibility(UUID playerId, String code, String visibility) {
         if (playerId == null) {
             return Optional.empty();
         }
@@ -265,19 +313,15 @@ public final class BuildGuideService {
     }
 
     public boolean delete(UUID playerId, String code) {
-        if (playerId == null) {
+        if (!deleteOwned(playerId, code)) {
             return false;
         }
-        Optional<BuildGuide> guide = find(code).filter(found -> found.ownedBy(playerId));
-        if (guide.isEmpty()) {
-            return false;
-        }
-        String normalizedCode = BuildGuideStore.normalizeCode(guide.get().code());
-        boolean removed = store.remove(normalizedCode);
-        if (removed) {
-            trackedCodes.entrySet().removeIf(entry -> normalizedCode.equals(BuildGuideStore.normalizeCode(entry.getValue())));
-        }
-        return removed;
+        refreshTracked(code, Optional.empty());
+        return true;
+    }
+
+    public boolean deleteOwned(UUID playerId, String code) {
+        return playerId != null && find(code).filter(guide -> guide.ownedBy(playerId)).isPresent() && store.remove(code);
     }
 
     public List<BuildAction> trackedActionsForRound(UUID playerId, int round) {
@@ -356,7 +400,7 @@ public final class BuildGuideService {
                 continue;
             }
             List<BuildAction> actions = actionsForRound(trackedGuide.get(), round);
-            player.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MUSIC, 1.0f, 1.2f);
+            kim.biryeong.semiontd.util.PlayerSound.play(player, SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MUSIC, 1.0f, 1.2f);
             player.sendSystemMessage(SemionText.prefixedMini(roundSummary(game, activePlayer.uuid(), round, actions)));
             showRoundIndicators(player, game, activePlayer.uuid(), actions);
         }

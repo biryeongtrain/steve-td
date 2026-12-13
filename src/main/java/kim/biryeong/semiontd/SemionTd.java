@@ -51,7 +51,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,6 +64,7 @@ public class SemionTd implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        kim.biryeong.semiontd.util.ApelItems.hideFromClients();
         SemionCosmeticItems.register();
         PolymerResourcePackUtils.addModAssets(MOD_ID);
         SemionEntityTypes.register();
@@ -107,6 +108,7 @@ public class SemionTd implements ModInitializer {
                 configs.monsterScaling(),
                 configDir.resolve("profiles.json")
         );
+        kim.biryeong.semiontd.map.MapTemplates.register(gameManager::arenaTemplateId);
         gameManager.configureTips(configs.tips());
         gameManager.configureTraits(configs.traits());
         gameManager.configureMusic(musicService);
@@ -125,9 +127,13 @@ public class SemionTd implements ModInitializer {
         SemionTdApi.initializeInternal(new AreaEffectService(gameManager), areaVfxStyles);
         TowerVfxService.initialize(configs.vfx(), gameManager, areaVfxStyles);
         ServerLifecycleEvents.SERVER_STARTING.register(server -> areaVfxStyles.freeze());
-        ServerLifecycleEvents.SERVER_STARTED.register(server ->
-                balanceManagement = BalanceManagementBootstrap.start(server, gameManager, configDir));
-        ServerLifecycleEvents.SERVER_STARTED.register(balancePatchNotifier::start);
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            balanceManagement = BalanceManagementBootstrap.start(server, gameManager, configDir);
+            if (!FabricLoader.getInstance().isModLoaded("semion-td-gametest")
+                    && BalancePatchNotifier.shouldPoll(balanceManagement != null, System.getenv("SEMION_BALANCE_GITHUB_NOTIFICATIONS"))) {
+                balancePatchNotifier.start(server);
+            }
+        });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             if (balanceManagement != null) { balanceManagement.close(); balanceManagement = null; }
         });
@@ -142,14 +148,17 @@ public class SemionTd implements ModInitializer {
         cosmeticService.registerUseProtection();
         Events.initialize(gameManager, skyboxService, tipService, cosmeticService);
 
-        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, ResourceLocation.fromNamespaceAndPath("ttt", "aligned_message"), AlignedMessage.MAP_CODEC);
-        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, ResourceLocation.fromNamespaceAndPath("ttt", "aligned_item"), AlignedItemBody.MAP_CODEC);
-        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, ResourceLocation.fromNamespaceAndPath("ttt", "header_message"), HeaderMessage.MAP_CODEC);
-        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, ResourceLocation.fromNamespaceAndPath("ttt", "image"), ImageBody.MAP_CODEC);
-        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, ResourceLocation.fromNamespaceAndPath("ttt", "split_aligned_message"), SplitAlignedMessage.MAP_CODEC);
+        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "aligned_message"), AlignedMessage.MAP_CODEC);
+        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "aligned_item"), AlignedItemBody.MAP_CODEC);
+        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "header_message"), HeaderMessage.MAP_CODEC);
+        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "image"), ImageBody.MAP_CODEC);
+        Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "split_aligned_message"), SplitAlignedMessage.MAP_CODEC);
         ImageHandler.init();
         SemionUiFont.init();
+        PolymerResourcePackUtils.RESOURCE_PACK_AFTER_INITIAL_CREATION_EVENT.register(
+                kim.biryeong.semiontd.ui.rp.PackCompatibility::apply);
         kim.biryeong.semiontd.ui.rp.GambleGlyphs.init();
+        ServerShutdown.register();
         LOGGER.info("Semion TD initialized.");
     }
 }

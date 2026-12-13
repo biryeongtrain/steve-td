@@ -37,7 +37,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.component.ItemLore;
@@ -60,6 +60,13 @@ class FrostTowerTest {
     static void bootstrapMinecraftRegistries() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        // Plain JUnit has no datapack reload to bind item components.
+        for (var item : java.util.List.of(Items.ICE)) {
+            var holder = item.builtInRegistryHolder();
+            if (!holder.areComponentsBound()) {
+                holder.bindComponents(net.minecraft.core.component.DataComponentMap.EMPTY);
+            }
+        }
     }
 
     @BeforeEach
@@ -482,7 +489,7 @@ class FrostTowerTest {
     void fullOperationStopsOnlyItsOwnAmbientSoundAtTheRequestedPitch() {
         ClientboundStopSoundPacket packet = FrostFullOperationService.fullOperationAmbientStopPacket();
 
-        assertEquals(ResourceLocation.withDefaultNamespace("ambient.soul_sand_valley.loop"), packet.getName());
+        assertEquals(Identifier.withDefaultNamespace("ambient.soul_sand_valley.loop"), packet.getName());
         assertEquals(SoundSource.AMBIENT, packet.getSource());
         assertFalse(packet.getSource() == SoundSource.RECORDS,
                 "Semion background music uses RECORDS and must remain untouched.");

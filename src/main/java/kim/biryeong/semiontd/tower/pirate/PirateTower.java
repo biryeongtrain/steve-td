@@ -27,9 +27,9 @@ import kim.biryeong.semiontd.tower.area.TowerAreaDamage;
 import kim.biryeong.semiontd.tower.hero.FakePlayerTowerVisuals;
 
 public final class PirateTower extends ProductionTower {
-    private static final net.minecraft.resources.ResourceLocation SOUL_REAVER_HASTE = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semion-td", "pirate/soul_reaver_haste");
-    private static final net.minecraft.resources.ResourceLocation ANCHOR_GUARD = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semion-td", "pirate/anchor_guard");
-    private static final net.minecraft.resources.ResourceLocation DECKHAND_OPENING_DAMAGE = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semion-td", "pirate/deckhand_opening_damage");
+    private static final net.minecraft.resources.Identifier SOUL_REAVER_HASTE = net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "pirate/soul_reaver_haste");
+    private static final net.minecraft.resources.Identifier ANCHOR_GUARD = net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "pirate/anchor_guard");
+    private static final net.minecraft.resources.Identifier DECKHAND_OPENING_DAMAGE = net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "pirate/deckhand_opening_damage");
     private boolean firstIronAttack = true;
     private int parrotOpeningAttacks;
     private boolean chestReady;
@@ -54,7 +54,32 @@ public final class PirateTower extends ProductionTower {
     @Override public double modifyAttackDamage(SemionTowerEntity source, SemionMonsterEntity target, double damage) { double result = damage + economyDamageBonus(); if (PirateTowers.isParrot(type())) { var player = PirateStates.player(ownerPlayer()); if (player != null) result *= 1 + Math.min(ability("damageBonusCap", 5), player.economy().diamond() / 100 * ability("damagePerHundredDiamond", PirateTowers.matches(type(), PirateTowers.PARROT) ? .02 : PirateTowers.matches(type(), PirateTowers.ONE_EYED_PARROT) ? .035 : .05)); if (parrotOpeningAttacks > 0) result *= ability("openingDamageMultiplier", 2.5); } if (PirateTowers.matches(type(), PirateTowers.IRON_SWORDSMAN) && firstIronAttack) result *= ability("firstAttackMultiplier", 2); if (PirateTowers.matches(type(), PirateTowers.GUIDE) && currentMaxHealth() >= ability("lostHealthThreshold", 1200) && target != null && target.runtimeMonster() != null) result += Math.max(0, target.runtimeMonster().maxHealth() - target.runtimeMonster().health()) * ability("lostHealthRatio", .035); return result; }
     @Override public int adjustAttackInterval(int base) { if (!PirateTowers.matches(type(), PirateTowers.CAPABLANCA)) return base; var player = PirateStates.player(ownerPlayer()); return player == null ? base : Math.max(1, (int) Math.round(base / (1 + Math.min(ability("speedBonusCap", 1), player.economy().emerald() / 100 * ability("speedPerHundredEmerald", .05))))); }
     @Override public double adjustAttackRange(double base) { return PirateTowers.isParrot(type()) && parrotOpeningAttacks > 0 ? base + ability("openingRangeBonus", 10) : base; }
-    @Override public void onAttackResolved(SemionTowerEntity source, SemionMonsterEntity target, double attempted, double outgoing, double dealt, boolean killed) { super.onAttackResolved(source, target, attempted, outgoing, dealt, killed); PirateAugments.onAttack(this, source, target, dealt); if (PirateTowers.isParrot(type()) && parrotOpeningAttacks > 0) { parrotOpeningAttacks--; if (parrotOpeningAttacks == 0 && source != null) source.refreshCombatStats(); } if (PirateTowers.matches(type(), PirateTowers.IRON_SWORDSMAN) && firstIronAttack) { firstIronAttack = false; target.applyTimedEffect(TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION, ability("firstAttackSlow", .80), abilityTicks("firstAttackSlowTicks", 40)); } double ratio = PirateTowers.matches(type(), PirateTowers.LOOKOUT_DECKHAND) ? ability("splashRatio", .5) : PirateTowers.matches(type(), PirateTowers.SOUL_REAVER_DECKHAND) ? ability("splashRatio", .6) : PirateTowers.matches(type(), PirateTowers.FIRST_NAVIGATOR) ? ability("splashRatio", .8) : 0; if (ratio > 0 && target != null && target.isAlive()) TowerAreaDamage.applyResolved(this, source, MonsterAreaEffectRequest.aroundTarget(AreaEffectIds.tower(this, "splash"), source, target, ability("splashRadius", PirateTowers.matches(type(), PirateTowers.FIRST_NAVIGATOR) ? 2 : .5), AreaVfxSpec.onTrigger(AreaVfxStyles.SPLASH)), ignored -> outgoing * ratio, true, (ignored, areaDamage, dead) -> { }); }
+    @Override
+    public void onAttackResolved(SemionTowerEntity source, SemionMonsterEntity target, double attempted,
+                                 double outgoing, double dealt, boolean killed) {
+        super.onAttackResolved(source, target, attempted, outgoing, dealt, killed);
+        PirateAugments.onAttack(this, source, target, dealt);
+        if (PirateTowers.isParrot(type()) && parrotOpeningAttacks > 0) {
+            parrotOpeningAttacks--;
+            if (parrotOpeningAttacks == 0 && source != null) source.refreshCombatStats();
+        }
+        if (PirateTowers.matches(type(), PirateTowers.IRON_SWORDSMAN) && firstIronAttack) {
+            firstIronAttack = false;
+            target.applyTimedEffect(TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION,
+                    ability("firstAttackSlow", .80), abilityTicks("firstAttackSlowTicks", 40));
+        }
+        boolean lookout = PirateTowers.matches(type(), PirateTowers.LOOKOUT_DECKHAND);
+        double ratio = lookout ? ability("splashRatio", .5)
+                : PirateTowers.matches(type(), PirateTowers.SOUL_REAVER_DECKHAND) ? ability("splashRatio", .6)
+                : PirateTowers.matches(type(), PirateTowers.FIRST_NAVIGATOR) ? ability("splashRatio", .8) : 0;
+        // The hit position is still valid after a lethal hit. aroundTarget excludes the primary by UUID.
+        if (ratio > 0 && target != null && (killed || target.isAlive())) {
+            TowerAreaDamage.applyResolved(this, source, MonsterAreaEffectRequest.aroundTarget(
+                    AreaEffectIds.tower(this, "splash"), source, target, ability("splashRadius", lookout ? 1.5 : 2),
+                    AreaVfxSpec.onTrigger(AreaVfxStyles.SPLASH)), ignored -> outgoing * ratio, true,
+                    (ignored, areaDamage, dead) -> { });
+        }
+    }
     @Override public void onKill(SemionTowerEntity source, SemionMonsterEntity target, double damage) { super.onKill(source, target, damage); if (!PirateTowers.isDeckhand(type())) return; var player = PirateStates.player(ownerPlayer()); if (player == null) return; int min = abilityInt("incomeMin", PirateTowers.matches(type(), PirateTowers.DECKHAND) ? 1 : PirateTowers.matches(type(), PirateTowers.LOOKOUT_DECKHAND) ? 2 : 3); int max = Math.max(min, abilityInt("incomeMax", PirateTowers.matches(type(), PirateTowers.DECKHAND) ? 2 : PirateTowers.matches(type(), PirateTowers.LOOKOUT_DECKHAND) ? 3 : 5)); player.economy().addDiamond(min + java.util.concurrent.ThreadLocalRandom.current().nextInt(max - min + 1)); PirateStates.grantFerrymanIncome(player); }
     @Override public List<String> runtimeDetailLines() { List<String> lines = new ArrayList<>(); if (augmentSnapshot().has(PirateAugments.LOOT)) lines.add("보물상자 무료권: " + (PirateAugments.freeChestAvailable(ownerPlayer()) ? "1장" : "없음")); if (augmentSnapshot().has(PirateAugments.CANNON)) lines.add("함포: " + PirateAugments.cannonStacks(ownerPlayer()) + "중첩"); if (PirateTowers.isAdmiral(type())) lines.add("제독 누적 소비: " + PirateStates.admiralProgress(ownerPlayer()) + "/" + abilityInt(PirateTowers.ADMIRAL, "spendThreshold", 200)); if (PirateTowers.isParrot(type()) && parrotOpeningAttacks > 0) lines.add("앵무 개시 강화: 남은 공격 " + parrotOpeningAttacks + "회"); if (PirateTowers.isHelmsman(type())) lines.add("이번 라운드 소비: 다이아 " + PirateStates.diamondSpent(ownerPlayer()) + ", 에메랄드 " + PirateStates.emeraldSpent(ownerPlayer())); if (PirateTowers.isChest(type())) { int required = abilityInt("rounds", 5); String shortened = chestRoundsReduced > 0 ? " (뱃노래 단축 +" + chestRoundsReduced + ")" : ""; lines.add(chestReady ? "보물상자: 회수 대기" : "보물상자 경과: " + Math.min(required, chestRoundProgress(currentRound())) + "/" + required + " 라운드" + shortened); } if (PirateTowers.isAnchor(type())) lines.add("닻 피해 감소 보너스: " + Math.round(anchorBonus * 1000) / 10.0 + "%"); return List.copyOf(lines); }
     public void refreshEconomyStats(PlayerLane lane) { syncMaxHealth(effectBaseMaxHealth(), true); onStateChanged(lane); }
@@ -180,7 +205,7 @@ public final class PirateTower extends ProductionTower {
     private double economyHealthBonus() { long spent = PirateTowers.matches(type(), PirateTowers.GUIDE) ? PirateStates.emeraldSpent(ownerPlayer()) : PirateStates.diamondSpent(ownerPlayer()); if (!PirateTowers.isHelmsman(type())) return 0; return Math.floor(spent / ability("spendStep", 100)) * ability("healthPerStep", PirateTowers.matches(type(), PirateTowers.HELMSMAN) ? 2 : PirateTowers.matches(type(), PirateTowers.GUIDE) ? 3 : PirateTowers.matches(type(), PirateTowers.NAVIGATOR) ? 3 : 5); }
     private double economyDamageBonus() { if (!PirateTowers.isHelmsman(type()) || PirateTowers.matches(type(), PirateTowers.GUIDE)) return 0; return Math.floor(PirateStates.diamondSpent(ownerPlayer()) / ability("spendStep", PirateTowers.matches(type(), PirateTowers.NAVIGATOR) ? 75 : PirateTowers.matches(type(), PirateTowers.FIRST_NAVIGATOR) ? 75 : 100)) * ability("damagePerStep", .5); }
     private boolean isSelectedAnchorFor(PlayerLane lane, Tower recipient) { return lane.towers().stream().filter(PirateTower.class::isInstance).map(PirateTower.class::cast).filter(anchor -> PirateTowers.isAnchor(anchor.type()) && anchor.teamId() == teamId() && distanceSquared(anchor, recipient) <= anchor.ability("radius", 2) * anchor.ability("radius", 2)).sorted((left, right) -> Double.compare(right.ability("damageReduction", 0) + right.anchorBonus, left.ability("damageReduction", 0) + left.anchorBonus)).limit(abilityInt("maxStacks", 2)).anyMatch(anchor -> anchor == this); }
-    private net.minecraft.resources.ResourceLocation anchorGuardSource() { GridPosition origin = originalPosition(); return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semion-td", "pirate/anchor/" + ownerPlayer() + "/" + origin.x() + "_" + origin.y() + "_" + origin.z()); }
+    private net.minecraft.resources.Identifier anchorGuardSource() { GridPosition origin = originalPosition(); return net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "pirate/anchor/" + ownerPlayer() + "/" + origin.x() + "_" + origin.y() + "_" + origin.z()); }
     private double ability(String key, double fallback) { return TowerBalanceRuntime.ability(type().id(), key, fallback); }
     private int abilityInt(String key, int fallback) { return TowerBalanceRuntime.abilityInt(type().id(), key, fallback); }
     private int abilityTicks(String key, int fallback) { return TowerBalanceRuntime.abilityTicks(type().id(), key, fallback); }

@@ -93,7 +93,7 @@ public final class AugmentControllerGameTest {
                 entity.hurt(entity.damageSources().generic(), 10);
                 double baseline = health - tower.health();
                 require(baseline > 0, "The unaugmented body must receive damage.");
-                entity.invulnerableTime = 0;
+                entity.damageCooldownTime = 0;
                 force(game, online, "tactical_designation_1_cover reserve_income_silver reserve_production_silver");
                 advance(game, online, 20);
                 handle(game, online, "draft " + player.augments().currentOffer().orElseThrow().revision() + " 0 " + UUID.randomUUID());
@@ -170,8 +170,8 @@ public final class AugmentControllerGameTest {
 
     private static void warmPlayerSpawn(GameTestHelper context) {
         // Login waits for entity storage too; let it tick before creating a mock player in isolation.
-        net.minecraft.world.level.ChunkPos.rangeClosed(new net.minecraft.world.level.ChunkPos(context.getLevel().getSharedSpawnPos()), 2)
-                .forEach(pos -> context.getLevel().getChunk(pos.x, pos.z));
+        net.minecraft.world.level.ChunkPos.rangeClosed(net.minecraft.world.level.ChunkPos.containing(context.getLevel().getRespawnData().pos()), 2)
+                .forEach(pos -> context.getLevel().getChunk(pos.x(), pos.z()));
     }
 
     @GameTest
@@ -223,7 +223,7 @@ public final class AugmentControllerGameTest {
                 entity.hurt(entity.damageSources().generic(), 10);
                 double baseline = health - tower.health();
                 require(baseline > 0, "The fixture must receive damage before designation.");
-                entity.invulnerableTime = 0;
+                entity.damageCooldownTime = 0;
                 force(game, online, "tactical_designation_1_cover reserve_income_silver reserve_production_silver");
                 advance(game, online, 20);
                 var player = game.players().get(online.getUUID());
@@ -312,7 +312,7 @@ public final class AugmentControllerGameTest {
                 force(game, online, card.id() + " reserve_income_" + rarity + " reserve_production_" + rarity);
                 advance(game, online, 20);
                 var dialogs = new java.util.concurrent.atomic.AtomicInteger();
-                online.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(online.getServer(),
+                online.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(online.level().getServer(),
                         new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), online,
                         net.minecraft.server.network.CommonListenerCookie.createInitial(online.getGameProfile(), false)) {
                     @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {
@@ -366,7 +366,7 @@ public final class AugmentControllerGameTest {
                         "A reroll cannot introduce another job or spend a charge without a replacement.");
                 require(!game.augmentService().isEligible(game, player, id), "Other jobs cannot acquire " + id);
                 player.assignJob(kim.biryeong.semiontd.job.JobRegistry.find(
-                        net.minecraft.resources.ResourceLocation.parse(card.requiredJobId())).orElseThrow());
+                        net.minecraft.resources.Identifier.parse(card.requiredJobId())).orElseThrow());
                 require(game.augmentService().isEligible(game, player, id), "Matching job must allow " + id);
                 String rarity = card.rarity().name().toLowerCase(java.util.Locale.ROOT);
                 var allowed = new PlayerAugmentState(online.getUUID());
@@ -390,7 +390,7 @@ public final class AugmentControllerGameTest {
                 require(handle(game, online, "draft " + offer.revision() + " 0 " + UUID.randomUUID()) == 0,
                         "A stale job offer must be rejected at click.");
                 require(!player.augments().hasSelected(id), "Rejected card has no effect.");
-                game.augmentService().tick(game, online.getServer(), offer.deadlineTickExclusive());
+                game.augmentService().tick(game, online.level().getServer(), offer.deadlineTickExclusive());
                 require(!player.augments().hasSelected(id), "Timeout cannot award another job's card.");
                 require(player.augments().selections().size() == 1, "Timeout still awards one safe replacement.");
             } finally {game.close();}
@@ -513,14 +513,14 @@ public final class AugmentControllerGameTest {
                     "Clearing the overlay preserves gameplay glow.");
             entity.setGlowingTag(false);
             setField(game, "phase", RoundPhase.LANE_WAVE);
-            game.augmentService().tick(game, online.getServer(), game.currentTick() + 100);
+            game.augmentService().tick(game, online.level().getServer(), game.currentTick() + 100);
             require(targetPreviewCount(game) == 1, "Held glow must continue during combat and beyond three seconds.");
             Tower other = addTarget(game, online);
             game.augmentService().useTargetTool(game, online, other, false, false);
             require(target.logicalId().equals(state.snapshot().choice("tactical_designation_1").primaryTargetId()),
                     "Combat clicks cannot change targets.");
             online.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
-            game.augmentService().tick(game, online.getServer(), game.currentTick() + 101);
+            game.augmentService().tick(game, online.level().getServer(), game.currentTick() + 101);
             require(targetPreviewCount(game) == 0, "Lowering the item removes the private overlay.");
             game.augmentService().reopen(game, online);
             holdTargetTool(online);
@@ -528,7 +528,7 @@ public final class AugmentControllerGameTest {
             game.augmentService().useTargetTool(game, online, target, true, false);
             require(targetPreviewCount(game) == 1, "The restored tool can highlight the same target again.");
             lane.removeTower(target);
-            game.augmentService().tick(game, online.getServer(), game.currentTick() + 102);
+            game.augmentService().tick(game, online.level().getServer(), game.currentTick() + 102);
             require(state.snapshot().choice("tactical_designation_1").primaryTargetId() == null && targetPreviewCount(game) == 0,
                     "Permanent removal clears the binding and overlay without assigning a replacement.");
             game.close();
@@ -765,7 +765,7 @@ public final class AugmentControllerGameTest {
             Tower first = addTarget(game, online, kim.biryeong.semiontd.tower.legion.LegionTowers.T1_PENGUIN);
             Tower second = addTarget(game, online);
             var stacks = kim.biryeong.semiontd.tower.TowerDataKey.of(
-                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semiontd", "augment_mastery"), Integer.class);
+                    net.minecraft.resources.Identifier.fromNamespaceAndPath("semiontd", "augment_mastery"), Integer.class);
             force(game, online, "battlefield_mastery reserve_income_gold reserve_production_gold");
             advance(game, online, 20);
             handle(game, online, "draft " + state.currentOffer().orElseThrow().revision() + " 0 " + UUID.randomUUID());
@@ -782,7 +782,7 @@ public final class AugmentControllerGameTest {
                     .create(online.getUUID(), TeamId.RED, 1, first.originalPosition());
             upgraded.copyFrom(first, 50);
             require(lane.replaceTower(first, upgraded), "A replacement must use the existing upgrade path.");
-            game.augmentService().tick(game, online.getServer(), game.currentTick() + 1);
+            game.augmentService().tick(game, online.level().getServer(), game.currentTick() + 1);
             require(AugmentCombat.masteryStacks(upgraded) == 2 && upgraded.logicalId().equals(state.snapshot().choice("battlefield_mastery").primaryTargetId()),
                     "Normal upgrade keeps logical binding and mastery.");
             upgraded.syncHealth(upgraded.currentMaxHealth() * .4);
@@ -876,7 +876,7 @@ public final class AugmentControllerGameTest {
     }
 
     private static void advance(SemionGame game, ServerPlayer online, int ticks) {
-        for (int i = 0; i < ticks; i++) {game.tick(online.getServer());}
+        for (int i = 0; i < ticks; i++) {game.tick(online.level().getServer());}
     }
 
     private static void setField(Object target, String name, Object value) {

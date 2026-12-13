@@ -1,27 +1,24 @@
 # Semion TD
 
-Semion TD는 Minecraft `1.21.8` Fabric 서버에서 실행하는 서버 전용 타워 디펜스 미니게임입니다. 플레이어는 빌더를 고르고, 라인에 타워를 배치하며, 웨이브와 인컴 유닛을 버팁니다.
+Semion TD는 Minecraft `26.3` Fabric 서버에서 실행하는 서버 전용 타워 디펜스 미니게임입니다. 플레이어는 빌더를 고르고, 라인에 타워를 배치하며, 웨이브와 인컴 유닛을 버팁니다.
 
 ## 요구 환경
 
 기준 버전은 `gradle.properties`와 `fabric.mod.json`입니다.
 
-- Minecraft `1.21.8`
-- Java `21` 이상 (`25.0.2`에서 검증)
-- Fabric Loader `0.19.2` 이상
-- Fabric API
-- [APEL](https://modrinth.com/mod/apel/version/mc1.21.8-0.1.5) `0.1.5+1.21.8` (서버 필수, 클라이언트 선택)
-- Polymer: `polymer-core`, `polymer-networking`, `polymer-resource-pack`, `polymer-virtual-entity`
-- BIL, Placeholder API, Sidebar API, FactoryTools
-- Friends & Foes, Flowery Mooblooms, 각 Polymer patch
+- Minecraft `26.3`
+- Java 25, Fabric Loader 0.20.1 이상, Fabric API 0.166.2+26.3
+- Polymer Bundled 0.18.7+26.3, Resourceful Lib 6.0.1 (Fabric 26.3)
+- Friends & Foes 5.0.4, Flowery Mooblooms 3.0.3, Friends & Foes Polymer 5.0.4-0+26.3
+- APEL, BIL, Night Lights 치장 호환 모듈 등은 배포 JAR에 포함됩니다.
 
-개발용 빌드는 Gradle Loom을 사용합니다. 배포 전에는 단위 테스트, GameTest, remap JAR 생성을 한 번에 실행합니다.
+[26.3 설치 및 검증 절차](docs/minecraft-26.3.ko.md)를 먼저 확인하세요. 개발 서버는 `run/26.3/`에서 실행합니다. 26.3에서는 Loom이 배포 JAR을 직접 생성합니다.
 
 ```bash
-./gradlew test runGameTest remapJar
+./gradlew test runGameTest build --console=plain --no-daemon
 ```
 
-배포 파일은 `build/libs/semion-td-1.0-SNAPSHOT+1.21.8.jar`입니다.
+배포 파일은 `build/libs/semion-td-1.0-SNAPSHOT+26.3.jar`입니다.
 
 ## 빠른 길잡이
 
@@ -57,9 +54,9 @@ Semion TD는 Minecraft `1.21.8` Fabric 서버에서 실행하는 서버 전용 �
 
 현재 서버 루트는 `~/Desktop/SemionTd`입니다. `start.sh`는 서버 종료 뒤 5초 후 Java 프로세스를 다시 실행하므로, 유지보수할 때는 Java 자식 프로세스와 함께 실행 스크립트도 중지합니다.
 
-1. 서버를 중지하고 `config/semion-td/`와 기존 mod JAR을 백업합니다.
-2. `./gradlew test runGameTest remapJar`를 통과시킵니다.
-3. 생성된 JAR을 `~/Desktop/SemionTd/mods/semion-td-1.0-SNAPSHOT+1.21.8.jar`로 복사합니다.
+1. 서버를 중지하고 월드와 데이터베이스를 포함한 서버 루트 전체를 백업합니다.
+2. `./gradlew test runGameTest build --console=plain --no-daemon`를 통과시킵니다.
+3. 별도의 26.3 서버에 위 의존성과 새 JAR만 설치하고 설정과 운영 데이터의 복사본으로 검증합니다.
 4. 서버를 시작한 뒤 `Semion TD initialized.`와 Polymer 리소스팩 생성 성공 로그를 확인합니다.
 5. `semiontd status`, `semiontd create`, `semiontd reset`으로 기본 복구 흐름을 확인합니다.
 
@@ -71,4 +68,4 @@ Semion TD는 Minecraft `1.21.8` Fabric 서버에서 실행하는 서버 전용 �
 
 ## 문서 기준
 
-이 README는 현재 코드 기준으로 작성했습니다. 실행 예시는 `run/config/semion-td/`의 생성 파일을 참고할 수 있지만, 필드와 기본값 판단은 `SemionConfigLoader`, config record, command registration, job/tower catalog를 기준으로 합니다.
+이 README는 현재 코드 기준으로 작성했습니다. 실행 예시는 `run/26.3/config/semion-td/`의 생성 파일을 참고할 수 있지만, 필드와 기본값 판단은 `SemionConfigLoader`, config record, command registration, job/tower catalog를 기준으로 합니다.

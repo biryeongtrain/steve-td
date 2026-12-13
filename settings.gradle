@@ -7,3 +7,6 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
+include 'nightlights-cosmetics'
+project(':nightlights-cosmetics').projectDir = file('patches/nightlights')

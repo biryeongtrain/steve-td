@@ -44,15 +44,26 @@ public final class CosmeticCatalog {
             return true;
         }
 
+        return install(registryAccess, read());
+    }
+
+    JsonObject read() {
         try {
             BundledBalanceDefaults.copyIfMissing("cosmetics.json", path);
-        } catch (IOException exception) {
-            SemionTd.LOGGER.error("Failed to create default cosmetic catalog {}.", path, exception);
+            try (Reader reader = Files.newBufferedReader(path)) {
+                return JsonParser.parseReader(reader).getAsJsonObject();
+            }
+        } catch (IOException | RuntimeException exception) {
+            SemionTd.LOGGER.error("Failed to read cosmetic catalog {}.", path, exception);
+            return null;
+        }
+    }
+
+    boolean install(RegistryAccess registryAccess, JsonObject root) {
+        if (root == null) {
             return false;
         }
-
-        try (Reader reader = Files.newBufferedReader(path)) {
-            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+        try {
             JsonArray serializedEntries = root.getAsJsonArray("entries");
             if (serializedEntries == null) {
                 throw new IllegalArgumentException("Missing entries array.");
@@ -66,7 +77,7 @@ public final class CosmeticCatalog {
                 EquipmentSlot slot = object.has("slot")
                         ? EquipmentSlot.byName(object.get("slot").getAsString())
                         : EquipmentSlot.HEAD;
-                ItemStack item = ItemStack.STRICT_SINGLE_ITEM_CODEC.parse(ops, object.get("item"))
+                ItemStack item = ItemStack.CODEC.parse(ops, object.get("item"))
                         .getOrThrow(IllegalArgumentException::new);
                 Entry entry = validatedEntry(id, price, slot, item);
                 if (loadedEntries.putIfAbsent(entry.id(), entry) != null) {
@@ -181,7 +192,46 @@ public final class CosmeticCatalog {
         return MutationResult.SAVE_FAILED;
     }
 
+    // Stage a mutation without changing the live shop or writing its file.
+    CosmeticCatalog draft() {
+        CosmeticCatalog next = new CosmeticCatalog(null);
+        next.available = available;
+        next.entries.putAll(entries);
+        return next;
+    }
+
+    void install(CosmeticCatalog next) {
+        entries.clear();
+        entries.putAll(next.entries);
+    }
+
+    JsonObject encode(RegistryAccess registryAccess) {
+        RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registryAccess);
+        JsonArray serializedEntries = new JsonArray();
+        for (Entry entry : entries.values()) {
+            JsonObject serializedEntry = new JsonObject();
+            serializedEntry.addProperty("id", entry.id());
+            serializedEntry.addProperty("price", entry.price());
+            serializedEntry.addProperty("slot", entry.slot().getSerializedName());
+            serializedEntry.add("item", ItemStack.CODEC.encodeStart(ops, entry.item())
+                    .getOrThrow(IllegalArgumentException::new));
+            serializedEntries.add(serializedEntry);
+        }
+        JsonObject root = new JsonObject();
+        root.add("entries", serializedEntries);
+        return root;
+    }
+
     private boolean save(RegistryAccess registryAccess) {
+        try {
+            return path == null || write(encode(registryAccess));
+        } catch (RuntimeException error) {
+            SemionTd.LOGGER.error("Failed to encode cosmetic catalog {}.", path, error);
+            return false;
+        }
+    }
+
+    boolean write(JsonObject root) {
         if (path == null) {
             return true;
         }
@@ -190,19 +240,6 @@ public final class CosmeticCatalog {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registryAccess);
-            JsonArray serializedEntries = new JsonArray();
-            for (Entry entry : entries.values()) {
-                JsonObject serializedEntry = new JsonObject();
-                serializedEntry.addProperty("id", entry.id());
-                serializedEntry.addProperty("price", entry.price());
-                serializedEntry.addProperty("slot", entry.slot().getSerializedName());
-                serializedEntry.add("item", ItemStack.STRICT_SINGLE_ITEM_CODEC.encodeStart(ops, entry.item())
-                        .getOrThrow(IllegalArgumentException::new));
-                serializedEntries.add(serializedEntry);
-            }
-            JsonObject root = new JsonObject();
-            root.add("entries", serializedEntries);
             Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(
                     temporary,

@@ -49,7 +49,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Blocks;
@@ -57,7 +57,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class SemionLifecycleGameTest implements CustomTestMethodInvoker {
     private static final SemionJob TEST_RICH_JOB = JobRegistry.register(new SemionJob(
-            ResourceLocation.fromNamespaceAndPath("semion-td-test", "rich"),
+            Identifier.fromNamespaceAndPath("semion-td-test", "rich"),
             Component.literal("Rich Test Job"),
             List.of(Component.literal("Adds starting resources for tests."))
     ) {
@@ -867,7 +867,7 @@ public final class SemionLifecycleGameTest implements CustomTestMethodInvoker {
     public void selectedJobPersistsAndAppliesToNewLobby(GameTestHelper context) {
         var player = context.makeMockServerPlayerInLevel();
         MinecraftServer server = context.getLevel().getServer();
-        ResourceLocation jobId = JobRegistry.defaultJob().id();
+        Identifier jobId = JobRegistry.defaultJob().id();
         Path storePath;
         try {
             storePath = Files.createTempDirectory("semion-selected-job-test").resolve("profiles.json");
@@ -877,12 +877,12 @@ public final class SemionLifecycleGameTest implements CustomTestMethodInvoker {
         }
 
         ProgressionService progressionService = new ProgressionService(ProgressionConfig.defaultConfig(), storePath);
-        progressionService.saveSelectedJob(server, player.getUUID(), player.getGameProfile().getName(), jobId);
+        progressionService.saveSelectedJob(server, player.getUUID(), player.getGameProfile().name(), jobId);
         ProgressionService reloaded = new ProgressionService(ProgressionConfig.defaultConfig(), storePath);
         if (!assertEquals(
                 context,
                 jobId,
-                reloaded.profile(server, player.getUUID(), player.getGameProfile().getName()).selectedJobResource().orElse(null),
+                reloaded.profile(server, player.getUUID(), player.getGameProfile().name()).selectedJobResource().orElse(null),
                 "Selected job should survive progression store reload."
         )) {
             return;

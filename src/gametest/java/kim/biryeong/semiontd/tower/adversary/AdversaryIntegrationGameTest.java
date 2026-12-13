@@ -36,7 +36,8 @@ public final class AdversaryIntegrationGameTest {
     private static final UUID BEACON_OWNER = stableUuid("adversary-team-beacon");
     private static final UUID OMINOUS_OWNER = stableUuid("adversary-team-ominous");
 
-    @GameTest
+    // Two lanes extend 30 blocks past the empty test structure. Keep both tracked.
+    @GameTest(padding = 32)
     public void supportFormsHealOwnedFoxesWhileOminousDebuffsTheTeamLane(GameTestHelper context) {
         TowerBalanceConfig defaults = TowerBalanceConfig.defaultConfig();
         TeamLaneGroup group = new TeamLaneGroup(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));

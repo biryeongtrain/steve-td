@@ -209,7 +209,7 @@ public final class BodyGameTest {
         }
     }
 
-    @GameTest(maxTicks = 120)
+    @GameTest(maxTicks = 120, structure = "semion-td-gametest:combat_arena")
     public void brainDebuffDoesNotStack(GameTestHelper context) {
         TestSetup setup = setup(context, "body-brain-owner");
         BodyTower brain = tower(BodyTowers.BRAIN_T1, setup.owner(), context, new BlockPos(7, 2, 7));
@@ -309,7 +309,8 @@ public final class BodyGameTest {
         }
     }
 
-    @GameTest(maxTicks = 120)
+    // The final-defense fixture extends 14 blocks beyond the empty structure.
+    @GameTest(maxTicks = 120, padding = 16)
     public void eyeFacesIncomingEnemiesAtFinalDefense(GameTestHelper context) {
         TestSetup setup = setup(context, "body-eye-final-defense-owner");
         BodyTower heart = tower(BodyTowers.HEART_T1, setup.owner(), context, new BlockPos(6, 2, 6));

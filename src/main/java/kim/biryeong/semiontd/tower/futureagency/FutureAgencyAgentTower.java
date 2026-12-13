@@ -426,11 +426,21 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     private record Crossfire(long originalHit, long survivorHit, long rooted) {}
 
     public void refreshPolicyHealth(boolean healIncrease) {
+        syncMaxHealth(policyHealth(type()), healIncrease);
+    }
+
+    public double previewUpgradeMaxHealth(TowerType target) {
+        return applyTraitMaxHealth(policyHealth(target)) * (1.0 + AugmentCombat.maxHealthBonus(this));
+    }
+
+    private double policyHealth(TowerType target) {
         FutureAgencyStates.PlayerState state = FutureAgencyStates.state(ownerPlayer());
         double bonus = FutureAgencyBalance.leaderHealth(state)
                 + FutureAgencyBalance.stacked(state, FutureAgencyPolicy.COMPOSITE_ARMOR);
-        if (FutureAgencyTowers.role(type()) == FutureAgencyRole.PROTECTION) bonus += FutureAgencyBalance.stacked(state, FutureAgencyPolicy.CERAMIC_PLATES);
-        syncMaxHealth(type().maxHealth() * (1.0 + bonus), healIncrease);
+        if (FutureAgencyTowers.role(target) == FutureAgencyRole.PROTECTION) {
+            bonus += FutureAgencyBalance.stacked(state, FutureAgencyPolicy.CERAMIC_PLATES);
+        }
+        return target.maxHealth() * (1.0 + bonus);
     }
 
     @Override
