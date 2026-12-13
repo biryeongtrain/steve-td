@@ -20,6 +20,7 @@ import kim.biryeong.semiontd.game.SemionPlayerLimitBypassService;
 import kim.biryeong.semiontd.music.SemionMusicLibrary;
 import kim.biryeong.semiontd.music.SemionMusicResourcePack;
 import kim.biryeong.semiontd.music.SemionMusicService;
+import kim.biryeong.semiontd.persistence.SQLitePlayerConnectionLog;
 import kim.biryeong.semiontd.placeholder.SemionPlaceholders;
 import kim.biryeong.semiontd.summon.IncomeSummons;
 import kim.biryeong.semiontd.skybox.SemionSkyboxLibrary;
@@ -119,6 +120,12 @@ public class SemionTd implements ModInitializer {
                 bugReportPath.isAbsolute() ? bugReportPath : configDir.resolve(bugReportPath).normalize(), gameManager);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> bugReports.close());
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> bugReports.register(dispatcher));
+        var connectionLog = new SQLitePlayerConnectionLog(configDir);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            var player = handler.getPlayer();
+            connectionLog.recordJoin(player.getUUID(), player.getGameProfile().name(), handler.getRemoteAddress());
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> connectionLog.close());
         AreaVfxStyleRegistryImpl areaVfxStyles = new AreaVfxStyleRegistryImpl();
         BuiltinAreaVfxStyles.register(areaVfxStyles);
         AtlantisVfx.register(areaVfxStyles);
