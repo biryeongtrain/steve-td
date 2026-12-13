@@ -835,7 +835,7 @@ public final class AugmentService {
                 }
                 clearTargetPreview(player.uuid());
                 targetPreviews.put(player.uuid(), new TargetPreview(online, List.of(entity), game.currentTick() + 60));
-                entity.selectionGlowPackets(true).forEach(online.connection::send);
+                entity.selectionGlowPackets(online, true).forEach(online.connection::send);
                 String returnCommand = COMMAND + "session " + sessionToken + " view " + (configuration ? "configuration" : "offer")
                         + (targetSlot == 1 ? " secondary" : " target");
                 online.sendSystemMessage(SemionText.prefixedPlain(towerLabel(target) + " · 3초 동안 발광합니다. ").copy()
@@ -1676,7 +1676,7 @@ public final class AugmentService {
                     || !alive(game, game.players().get(preview.viewer().getUUID()))) {
                 clearTargetPreview(preview.viewer().getUUID());
             } else if (now % 5 == 0) {
-                preview.entities().forEach(entity -> entity.selectionGlowPackets(true).forEach(preview.viewer().connection::send));
+                preview.entities().forEach(entity -> entity.selectionGlowPackets(preview.viewer(), true).forEach(preview.viewer().connection::send));
             }
         }
     }
@@ -1700,7 +1700,7 @@ public final class AugmentService {
         clearTargetPreview(player.uuid());
         if (!entities.isEmpty()) {
             targetPreviews.put(player.uuid(), new TargetPreview(online, entities, Long.MAX_VALUE));
-            entities.forEach(entity -> entity.selectionGlowPackets(true).forEach(online.connection::send));
+            entities.forEach(entity -> entity.selectionGlowPackets(online, true).forEach(online.connection::send));
         }
     }
 
@@ -1708,7 +1708,7 @@ public final class AugmentService {
         var preview = targetPreviews.remove(playerId);
         if (preview != null && !preview.viewer().hasDisconnected()) {
             preview.entities().stream().filter(entity -> !entity.isRemoved() && preview.viewer().level() == entity.level())
-                    .forEach(entity -> entity.selectionGlowPackets(false).forEach(preview.viewer().connection::send));
+                    .forEach(entity -> entity.selectionGlowPackets(preview.viewer(), false).forEach(preview.viewer().connection::send));
         }
     }
 

@@ -33,6 +33,7 @@ import kim.biryeong.semiontd.entity.visual.EntityVisualApplierRegistry;
 import kim.biryeong.semiontd.entity.visual.BlockDisplayVisual;
 import kim.biryeong.semiontd.entity.visual.MoobloomVisual;
 import kim.biryeong.semiontd.entity.visual.SemionAnimationState;
+import kim.biryeong.semiontd.entity.ysm.YsmTowers;
 import kim.biryeong.semiontd.mixin.accessor.MoobloomAccessor;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.TeamId;
@@ -113,6 +114,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
     private double cachedTargetSearchAcquireRange = Double.NaN;
     private EntityVisual visual = EntityVisual.vanilla(EntityVisual.DEFAULT_TOWER_ENTITY_TYPE);
     private String blockbenchModelId;
+    private volatile java.util.Set<UUID> ysmViewers;
     private SemionAnimationState animationState = SemionAnimationState.IDLE;
     private EntityType<?> polymerEntityType = net.minecraft.world.entity.EntityTypes.ARMOR_STAND;
     private final TimedEffectSet timedEffects = new TimedEffectSet();
@@ -197,6 +199,36 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
 
     public Tower runtimeTower() {
         return runtimeTower;
+    }
+
+    public boolean acceptsYsmModel() {
+        return runtimeTower != null && blockbenchModelId == null && !runtimeTower.isHiddenSkillCarrier()
+                && !usesMoobloomOverlayVisual() && !usesBlockDisplayOverlayVisual()
+                && !usesFakePlayerOverlayVisual() && !usesOneBlockEndCoreHitbox();
+    }
+
+    @Override
+    public void startSeenByPlayer(ServerPlayer player) {
+        super.startSeenByPlayer(player);
+        YsmTowers.track(this, player);
+    }
+
+    @Override
+    public void stopSeenByPlayer(ServerPlayer player) {
+        YsmTowers.untrack(this, player);
+        super.stopSeenByPlayer(player);
+    }
+
+    public void ysmVisible(ServerPlayer player, boolean visible, boolean notify) {
+        if (ysmViewers == null) {
+            ysmViewers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        }
+        boolean changed = visible ? ysmViewers.add(player.getUUID()) : ysmViewers.remove(player.getUUID());
+        if (changed && notify && player.connection.isAcceptingMessages() && !isRemoved()) {
+            byte flags = entityData.get(DATA_SHARED_FLAGS_ID);
+            player.connection.send(new ClientboundSetEntityDataPacket(getId(), List.of(
+                    SynchedEntityData.DataValue.create(DATA_SHARED_FLAGS_ID, visible ? (byte) (flags | 0x20) : flags))));
+        }
     }
 
     public boolean ownsMoobloomVisualEntity(Entity entity) {
@@ -924,6 +956,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
             holder.getAnimator().playAnimation(animationState.animationId(), animationState == SemionAnimationState.ATTACK || animationState == SemionAnimationState.HEAL
                     || animationState == SemionAnimationState.SKILL ? 10 : 1, true);
         }
+        YsmTowers.animate(this, animationState);
         this.animationState = animationState;
     }
 
@@ -1098,6 +1131,9 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
                 level().registryAccess(),
                 data
         );
+        if (ysmViewers != null && player != null && ysmViewers.contains(player.getUUID())) {
+            applyInvisibleArmorStandProxyData(data);
+        }
     }
 
     private void applyInvisibleArmorStandProxyData(List<SynchedEntityData.DataValue<?>> data) {
@@ -1119,6 +1155,14 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
     @Override
     public AnimatedEntityHolder getHolder() {
         return holder;
+    }
+
+    public List<ClientboundSetEntityDataPacket> selectionGlowPackets(ServerPlayer viewer, boolean highlight) {
+        int[] ids = YsmTowers.highlight(viewer, this, highlight);
+        if (ids.length == 0) {
+            return selectionGlowPackets(highlight);
+        }
+        return java.util.Arrays.stream(ids).mapToObj(id -> selectionGlowPacket(id, (byte) 0, highlight)).toList();
     }
 
     /** Viewer-only metadata. Restore from current flags so existing glow/invisibility stays intact. */
@@ -1179,6 +1223,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
 
     @Override
     public void remove(RemovalReason reason) {
+        YsmTowers.remove(this, reason.shouldDestroy());
         discardMoobloomVisualEntity();
         discardBlockDisplayVisual();
         discardEndCoreInteractionHitbox();

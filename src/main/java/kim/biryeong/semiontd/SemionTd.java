@@ -72,6 +72,7 @@ public class SemionTd implements ModInitializer {
         BuiltInTraits.register();
 
         Path configDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
+        kim.biryeong.semiontd.entity.ysm.YsmTowers.register(configDir);
         LoadedConfigs configs = SemionConfigLoader.load(configDir, LOGGER);
         TraitBalanceRuntime.apply(configs.traitBalance());
         ProductionTowerCatalogs.reloadBuiltIns(configs.towerBalance());

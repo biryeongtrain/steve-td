@@ -69,11 +69,14 @@ public abstract class EntityBackedTower extends Tower {
         SemionTowerEntity spawnedEntity = new SemionTowerEntity(SemionEntityTypes.TOWER, lane.arenaWorld());
         spawnedEntity.configure(this, lane.laneLayout());
         spawnedEntity.setPos(anchorX(), anchorY(), anchorZ());
+        kim.biryeong.semiontd.entity.ysm.YsmTowers.beforeSpawn(spawnedEntity);
 
         if (lane.arenaWorld().addFreshEntity(spawnedEntity)) {
             entity = spawnedEntity;
             entityId = spawnedEntity.getId();
             configureEntityAfterSpawn(spawnedEntity, lane);
+        } else {
+            kim.biryeong.semiontd.entity.ysm.YsmTowers.remove(spawnedEntity, false);
         }
     }
 

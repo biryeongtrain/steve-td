@@ -60,6 +60,7 @@ repositories {
     }
 }
 
+apply from: 'gradle/bettermodel.gradle'
 
 dependencies {
     runtimeOnly project(":nightlights-cosmetics")
@@ -89,6 +90,12 @@ dependencies {
     implementation include("eu.pb4:map-canvas-api:${project.map_canvas_api_version}")
     implementation include("me.lucko:fabric-permissions-api:0.7.0")
     implementation include("de.tomalbrc:blockbench-import-library:${project.bli_version}")
+    // The Fabric distribution already nests both API jars and BetterModel core.
+    compileOnly("io.github.toxicity188:bettermodel-api:3.8.0") { transitive = false }
+    compileOnly("io.github.toxicity188:bettermodel-mod-api:3.8.0") { transitive = false }
+    implementation include("io.github.toxicity188:bettermodel-fabric:3.8.0") { transitive = false }
+    implementation include("net.fabricmc:fabric-language-kotlin:1.14.4+kotlin.2.5.0") { transitive = false }
+    implementation include("io.github.toxicity188.vistack:vistack:1.0.0") { transitive = false }
     implementation include("eu.pb4:placeholder-api:3.2.0+26.3")
     implementation include("kim.biryeong:minigame-lib:${project.minigamelib_version}")
     implementation include("kim.biryeong:GCB-server:${project.gcb_server_version}")
