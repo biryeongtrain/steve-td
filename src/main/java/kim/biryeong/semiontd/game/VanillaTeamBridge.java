@@ -24,7 +24,7 @@ public final class VanillaTeamBridge {
     public static void assignPlayer(MinecraftServer server, ServerPlayer player, TeamId teamId) {
         ServerScoreboard scoreboard = server.getScoreboard();
         PlayerTeam team = getOrCreateTeam(scoreboard, teamId);
-        String playerName = player.getGameProfile().getName();
+        String playerName = player.getGameProfile().name();
         scoreboard.removePlayerFromTeam(playerName);
         scoreboard.addPlayerToTeam(playerName, team);
     }
@@ -32,7 +32,7 @@ public final class VanillaTeamBridge {
     public static void assignSpectator(MinecraftServer server, ServerPlayer player) {
         ServerScoreboard scoreboard = server.getScoreboard();
         PlayerTeam team = getOrCreateSpectatorTeam(scoreboard);
-        String playerName = player.getGameProfile().getName();
+        String playerName = player.getGameProfile().name();
         scoreboard.removePlayerFromTeam(playerName);
         scoreboard.addPlayerToTeam(playerName, team);
     }
@@ -45,7 +45,7 @@ public final class VanillaTeamBridge {
         }
 
         team.setDisplayName(Component.literal("Semion " + teamId.name()));
-        team.setColor(color(teamId));
+        team.setColor(java.util.Optional.of(net.minecraft.world.scores.TeamColor.valueOf(color(teamId).name())));
         team.setAllowFriendlyFire(false);
         team.setSeeFriendlyInvisibles(true);
         return team;
@@ -58,7 +58,7 @@ public final class VanillaTeamBridge {
         }
 
         team.setDisplayName(Component.literal("Semion Spectator"));
-        team.setColor(ChatFormatting.GRAY);
+        team.setColor(java.util.Optional.of(net.minecraft.world.scores.TeamColor.valueOf(ChatFormatting.GRAY.name())));
         team.setAllowFriendlyFire(false);
         team.setSeeFriendlyInvisibles(true);
         return team;

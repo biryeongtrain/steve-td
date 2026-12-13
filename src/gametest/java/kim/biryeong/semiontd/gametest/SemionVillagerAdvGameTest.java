@@ -51,7 +51,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Blocks;
 
 public final class SemionVillagerAdvGameTest implements CustomTestMethodInvoker {
@@ -337,7 +337,7 @@ public final class SemionVillagerAdvGameTest implements CustomTestMethodInvoker 
         method.invoke(this, context);
     }
 
-    private static SemionGame startedSinglePlayerGame(GameTestHelper context, UUID playerId, ResourceLocation jobId) {
+    private static SemionGame startedSinglePlayerGame(GameTestHelper context, UUID playerId, Identifier jobId) {
         VillagerAdvStates.clear(playerId);
         SemionGame game = new SemionGame(
                 EconomyConfig.defaultConfig(),

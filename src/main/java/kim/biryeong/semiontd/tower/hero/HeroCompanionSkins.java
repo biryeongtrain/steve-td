@@ -76,11 +76,14 @@ public final class HeroCompanionSkins {
             HeroCompanionSkinPreference skin
     ) {
         UUID profileId = visualProfileId(ownerId, role, skin);
-        GameProfile profile = new GameProfile(profileId, profileName(role, profileId));
-        if (skin != null) {
-            skin.textureProperty().ifPresent(property -> profile.getProperties().put("textures", property));
-        }
-        return profile;
+        var texture = skin == null ? null : skin.textureProperty().orElse(null);
+        return new GameProfile(profileId, profileName(role, profileId), texture == null
+                ? com.mojang.authlib.properties.PropertyMap.EMPTY : textureMap(texture));
+    }
+
+    static com.mojang.authlib.properties.PropertyMap textureMap(com.mojang.authlib.properties.Property texture) {
+        return new com.mojang.authlib.properties.PropertyMap(
+                com.google.common.collect.ImmutableMultimap.of("textures", texture));
     }
 
     static UUID visualProfileId(

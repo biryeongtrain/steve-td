@@ -1,0 +1,44 @@
+plugins {
+    id 'java-library'
+}
+
+version = '1.3.0+26.3'
+group = 'kim.biryeong'
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+
+repositories {
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+configurations {
+    upstreamAssets { transitive = false }
+}
+
+dependencies {
+    upstreamAssets 'maven.modrinth:nightlights:JX4K66qZ'
+}
+
+// Use the parent server's exact Minecraft and Polymer compile classpath.
+tasks.named('compileJava') {
+    classpath = rootProject.configurations.compileClasspath
+}
+
+processResources {
+    inputs.files(configurations.upstreamAssets)
+    from({
+        def source = configurations.upstreamAssets.singleFile
+        def hash = java.security.MessageDigest.getInstance("SHA-256").digest(source.bytes).encodeHex().toString()
+        if (hash != '138569d836e185be5440d88d102994a7ca93078d4f2c11b4eb3ca6ea0e6ea1f2') {
+            throw new GradleException('Unexpected Night Lights asset archive')
+        }
+        zipTree(source)
+    }) {
+        for (def family in ['frog', 'octopus', 'mushroom']) {
+            include "assets/nightlights/items/${family}_*.json"
+            include "assets/nightlights/models/item/${family}_*.json"
+            include "assets/nightlights/models/block/night_light_${family}.json"
+            include "assets/nightlights/textures/block/${family}_*.png"
+        }
+        include 'assets/nightlights/lang/*.json'
+    }
+}

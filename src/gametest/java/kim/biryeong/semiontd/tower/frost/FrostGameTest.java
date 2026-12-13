@@ -40,7 +40,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.axolotl.Axolotl;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import xyz.nucleoid.map_templates.BlockBounds;
@@ -429,16 +429,16 @@ public final class FrostGameTest {
             setup.lane().addTower(tierTwo);
             setup.lane().addTower(tierThree);
 
-            if (towerEntity(context, tierOne).getPolymerEntityType(null) != EntityType.SNOW_GOLEM
+            if (towerEntity(context, tierOne).getPolymerEntityType(null) != net.minecraft.world.entity.EntityTypes.SNOW_GOLEM
                     || snowGolemPumpkinData(context, FrostTowers.ICE_VANGUARD) != 0) {
                 throw new AssertionError("The T1 vanguard must be a pumpkinless snow golem.");
             }
-            if (towerEntity(context, tierTwo).getPolymerEntityType(null) != EntityType.SNOW_GOLEM
+            if (towerEntity(context, tierTwo).getPolymerEntityType(null) != net.minecraft.world.entity.EntityTypes.SNOW_GOLEM
                     || snowGolemPumpkinData(context, FrostTowers.STURDY_ICE_VANGUARD) != 0) {
                 throw new AssertionError("The T2 vanguard must be a pumpkinless 1.0x snow golem.");
             }
             SemionTowerEntity tierThreeEntity = towerEntity(context, tierThree);
-            if (tierThreeEntity.getPolymerEntityType(null) != EntityType.AXOLOTL
+            if (tierThreeEntity.getPolymerEntityType(null) != net.minecraft.world.entity.EntityTypes.AXOLOTL
                     || Math.abs(tierThreeEntity.getScale() - 1.2F) > 0.0001F
                     || axolotlVariantData(context, FrostTowers.DONGTAE) != Axolotl.Variant.BLUE.getId()) {
                 throw new AssertionError("Dongtae must reveal a 1.2x blue axolotl visual at T3.");
@@ -491,17 +491,52 @@ public final class FrostGameTest {
     public void activationItemCannotBeDroppedOrMovedThroughInventoryClicks(GameTestHelper context) {
         ServerPlayer player = context.makeMockServerPlayerInLevel();
         try {
-            if (player.drop(FrostFullOperationService.activationItemForTest().copy(), false) != null) {
+            if (player.drop(FrostFullOperationService.activationItemForTest().copy(), false, net.minecraft.util.Prediction.SERVER_ONLY) != null) {
                 throw new AssertionError("The full-operation item must not create a dropped item entity.");
             }
             player.inventoryMenu.setCarried(FrostFullOperationService.activationItemForTest().copy());
-            player.inventoryMenu.clicked(9, 0, ClickType.PICKUP, player);
+            player.inventoryMenu.clicked(9, 0, ContainerInput.PICKUP, player);
             if (!FrostFullOperationService.isActivationItem(player.inventoryMenu.getCarried())) {
                 throw new AssertionError("Container clicks must not move the full-operation item.");
             }
             context.succeed();
         } finally {
             player.inventoryMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
+            player.discard();
+        }
+    }
+
+    @GameTest(maxTicks = 120)
+    public void outsideClicksAreNotInventorySlots(GameTestHelper context) {
+        ServerPlayer player = context.makeMockServerPlayerInLevel();
+        try {
+            player.inventoryMenu.clicked(-999, 0, ContainerInput.PICKUP, player);
+            player.inventoryMenu.clicked(-1, 0, ContainerInput.PICKUP, player);
+            context.succeed();
+        } finally {
+            player.discard();
+        }
+    }
+
+    @GameTest(maxTicks = 120)
+    public void selectedActivationItemSurvivesDropAndHotbarSwap(GameTestHelper context) {
+        ServerPlayer player = context.makeMockServerPlayerInLevel();
+        var inventory = player.getInventory();
+        try {
+            inventory.setSelectedItem(FrostFullOperationService.activationItemForTest().copy());
+            for (boolean all : new boolean[]{false, true}) {
+                player.drop(all);
+                if (!FrostFullOperationService.isActivationItem(inventory.getSelectedItem())) {
+                    throw new AssertionError("Dropping removed the activation item from the selected slot.");
+                }
+            }
+            player.inventoryMenu.clicked(9, inventory.getSelectedSlot(), ContainerInput.SWAP, player);
+            if (!FrostFullOperationService.isActivationItem(inventory.getSelectedItem())) {
+                throw new AssertionError("A number key moved the activation item.");
+            }
+            context.succeed();
+        } finally {
+            inventory.clearContent();
             player.discard();
         }
     }
@@ -922,7 +957,7 @@ public final class FrostGameTest {
         List<SynchedEntityData.DataValue<?>> data = new ArrayList<>();
         EntityVisualApplierRegistry.apply(
                 type.visual(),
-                EntityType.SNOW_GOLEM,
+                net.minecraft.world.entity.EntityTypes.SNOW_GOLEM,
                 context.getLevel().registryAccess(),
                 data
         );
@@ -939,7 +974,7 @@ public final class FrostGameTest {
         List<SynchedEntityData.DataValue<?>> data = new ArrayList<>();
         EntityVisualApplierRegistry.apply(
                 type.visual(),
-                EntityType.AXOLOTL,
+                net.minecraft.world.entity.EntityTypes.AXOLOTL,
                 context.getLevel().registryAccess(),
                 data
         );

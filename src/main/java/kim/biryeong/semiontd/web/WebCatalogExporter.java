@@ -52,6 +52,18 @@ public final class WebCatalogExporter {
     }
 
     public static synchronized CatalogDocument writeDocument(Path configDir, CatalogDocument document) throws IOException {
+        writeFiles(configDir, document, true);
+        useSnapshot(document);
+        return document;
+    }
+
+    /** Config reloads and managed updates have independent workers. An old export can still be
+     * referenced by a match, but it cannot move the live version back after another update. */
+    public static synchronized void writePrepared(Path configDir, CatalogDocument document) throws IOException {
+        writeFiles(configDir, document, document.versionHash().equals(currentVersion));
+    }
+
+    private static void writeFiles(Path configDir, CatalogDocument document, boolean updateCurrent) throws IOException {
         if (configDir != null) {
             Path catalogDir = configDir.resolve("web_catalog");
             Path versionsDir = catalogDir.resolve("versions");
@@ -60,17 +72,17 @@ public final class WebCatalogExporter {
             if (Files.notExists(versionPath)) {
                 writeAtomically(versionPath, GSON.toJson(document));
             }
-            writeAtomically(catalogDir.resolve("current.json"), GSON.toJson(document));
+            if (updateCurrent) {
+                writeAtomically(catalogDir.resolve("current.json"), GSON.toJson(document));
+            }
         }
-        currentVersion = document.versionHash();
-        return document;
     }
 
     public static void useSnapshot(CatalogDocument document) {
         currentVersion = document.versionHash();
     }
 
-    public static synchronized CatalogDocument snapshot(long generatedAtEpochMillis) {
+    public static CatalogDocument snapshot(long generatedAtEpochMillis) {
         return snapshot(generatedAtEpochMillis, WaveConfig.defaultConfig(), EconomyConfig.defaultConfig(),
                 SummonConfig.defaultConfig());
     }
@@ -81,7 +93,7 @@ public final class WebCatalogExporter {
         return writeDocument(configDir, snapshot(System.currentTimeMillis(), waves, economy, summonBalance));
     }
 
-    public static synchronized CatalogDocument snapshot(
+    public static CatalogDocument snapshot(
             long generatedAtEpochMillis, WaveConfig waves, EconomyConfig economy, SummonConfig summonBalance
     ) {
         return snapshot(generatedAtEpochMillis, waves, economy, summonBalance, AugmentConfig.defaults());
@@ -93,7 +105,7 @@ public final class WebCatalogExporter {
         return writeDocument(configDir, snapshot(System.currentTimeMillis(), waves, economy, summonBalance, augments));
     }
 
-    public static synchronized CatalogDocument snapshot(
+    public static CatalogDocument snapshot(
             long generatedAtEpochMillis, WaveConfig waves, EconomyConfig economy, SummonConfig summonBalance,
             AugmentConfig augmentConfig
     ) {

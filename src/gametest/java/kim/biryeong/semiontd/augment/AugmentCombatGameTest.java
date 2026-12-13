@@ -271,7 +271,7 @@ public final class AugmentCombatGameTest {
             var source = entity(context, fox);
             source.setNoAi(true);
             source.setNoGravity(true);
-            source.setInvulnerable(true);
+            source.setPermanentlyInvulnerable(true);
             var proxy = (SemionMonsterEntity) context.getLevel().getEntity(lane.activeMonsters().getFirst().minecraftEntityId());
             proxy.setNoAi(true);
             fox.syncHealth(100);
@@ -298,7 +298,7 @@ public final class AugmentCombatGameTest {
             for (int tick = 0; tick < 120; tick++) {source.aiStep();}
             close(0, source.activeEffectMagnitude(TimedEffectType.TOWER_DAMAGE_BONUS), "Buff expires after refreshed duration.");
             source.refreshTimedEffect(TimedEffectType.TOWER_DAMAGE_BONUS,
-                    net.minecraft.resources.ResourceLocation.parse("semiontd:job_adversary_towers_g1"), 1, 120);
+                    net.minecraft.resources.Identifier.parse("semiontd:job_adversary_towers_g1"), 1, 120);
             lane.resetForRound();
             close(0, entity(context, fox).activeEffectMagnitude(TimedEffectType.TOWER_DAMAGE_BONUS), "Round reset removes temporary buff.");
             context.succeed();
@@ -332,8 +332,8 @@ public final class AugmentCombatGameTest {
         var first = monster(context, lane, center.add(1, 0, 0), 1000, false, DamageType.PHYSICAL, 100);
         var entering = monster(context, lane, center.add(-6, 0, 0), 1000, false, DamageType.PHYSICAL, 300);
         // Ignore vanilla suffocation/fire while retaining Semion's runtime damage path.
-        first.setInvulnerable(true);
-        entering.setInvulnerable(true);
+        first.setPermanentlyInvulnerable(true);
+        entering.setPermanentlyInvulnerable(true);
         context.runAfterDelay(2, () -> {
             try {
                 source.applyTimedEffect(TimedEffectType.TOWER_DAMAGE_BONUS, .25, 400);
@@ -394,6 +394,58 @@ public final class AugmentCombatGameTest {
                 context.fail(net.minecraft.network.chat.Component.literal(failure.toString()));
             }
         });
+    }
+
+    @GameTest(maxTicks = 100)
+    public void pirateSplashHitsNeighboursEvenOnLethalBasicAttacks(GameTestHelper context) {
+        for (TowerType type : List.of(PirateTowers.LOOKOUT_DECKHAND, PirateTowers.SOUL_REAVER_DECKHAND, PirateTowers.FIRST_NAVIGATOR)) {
+            PlayerLane lane = lane(context);
+            try {
+                var position = GridPosition.from(context.absolutePos(new BlockPos(4, 2, 4)));
+                var tower = (PirateTower) ProductionTowerCatalog.entry(type).orElseThrow().create(lane.ownerPlayer(), TeamId.RED, 1, position);
+                lane.addTower(tower);
+                lane.markWaveStarted(5);
+                var source = entity(context, tower);
+                var primary = monster(context, lane, source.position().add(.5, 0, 0), 1);
+                var nearby = monster(context, lane, primary.position().add(1, 0, 0), 1000);
+                var outside = monster(context, lane, primary.position().add(3, 0, 0), 1000);
+                double attempted = source.attackDamageAmount(primary);
+                var result = tower.damagePrimaryAttackTargetResult(source, primary, attempted);
+                source.recordAttack(primary, attempted, result.secondaryOutgoingDamage(), result.dealtDamage(), result.killed());
+                if (!result.killed() || primary.isAlive()) throw new AssertionError(type.id() + " must kill the primary target.");
+                if (nearby.runtimeMonster().health() >= 1000) throw new AssertionError(type.id() + " lost splash on kill.");
+                close(1000, outside.runtimeMonster().health(), "Splash must respect the configured radius.");
+            } finally {
+                cleanup(lane);
+            }
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void upgradingBeforeChunkTrackingDiscardsBothSupersededAndSoldBodies(GameTestHelper context) {
+        PlayerLane lane = lane(context);
+        var position = GridPosition.from(context.absolutePos(new BlockPos(4, 2, 4)).offset(1024, 0, 0));
+        var first = (PirateTower) ProductionTowerCatalog.entry(PirateTowers.DECKHAND).orElseThrow()
+                .create(lane.ownerPlayer(), TeamId.RED, 1, position);
+        var next = (PirateTower) ProductionTowerCatalog.entry(PirateTowers.LOOKOUT_DECKHAND).orElseThrow()
+                .create(lane.ownerPlayer(), TeamId.RED, 1, position);
+        try {
+            lane.addTower(first);
+            var oldBody = first.runtimeEntity(lane).orElseThrow();
+            if (context.getLevel().getEntity(oldBody.getId()) != null) throw new AssertionError("Expected a not-yet-tracked chunk.");
+            next.copyFrom(first, 175);
+            if (!lane.replaceTower(first, next)) throw new AssertionError("Upgrade must replace the existing tower.");
+            if (!oldBody.isRemoved()) throw new AssertionError("Untracked tower survived upgrade.");
+            var newBody = next.runtimeEntity(lane).orElseThrow();
+            next.resetForRound(lane);
+            if (next.runtimeEntity(lane).orElseThrow() != newBody) throw new AssertionError("Reset duplicated an untracked body.");
+            lane.removeTower(next);
+            if (!newBody.isRemoved()) throw new AssertionError("Untracked tower survived sale.");
+            context.succeed();
+        } finally {
+            cleanup(lane);
+        }
     }
 
     @GameTest(maxTicks = 100)

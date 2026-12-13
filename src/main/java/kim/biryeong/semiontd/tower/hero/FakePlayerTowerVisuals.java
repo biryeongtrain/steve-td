@@ -20,7 +20,7 @@ import kim.biryeong.semiontd.tower.pet.PetTowers;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
 import kim.biryeong.semiontd.tower.succubus.SuccubusTowers;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
-import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
@@ -139,9 +139,9 @@ public final class FakePlayerTowerVisuals {
         if (visual == null) {
             return;
         }
-        ClientboundAnimatePacket packet = new ClientboundAnimatePacket(
+        ClientboundSwingAnimationPacket packet = new ClientboundSwingAnimationPacket(
                 visual.fakePlayer,
-                ClientboundAnimatePacket.SWING_MAIN_HAND
+                net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT
         );
         visual.viewers().forEach(viewer -> viewer.connection.send(packet));
     }
@@ -180,8 +180,7 @@ public final class FakePlayerTowerVisuals {
     private static GameProfile profile(ServerLevel level, EntityBackedTower tower) {
         Property pirateTexture = pirateTexture(tower.type());
         if (pirateTexture != null) {
-            GameProfile profile = new GameProfile(UUID.nameUUIDFromBytes(("semion-td:pirate-skin-v2:" + tower.type().id()).getBytes(StandardCharsets.UTF_8)), displayProfileName(tower.type()));
-            profile.getProperties().put("textures", pirateTexture);
+            GameProfile profile = new GameProfile(UUID.nameUUIDFromBytes(("semion-td:pirate-skin-v2:" + tower.type().id()).getBytes(StandardCharsets.UTF_8)), displayProfileName(tower.type()), HeroCompanionSkins.textureMap(pirateTexture));
             return profile;
         }
         if (SuccubusTowers.isSuccubus(tower.type())) {
@@ -196,16 +195,14 @@ public final class FakePlayerTowerVisuals {
                 UUID visualId = UUID.nameUUIDFromBytes(
                         ("semion-td:hero:" + tower.ownerPlayer()).getBytes(StandardCharsets.UTF_8)
                 );
-                GameProfile profile = new GameProfile(visualId, displayProfileName(tower.type()));
-                profile.getProperties().putAll(owner.getGameProfile().getProperties());
+                GameProfile profile = new GameProfile(visualId, displayProfileName(tower.type()), owner.getGameProfile().properties());
                 return profile;
             }
         }
         HeroCompanionRole role = HeroPartyTowers.role(tower.type()).orElse(null);
         if (role != null) {
             GameProfile skinProfile = HeroCompanionSkins.profile(tower.ownerPlayer(), role);
-            GameProfile profile = new GameProfile(skinProfile.getId(), displayProfileName(tower.type()));
-            profile.getProperties().putAll(skinProfile.getProperties());
+            GameProfile profile = new GameProfile(skinProfile.id(), displayProfileName(tower.type()), skinProfile.properties());
             return profile;
         }
         UUID uuid = UUID.nameUUIDFromBytes("semion-td:hero-party:unknown".getBytes(StandardCharsets.UTF_8));
@@ -219,8 +216,7 @@ public final class FakePlayerTowerVisuals {
     private static GameProfile uniqueVisualProfile(GameProfile skinProfile, SemionTowerEntity anchor) {
         UUID visualId = UUID.nameUUIDFromBytes(
                 ("semion-td:tower-visual:" + anchor.getUUID()).getBytes(StandardCharsets.UTF_8));
-        GameProfile profile = new GameProfile(visualId, skinProfile.getName());
-        profile.getProperties().putAll(skinProfile.getProperties());
+        GameProfile profile = new GameProfile(visualId, skinProfile.name(), skinProfile.properties());
         return profile;
     }
 
@@ -240,17 +236,15 @@ public final class FakePlayerTowerVisuals {
     static GameProfile petOwnerProfile(UUID ownerId, TowerType type) {
         UUID visualId = UUID.nameUUIDFromBytes(
                 ("semion-td:pet-owner:" + type.id() + ":" + ownerId).getBytes(StandardCharsets.UTF_8));
-        GameProfile profile = new GameProfile(visualId, displayProfileName(type));
-        profile.getProperties().put("textures", new Property(
-                "textures", PET_OWNER_TEXTURE_VALUE, PET_OWNER_TEXTURE_SIGNATURE));
+        GameProfile profile = new GameProfile(visualId, displayProfileName(type), HeroCompanionSkins.textureMap(new Property(
+                "textures", PET_OWNER_TEXTURE_VALUE, PET_OWNER_TEXTURE_SIGNATURE)));
         return profile;
     }
 
     static GameProfile succubusProfile(UUID ownerId) {
         UUID visualId = UUID.nameUUIDFromBytes(("semion-td:succubus:" + ownerId).getBytes(StandardCharsets.UTF_8));
-        GameProfile profile = new GameProfile(visualId, displayProfileName(SuccubusTowers.SUCCUBUS));
-        profile.getProperties().put("textures", new Property(
-                "textures", SUCCUBUS_TEXTURE_VALUE, SUCCUBUS_TEXTURE_SIGNATURE));
+        GameProfile profile = new GameProfile(visualId, displayProfileName(SuccubusTowers.SUCCUBUS), HeroCompanionSkins.textureMap(new Property(
+                "textures", SUCCUBUS_TEXTURE_VALUE, SUCCUBUS_TEXTURE_SIGNATURE)));
         return profile;
     }
 

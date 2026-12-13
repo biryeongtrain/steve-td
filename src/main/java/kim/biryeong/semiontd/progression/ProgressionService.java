@@ -10,7 +10,7 @@ import kim.biryeong.semiontd.config.ProgressionConfig;
 import kim.biryeong.semiontd.game.MatchResult;
 import kim.biryeong.semiontd.persistence.AppliedMatchRepository;
 import kim.biryeong.semiontd.persistence.FileAppliedMatchRepository;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 
 public final class ProgressionService {
@@ -52,11 +52,21 @@ public final class ProgressionService {
         return progressionConfig;
     }
 
+    Map<UUID, SemionPlayerProfile> snapshot() {
+        return store.snapshot();
+    }
+
+    SemionPlayerProfile update(UUID id, String name, java.util.function.UnaryOperator<SemionPlayerProfile> change) {
+        SemionPlayerProfile current = store.getOrCreateProfile(id, name);
+        SemionPlayerProfile next = change.apply(current);
+        return next.equals(current) ? current : store.putProfile(id, next);
+    }
+
     public SemionPlayerProfile profile(MinecraftServer server, UUID playerId, String playerName) {
         return store.getOrCreateProfile(playerId, playerName);
     }
 
-    public SemionPlayerProfile saveSelectedJob(MinecraftServer server, UUID playerId, String playerName, ResourceLocation jobId) {
+    public SemionPlayerProfile saveSelectedJob(MinecraftServer server, UUID playerId, String playerName, Identifier jobId) {
         SemionPlayerProfile updated = store.getOrCreateProfile(playerId, playerName)
                 .updateSelectedJob(playerName, jobId);
         return store.putProfile(playerId, updated);
@@ -160,7 +170,11 @@ public final class ProgressionService {
         return updated.equals(current) || store.putProfilePersisted(playerId, updated);
     }
 
-    public synchronized Map<UUID, MatchProgressionReward> applyMatchResult(MinecraftServer server, MatchResult matchResult) {
+    public Map<UUID, MatchProgressionReward> applyMatchResult(MinecraftServer server, MatchResult matchResult) {
+        return applyMatchResult(matchResult);
+    }
+
+    public synchronized Map<UUID, MatchProgressionReward> applyMatchResult(MatchResult matchResult) {
         if (appliedMatchRepository.hasApplied(matchResult.matchId(), PROGRESSION_SUBSYSTEM)) {
             return Map.of();
         }

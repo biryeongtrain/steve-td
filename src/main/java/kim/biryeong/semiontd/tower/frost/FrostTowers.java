@@ -220,7 +220,7 @@ public final class FrostTowers {
 
     public static final TowerType ICEBOX_T1 = healingTower(
             "frost_icebox_t1", "얼음 구호병 타워", 45,
-            Blocks.WHITE_SHULKER_BOX, 0.80,
+            Blocks.DYED_SHULKER_BOX.white(), 0.80,
             List.of(
                     "<gray>{ability.healIntervalTicks:seconds}마다 반경 {ability.healRadius:blocks}의 부상당한 아군 타워를 치료합니다.</gray>",
                     "<green>치료파동의 회복량은 {ability.healAmount:health}입니다.</green>",
@@ -232,7 +232,7 @@ public final class FrostTowers {
 
     public static final TowerType ICEBOX_T2 = healingTower(
             "frost_icebox_t2", "혹한 의무관 타워", 0,
-            Blocks.LIGHT_BLUE_SHULKER_BOX, 0.95,
+            Blocks.DYED_SHULKER_BOX.lightBlue(), 0.95,
             List.of(
                     "<gray>{ability.healIntervalTicks:seconds}마다 반경 {ability.healRadius:blocks}의 부상당한 아군 타워를 치료합니다.</gray>",
                     "<green>치료파동의 회복량은 {ability.healAmount:health}입니다.</green>",

@@ -6,7 +6,8 @@ import kim.biryeong.semiontd.tower.gamble.GambleBalance;
 import kim.biryeong.semiontd.tower.gamble.GambleTowers;
 import de.tomalbrc.avatarrenderer.AvatarRendererMod;
 import de.tomalbrc.avatarrenderer.impl.AvatarRenderer;
-import de.tomalbrc.avatarrenderer.impl.SkinLoader;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -19,7 +20,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import kim.biryeong.semiontd.buildguide.BuildGuide;
+import kim.biryeong.semiontd.buildguide.BuildGuideList;
 import kim.biryeong.semiontd.buildguide.BuildGuideService;
 import kim.biryeong.semiontd.config.AttackKind;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
@@ -65,6 +66,7 @@ import kim.biryeong.semiontd.tower.developer.DeveloperTower;
 import kim.biryeong.semiontd.tower.developer.DeveloperTowers;
 import kim.biryeong.semiontd.tower.end.EndTower;
 import kim.biryeong.semiontd.tower.end.EndTowerState;
+import kim.biryeong.semiontd.tower.futureagency.FutureAgencyAgentTower;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyLeaderTower;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyPolicy;
 import kim.biryeong.semiontd.tower.frost.FrostFullOperationService;
@@ -99,7 +101,6 @@ import kim.biryeong.semiontd.augment.AugmentEconomyService;
 import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.game.TeamId;
 import kim.biryeong.semiontd.progression.MatchProgressionReward;
-import kim.biryeong.semiontd.progression.SemionPlayerProfile;
 import kim.biryeong.semiontd.statistics.JobStatisticsEntry;
 import kim.biryeong.semiontd.statistics.JobStatisticsSnapshot;
 import kim.biryeong.semiontd.statistics.JobStatisticsState;
@@ -162,13 +163,22 @@ public final class SemionDialogService {
     private static final int SUMMON_COLUMNS = 5;
     private static final int TRAIT_COLUMNS = 5;
     private static final int SUMMON_PAGE_SIZE = 25;
-    private static final int BUILD_GUIDE_PAGE_SIZE = 4;
     private static final String DIAMOND_GRADIENT = "<gradient:#ffffff:#d5fff6:#a1fbe8:#4aedd9:#20c5b5:#1aaaa7:#11727a:#145e53>";
     private static final String GRADIENT_CLOSE = "</gradient>";
     private static final DateTimeFormatter STATISTICS_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
     private static final ConcurrentMap<SmallAvatarKey, Component> SMALL_AVATAR_CACHE = new ConcurrentHashMap<>();
-    private static final Set<String> AVATAR_LOAD_REQUESTS = ConcurrentHashMap.newKeySet();
+    private static final Cache<String, Boolean> AVATAR_LOAD_REQUESTS = CacheBuilder.newBuilder()
+            .maximumSize(512).expireAfterWrite(java.time.Duration.ofMinutes(1)).build();
     private static final ExecutorService AVATAR_LOADER = Executors.newFixedThreadPool(2, Thread.ofPlatform().daemon().name("semiontd-avatar-loader-", 0).factory());
+
+    static {
+        AVATAR_LOADER.execute(() -> {
+            for (AvatarVariant variant : AvatarVariant.values()) {
+                SmallAvatarKey key = new SmallAvatarKey("Steve", variant);
+                SMALL_AVATAR_CACHE.putIfAbsent(key, defaultSmallAvatar(key));
+            }
+        });
+    }
 
     public void showGameStatus(ServerPlayer player, SemionGame game) {
         ArrayList<DialogBody> bodies = new ArrayList<>();
@@ -634,7 +644,7 @@ public final class SemionDialogService {
 
     private static String traitSelectionSummaryAbilityLine(
             String label,
-            net.minecraft.resources.ResourceLocation traitId,
+            net.minecraft.resources.Identifier traitId,
             TraitSlot slot
     ) {
         boolean noEffect = TraitLoadout.isNone(traitId);
@@ -663,7 +673,7 @@ public final class SemionDialogService {
 
     private static String traitSelectionLoadoutLine(
             String label,
-            net.minecraft.resources.ResourceLocation traitId
+            net.minecraft.resources.Identifier traitId
     ) {
         String color = TraitLoadout.isNone(traitId) ? "dark_red" : "yellow";
         String name = TraitLoadout.isNone(traitId) ? "선택 안 함" : traitName(traitId);
@@ -1196,35 +1206,11 @@ public final class SemionDialogService {
         showActions(player, "세미온 TD 타워", body.toString(), actions, 3);
     }
 
-    public void showBuildGuides(ServerPlayer player, BuildGuideService buildGuideService, SemionPlayerProfile profile) {
-        showBuildGuides(player, buildGuideService, profile, 1, 1, false);
-    }
-
-    public void showBuildGuides(ServerPlayer player, BuildGuideService buildGuideService, SemionPlayerProfile profile, int publicPage, int myPage) {
-        showBuildGuides(player, buildGuideService, profile, publicPage, myPage, false);
-    }
-
-    public void showDebugBuildGuides(ServerPlayer player, BuildGuideService buildGuideService, SemionPlayerProfile profile) {
-        showBuildGuides(player, buildGuideService, profile, 1, 1, true);
-    }
-
-    private void showBuildGuides(ServerPlayer player, BuildGuideService buildGuideService, SemionPlayerProfile profile, int publicPage, int myPage, boolean includeDebugGuides) {
-        Optional<BuildGuide> tracked = buildGuideService.trackedGuide(player.getUUID())
-                .filter(guide -> includeDebugGuides || !BuildGuideService.isDebugGuide(guide));
-        List<BuildGuide> allPublicGuides = includeDebugGuides ? buildGuideService.debugPublicGuides() : buildGuideService.publicGuides();
-        List<BuildGuide> allMyGuides = includeDebugGuides
-                ? allPublicGuides.stream().filter(guide -> guide.ownedBy(player.getUUID())).toList()
-                : buildGuideService.myGuides(player.getUUID());
-        int publicPageCount = buildGuidePageCount(allPublicGuides.size());
-        int myPageCount = buildGuidePageCount(allMyGuides.size());
-        int safePublicPage = clampPage(publicPage, publicPageCount);
-        int safeMyPage = clampPage(myPage, myPageCount);
-        List<BuildGuide> publicGuides = buildGuidePage(allPublicGuides, safePublicPage);
-        List<BuildGuide> myGuides = buildGuidePage(allMyGuides, safeMyPage);
-        List<BuildGuide> recentGuides = (includeDebugGuides ? buildGuideService.debugRecentGuides(profile.recentBuildCodes()) : buildGuideService.recentGuides(player.getUUID(), profile.recentBuildCodes()))
-                .stream()
-                .limit(5)
-                .toList();
+    public void showBuildGuides(ServerPlayer player, BuildGuideList guides, Optional<BuildGuide> tracked, boolean includeDebugGuides) {
+        int publicPageCount = guides.published().count();
+        int myPageCount = guides.owned().count();
+        int safePublicPage = guides.published().number();
+        int safeMyPage = guides.owned().number();
 
         ArrayList<DialogBody> bodies = new ArrayList<>();
         bodies.add(new HeaderMessage(miniMessage("<gradient:#60a5fa:#22c55e><bold>빌드 공유</bold></gradient>"), TITLE_HEADER_WIDTH));
@@ -1234,13 +1220,13 @@ public final class SemionDialogService {
                 AlignedMessage.Align.LEFT
         ));
         bodies.add(new HeaderMessage(miniMessage("<aqua>현재 추적</aqua>"), BODY_WIDTH));
-        appendBuildGuideBody(bodies, tracked.orElse(null), "없음", true);
+        appendBuildGuideBody(bodies, tracked.map(BuildGuideList.Row::of).orElse(null), "없음", true);
         bodies.add(new HeaderMessage(miniMessage("<light_purple>내 빌드 " + safeMyPage + "/" + myPageCount + "</light_purple>"), BODY_WIDTH));
-        appendBuildGuideBodies(bodies, myGuides, "없음");
+        appendBuildGuideBodies(bodies, guides.owned().rows(), "없음");
         bodies.add(new HeaderMessage(miniMessage("<yellow>공개 빌드 " + safePublicPage + "/" + publicPageCount + "</yellow>"), BODY_WIDTH));
-        appendBuildGuideBodies(bodies, publicGuides, "없음");
+        appendBuildGuideBodies(bodies, guides.published().rows(), "없음");
         bodies.add(new HeaderMessage(miniMessage("<green>최근 본 빌드</green>"), BODY_WIDTH));
-        appendBuildGuideBodies(bodies, recentGuides, "없음");
+        appendBuildGuideBodies(bodies, guides.recent(), "없음");
 
         ArrayList<ActionButton> actions = new ArrayList<>();
         if (!includeDebugGuides) {
@@ -1272,7 +1258,7 @@ public final class SemionDialogService {
                         + traitName(guide.traitLoadout().secondaryTraitId()) + "</light_purple>"
                         + " <dark_gray>|</dark_gray> <gray>최종 라운드</gray> <aqua>" + guide.finalRound() + "</aqua>"
                         + " <dark_gray>|</dark_gray> <gray>행동</gray> <green>" + guide.actions().size() + "</green>"
-                        + " <dark_gray>|</dark_gray> <gray>상태</gray> " + visibilityMarkup(guide)),
+                        + " <dark_gray>|</dark_gray> <gray>상태</gray> " + visibilityMarkup(guide.isPublic())),
                 miniMessage(commandLink("추적", "/semiontd-internal build track " + guide.code(), "blue")),
                 BODY_WIDTH
         ));
@@ -1608,19 +1594,6 @@ public final class SemionDialogService {
         return Math.max(1, (int) Math.ceil((double) Math.max(0, size) / SUMMON_PAGE_SIZE));
     }
 
-    private static int buildGuidePageCount(int size) {
-        return Math.max(1, (int) Math.ceil((double) Math.max(0, size) / BUILD_GUIDE_PAGE_SIZE));
-    }
-
-    private static List<BuildGuide> buildGuidePage(List<BuildGuide> guides, int page) {
-        if (guides == null || guides.isEmpty()) {
-            return List.of();
-        }
-        int from = Math.min(guides.size(), Math.max(0, page - 1) * BUILD_GUIDE_PAGE_SIZE);
-        int to = Math.min(guides.size(), from + BUILD_GUIDE_PAGE_SIZE);
-        return guides.subList(from, to);
-    }
-
     private static int clampPage(int page, int pageCount) {
         return Math.max(1, Math.min(Math.max(1, pageCount), page));
     }
@@ -1914,13 +1887,14 @@ public final class SemionDialogService {
         }
         for (AugmentService.CardLine card : screen.cards()) {
             ItemStack icon = new ItemStack(switch (card.category()) {
-                case "TRADE_OFF" -> Items.CHAIN;
+                case "TRADE_OFF" -> Items.IRON_CHAIN;
                 case "TOWER" -> Items.SCAFFOLDING;
                 case "GAME_CHANGER" -> Items.NETHER_STAR;
                 case "INCOME" -> Items.EMERALD;
                 default -> Items.COMPASS;
             });
-            bodies.add(new ItemBody(icon, Optional.of(new PlainMessage(miniMessage(card.text()), AUGMENT_BODY_WIDTH - 24)),
+            bodies.add(new ItemBody(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(icon),
+                    Optional.of(new PlainMessage(miniMessage(card.text()), AUGMENT_BODY_WIDTH - 24)),
                     false, false, 16, 16));
         }
         List<ActionButton> actions = screen.buttons().stream()
@@ -2169,21 +2143,21 @@ public final class SemionDialogService {
         return "/semiontd trait select " + slotName + " " + trait.id().getPath();
     }
 
-    private static String traitName(net.minecraft.resources.ResourceLocation traitId) {
+    private static String traitName(net.minecraft.resources.Identifier traitId) {
         return TraitRegistry.find(traitId)
                 .map(trait -> trait.displayName().getString())
                 .orElse(traitId.toString());
     }
 
-    private static String traitEffectSummary(net.minecraft.resources.ResourceLocation traitId, TraitSlot slot) {
+    private static String traitEffectSummary(net.minecraft.resources.Identifier traitId, TraitSlot slot) {
         return TraitRegistry.find(traitId)
                 .map(trait -> trait.effectSummary(slot).getString())
                 .orElse("효과 정보 없음");
     }
 
     private static String traitName(String traitId) {
-        net.minecraft.resources.ResourceLocation parsed =
-                traitId == null ? null : net.minecraft.resources.ResourceLocation.tryParse(traitId);
+        net.minecraft.resources.Identifier parsed =
+                traitId == null ? null : net.minecraft.resources.Identifier.tryParse(traitId);
         return parsed == null ? String.valueOf(traitId) : traitName(parsed);
     }
 
@@ -2283,7 +2257,9 @@ public final class SemionDialogService {
         MutableComponent tooltip = mutableMiniMessage("<yellow><bold>" + option.displayName() + "</bold></yellow>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + "<gray>대상</gray> <white>" + type.displayName() + "</white>\n" + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n" + capacityLine + advExperienceRequirementLine(currentTower, option));
         if (!actionOnly) {
             tooltip.append(dividerComponent(160)).append(Component.literal("\n"));
-            tooltip.append(mutableMiniMessage(formatHealth(type.maxHealth(), "") + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
+            double maxHealth = currentTower instanceof FutureAgencyAgentTower agent
+                    ? agent.previewUpgradeMaxHealth(type) : type.maxHealth();
+            tooltip.append(mutableMiniMessage(formatHealth(maxHealth, "") + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
             tooltip.append(dividerComponent(160));
             appendTowerDescription(tooltip, type.description());
         }
@@ -2325,17 +2301,17 @@ public final class SemionDialogService {
                         .withBold(true));
     }
 
-    private static void appendBuildGuideBodies(List<DialogBody> bodies, List<BuildGuide> guides, String emptyText) {
+    private static void appendBuildGuideBodies(List<DialogBody> bodies, List<BuildGuideList.Row> guides, String emptyText) {
         if (guides.isEmpty()) {
             bodies.add(new AlignedMessage(miniMessage("<gray>" + emptyText + "</gray>"), BODY_WIDTH, AlignedMessage.Align.LEFT));
             return;
         }
-        for (BuildGuide guide : guides) {
+        for (BuildGuideList.Row guide : guides) {
             appendBuildGuideBody(bodies, guide, emptyText, false);
         }
     }
 
-    private static void appendBuildGuideBody(List<DialogBody> bodies, BuildGuide guide, String emptyText, boolean trackedRow) {
+    private static void appendBuildGuideBody(List<DialogBody> bodies, BuildGuideList.Row guide, String emptyText, boolean trackedRow) {
         if (guide == null) {
             bodies.add(new AlignedMessage(miniMessage("<gray>" + emptyText + "</gray>"), BODY_WIDTH, AlignedMessage.Align.LEFT));
             return;
@@ -2344,17 +2320,17 @@ public final class SemionDialogService {
                 "<blue><bold>" + guide.code() + "</bold></blue> <white>" + guide.title() + "</white>\n"
                         + "<gray>작성자</gray> <yellow>" + guide.authorName() + "</yellow>"
                         + " <dark_gray>|</dark_gray> <gray>라운드</gray> <aqua>" + guide.finalRound() + "</aqua>"
-                        + " <dark_gray>|</dark_gray> <gray>행동</gray> <green>" + guide.actions().size() + "</green>"
-                        + " <dark_gray>|</dark_gray> <gray>상태</gray> " + visibilityMarkup(guide)
+                        + " <dark_gray>|</dark_gray> <gray>행동</gray> <green>" + guide.actionCount() + "</green>"
+                        + " <dark_gray>|</dark_gray> <gray>상태</gray> " + visibilityMarkup(guide.isPublic())
         );
         bodies.add(new SplitAlignedMessage(description, miniMessage(buildGuideLinks(guide, trackedRow)), BODY_WIDTH));
     }
 
-    private static String visibilityMarkup(BuildGuide guide) {
-        return guide != null && guide.isPublic() ? "<green>공개</green>" : "<gray>비공개</gray>";
+    private static String visibilityMarkup(boolean visible) {
+        return visible ? "<green>공개</green>" : "<gray>비공개</gray>";
     }
 
-    private static String buildGuideLinks(BuildGuide guide, boolean trackedRow) {
+    private static String buildGuideLinks(BuildGuideList.Row guide, boolean trackedRow) {
         String detail = commandLink("상세보기", "/semiontd-internal build detail " + guide.code(), "aqua");
         if (trackedRow) {
             return detail + "<dark_gray>|</dark_gray>" + commandLink("추적해제", "/semiontd-internal build clear", "red");
@@ -2849,7 +2825,7 @@ public final class SemionDialogService {
 
         loadAvatar(playerName);
         SmallAvatarKey defaultKey = new SmallAvatarKey("Steve", variant);
-        return SMALL_AVATAR_CACHE.computeIfAbsent(defaultKey, SemionDialogService::defaultSmallAvatar);
+        return SMALL_AVATAR_CACHE.getOrDefault(defaultKey, Component.empty());
     }
 
     static Component playerStatusAvatar(String playerName) {
@@ -2857,12 +2833,12 @@ public final class SemionDialogService {
     }
 
     private static void loadAvatar(String playerName) {
-        if (!AVATAR_LOAD_REQUESTS.add(playerName)) {
+        if (AVATAR_LOAD_REQUESTS.asMap().putIfAbsent(playerName, true) != null) {
             return;
         }
         AVATAR_LOADER.execute(() -> {
             try {
-                SkinLoader.load(playerName).ifPresent(skin -> {
+                AvatarSkins.SHARED.load(playerName).ifPresent(skin -> {
                     for (AvatarVariant variant : AvatarVariant.values()) {
                         SmallAvatarKey key = new SmallAvatarKey(playerName, variant);
                         SMALL_AVATAR_CACHE.put(key, AvatarRenderer.asTextComponent(

@@ -2,6 +2,7 @@ package kim.biryeong.semiontd.skybox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.pb4.polymer.resourcepack.api.ResourcePackBuilder;
@@ -21,6 +22,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 
 final class SemionSkyboxLibraryTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void bootstrapMinecraft() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+    }
+
     @TempDir
     Path tempDir;
 
@@ -60,10 +67,24 @@ final class SemionSkyboxLibraryTest {
         SemionSkyboxLibrary library = SemionSkyboxLibrary.load(tempDir, LoggerFactory.getLogger("skybox-test"));
         CapturingBuilder builder = new CapturingBuilder();
 
+        for (String ext : List.of("vsh", "fsh")) {
+            String path = "assets/minecraft/shaders/core/item." + ext;
+            try (var shader = getClass().getResourceAsStream("/" + path)) {
+                assertNotNull(shader);
+                builder.addData(path, shader.readAllBytes());
+            }
+        }
         SemionSkyboxResourcePack.addToResourcePack(library, builder, LoggerFactory.getLogger("skybox-test"));
 
-        assertNotNull(builder.getData("assets/minecraft/shaders/core/rendertype_item_entity_translucent_cull.fsh"));
-        assertNotNull(builder.getData("assets/minecraft/shaders/core/rendertype_item_entity_translucent_cull.vsh"));
+        String fragment = builder.getStringDataOrSource("assets/minecraft/shaders/core/item.fsh");
+        assertTrue(fragment.contains("252.0 / 255.0"));
+        assertTrue(fragment.contains("semionOriginalColor"));
+        assertTrue(fragment.contains("executeAlphaOnlyPhase"));
+        assertEquals(fragment, SemionSkyboxResourcePack.patchFragmentShader(fragment));
+        assertTrue(builder.getStringDataOrSource("assets/minecraft/shaders/core/item.vsh").contains("semionSkyCorner"));
+        String base = builder.getStringDataOrSource("assets/semion-td/models/item/skybox_base.json");
+        assertEquals(6, base.split("tintindex", -1).length - 1);
+        assertTrue(builder.getStringDataOrSource("assets/semion-td/items/skybox/space.json").contains("minecraft:constant"));
         assertNotNull(builder.getData("assets/semion-td/textures/item/skybox/space.png"));
         assertNotNull(builder.getData("assets/semion-td/models/item/skybox/space.json"));
         assertNotNull(builder.getData("assets/semion-td/items/skybox/space.json"));
@@ -75,6 +96,7 @@ final class SemionSkyboxLibraryTest {
                 out vec4 vertexColor;
                 //Hud
                 void main() {
+                    gl_Position = mix(ProjMat * ModelViewMat * vec4(Position, 1.0), hudPos, bvec4(hud));
                     texCoord0 = UV0;
                     if (make_hud()) {
                         return;
@@ -82,11 +104,15 @@ final class SemionSkyboxLibraryTest {
                 }
                 """;
 
-        String patched = SemionSkyboxResourcePack.patchVertexShader(existing, LoggerFactory.getLogger("skybox-test"));
+        String patched = SemionSkyboxResourcePack.patchVertexShader(existing);
 
         assertTrue(patched.contains("//Hud"));
-        assertTrue(patched.contains("out vec4 originalColor;"));
-        assertTrue(patched.contains("originalColor = Color;"));
+        assertTrue(patched.contains("out vec4 semionOriginalColor;"));
+        assertTrue(patched.contains("sign(Position) * semionRadius"));
+        assertTrue(patched.contains("mat3(ModelViewMat) * semionSkyCorner"));
+        assertTrue(patched.contains("hudPos, bvec4(hud)"));
+        assertEquals(patched, SemionSkyboxResourcePack.patchVertexShader(patched));
+        assertNull(SemionSkyboxResourcePack.patchVertexShader("void main() { gl_Position = custom(); }"));
     }
 
     @Test
@@ -94,7 +120,7 @@ final class SemionSkyboxLibraryTest {
         SemionSkybox replacement = new SemionSkybox(
                 "replacement",
                 "Replacement",
-                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("semion-td", "skybox/replacement"),
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "skybox/replacement"),
                 new byte[] {1}
         );
         SemionSkyboxService service = new SemionSkyboxService(
@@ -122,7 +148,7 @@ final class SemionSkyboxLibraryTest {
         }
 
         @Override
-        public boolean copyFromPath(Path path, String targetPrefix, boolean override) {
+        public boolean copyFromPath(Path path, String targetPrefix, boolean override, String sourcePrefix) {
             return false;
         }
 
@@ -137,8 +163,18 @@ final class SemionSkyboxLibraryTest {
         }
 
         @Override
-        public void forEachFile(BiConsumer<String, byte[]> consumer) {
-            data.forEach(consumer);
+        public void forEachResource(BiConsumer<String, eu.pb4.polymer.resourcepack.api.PackResource> consumer) {
+            data.forEach((key, value) -> consumer.accept(key, eu.pb4.polymer.resourcepack.api.PackResource.of(value)));
+        }
+
+        @Override
+        public boolean addData(String path, eu.pb4.polymer.resourcepack.api.PackResource resource) {
+            return addData(path, resource.readAllBytes());
+        }
+
+        @Override
+        public eu.pb4.polymer.resourcepack.api.PackResource getResource(String path) {
+            return data.containsKey(path) ? eu.pb4.polymer.resourcepack.api.PackResource.of(data.get(path)) : null;
         }
 
         @Override
@@ -147,7 +183,7 @@ final class SemionSkyboxLibraryTest {
         }
 
         @Override
-        public void addWriteConverter(BiFunction<String, byte[], byte @Nullable []> converter) {
+        public void addResourceConverter(ResourcePackBuilder.ResourceConverter converter) {
         }
 
         @Override

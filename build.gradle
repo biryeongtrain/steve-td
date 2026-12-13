@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.15-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.18.2'
     id 'maven-publish'
 }
 
@@ -10,114 +10,116 @@ base {
     archivesName = project.archives_base_name
 }
 
-
 repositories {
-    // Serves Polymer modules
+    mavenCentral()
     maven {
-        url 'https://maven.nucleoid.xyz'
+        url 'https://maven.blamejared.com/'
+        content { includeGroup 'gg.moonflower' }
     }
+    maven { url 'https://maven.nucleoid.xyz' }
     maven {
         name 'Xander Maven'
         url 'https://maven.isxander.dev/releases'
     }
-    maven {
-        url "https://repo.biryeong.kim/releases/"
+    maven { url 'https://repo.biryeong.kim/releases/' }
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'BIL GitHub Releases'
+                url = 'https://github.com/tomalbrc/blockbench-import-library/releases/download/'
+                patternLayout {
+                    artifact 'v[revision]/[artifact]-[revision](-[classifier]).[ext]'
+                }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule 'de.tomalbrc', 'blockbench-import-library' }
     }
-
+    maven { url 'https://maven.supersanta.me/snapshots' }
+    maven { url 'https://jitpack.io' }
     maven {
-        url("https://maven.supersanta.me/snapshots")
-    }
-
-    maven {
-        url("https://jitpack.io")
-    }
-    maven {
-        url 'https://kneelawk.com/maven/'
         name 'Kneelawk Maven'
+        url 'https://kneelawk.com/maven/'
     }
     maven {
-        url 'https://maven.resourcefulbees.com/repository/maven-public/'
         name 'Resourceful Bees Maven'
+        url 'https://maven.resourcefulbees.com/repository/maven-public/'
     }
     maven {
-        // For LibNetworkStack, if using 'syncing' module
-        url 'https://maven.alexiil.uk/'
         name 'AlexIIL Maven'
+        url 'https://maven.alexiil.uk/'
     }
-
-//     Uncomment if using Rosemary or some other Modrinth dependency
     exclusiveContent {
         forRepository {
             maven {
-                name = "Modrinth"
-                url = "https://api.modrinth.com/maven"
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
             }
         }
-
-        filter {
-            includeGroup "maven.modrinth"
-        }
+        filter { includeGroup 'maven.modrinth' }
     }
 }
 
+
 dependencies {
-    // To change the versions see the gradle.properties file
+    runtimeOnly project(":nightlights-cosmetics")
+    include project(":nightlights-cosmetics")
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    implementation "eu.pb4:polymer-core:${project.polymer_version}"
+    implementation "eu.pb4:polymer-virtual-entity:${project.polymer_version}"
+    implementation "eu.pb4:polymer-resource-pack:${project.polymer_version}"
+    implementation "eu.pb4:polymer-resource-pack-extras:${project.polymer_version}"
+    implementation "eu.pb4:polymer-autohost:${project.polymer_version}"
+    implementation "eu.pb4:polymer-blocks:${project.polymer_version}"
 
-    // Polymer
-    modImplementation("eu.pb4:polymer-core:${project.polymer_version}")
-    modImplementation("eu.pb4:polymer-virtual-entity:${project.polymer_version}")
-    modImplementation("eu.pb4:polymer-resource-pack:${project.polymer_version}")
-    modImplementation("eu.pb4:polymer-resource-pack-extras:${project.polymer_version}")
-    modImplementation("eu.pb4:polymer-autohost:${project.polymer_version}")
-    modImplementation("eu.pb4:polymer-blocks:${project.polymer_version}")
-
-    // Server-Translations
-    modImplementation include("xyz.nucleoid:server-translations-api:${project.server_translations_version}")
-    modImplementation include("xyz.nucleoid:stimuli:${project.stimuli_version}")
-    modImplementation include("de.tomalbrc:DialogUtils:${project.dialogutils_version}")
-    modImplementation include("eu.pb4:sgui:${project.sgui_version}")
-
-    modImplementation include("net.kyori:adventure-platform-fabric:${project.adventure_platform_version}")
+    implementation include("xyz.nucleoid:server-translations-api:${project.server_translations_version}")
+    implementation include("xyz.nucleoid:stimuli:${project.stimuli_version}")
+    implementation include("de.tomalbrc:DialogUtils:${project.dialogutils_version}")
+    implementation include("eu.pb4:sgui:${project.sgui_version}")
+    implementation include("net.kyori:adventure-platform-fabric:${project.adventure_platform_version}")
     implementation "net.kyori:adventure-text-minimessage:${project.adventure_api_version}"
     implementation "net.kyori:adventure-api:${project.adventure_api_version}"
-
-
-    modImplementation include("xyz.nucleoid:fantasy:${project.fantasy_version}")
-    modImplementation include("xyz.nucleoid:map-templates:${project.map_templates}")
-    modImplementation include("eu.pb4:sidebar-api:${project.sidebar_api_version}")
-    modImplementation include("de.tomalbrc:avatar-renderer:${project.avatar_renderer_version}")
-    modImplementation include("eu.pb4:map-canvas-api:${project.map_canvas_api_version}")
-    modImplementation include("de.tomalbrc:blockbench-import-library:${project.bli_version}")
-    modImplementation include("eu.pb4:placeholder-api:2.7.2+1.21.8")
-
-    modImplementation include("kim.biryeong:danta-shader:1.0.2+1.21.8")
-    modImplementation include("kim.biryeong:GCB-server:1.0.1+1.21.8")
-    modImplementation include("eu.pb4:player-data-api:0.8.0+1.21.6")
-    modImplementation("com.teamresourceful.resourcefullib:resourcefullib-fabric-1.21.6:${project.resourceful_lib_version}") {
+    implementation include("xyz.nucleoid:fantasy:${project.fantasy_version}")
+    implementation include("xyz.nucleoid:map-templates:${project.map_templates}")
+    implementation include("eu.pb4:sidebar-api:${project.sidebar_api_version}")
+    implementation include("de.tomalbrc:avatar-renderer:${project.avatar_renderer_version}")
+    implementation include("eu.pb4:map-canvas-api:${project.map_canvas_api_version}")
+    implementation include("me.lucko:fabric-permissions-api:0.7.0")
+    implementation include("de.tomalbrc:blockbench-import-library:${project.bli_version}")
+    implementation include("eu.pb4:placeholder-api:3.2.0+26.3")
+    implementation include("kim.biryeong:minigame-lib:${project.minigamelib_version}")
+    implementation include("kim.biryeong:GCB-server:${project.gcb_server_version}")
+    implementation include("eu.pb4:player-data-api:0.11.0+26.2")
+    implementation("com.teamresourceful.resourcefullib:resourcefullib-fabric-26.3:${project.resourceful_lib_version}") {
         transitive = false
     }
-    modImplementation "eu.pb4:factorytools:${project.factorytools_version}"
-    modImplementation "dev.isxander:yet-another-config-lib:${project.yacl_version}"
-    modImplementation "maven.modrinth:friends-and-foes:${project.friends_and_foes_version}"
-    modImplementation "maven.modrinth:friends-and-foes-flowery-mooblooms-fabric:${project.flowery_mooblooms_version}"
-    modImplementation "maven.modrinth:apel:${project.apel_maven_version}"
-    modLocalRuntime files(fileTree("run/mods") {
-        include "friends-and-foes-patch-*.jar"
-        include "flowery-mooblooms-polymer-patch-*.jar"
-    })
+    implementation include ("eu.pb4:factorytools:${project.factorytools_version}")
+    implementation include ("dev.isxander:yet-another-config-lib:${project.yacl_version}")
+    implementation include ("net.mcbrincie.apel:apel:${project.apel_version}")
 
-    modLocalRuntime("maven.modrinth:carpet:1.4.177")
+    implementation "maven.modrinth:friends-and-foes:${project.friends_and_foes_version}"
+    implementation "maven.modrinth:friends-and-foes-flowery-mooblooms-fabric:${project.flowery_mooblooms_version}"
+    localRuntime "maven.modrinth:friends-and-foes-polymer:5.0.4-0+26.3"
+    localRuntime "maven.modrinth:carpet:26.3"
 
     implementation include("io.hypersistence:hypersistence-tsid:2.1.4")
     implementation include("org.xerial:sqlite-jdbc:3.46.1.0")
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.3"
+    testImplementation "com.google.jimfs:jimfs:1.3.1"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.3"
+}
+
+loom {
+    runs {
+        server {
+            // Keep old worlds and 1.21.8-only patches isolated.
+            runDir "run/26.3"
+        }
+    }
 }
 
 test {
@@ -147,7 +149,7 @@ processResources {
     }
 }
 
-def targetJavaVersion = 21
+def targetJavaVersion = 25
 tasks.withType(JavaCompile).configureEach {
     // ensure that the encoding is set to UTF-8, no matter what the system default is
     // this fixes some edge cases with special characters not displaying correctly
@@ -164,14 +166,11 @@ java {
     if (JavaVersion.current() < javaVersion) {
         toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
     }
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
     withSourcesJar()
 }
 
 jar {
-    from("LICENSE") {
+    from("LICENSE.txt") {
         rename { "${it}_${project.archives_base_name}" }
     }
 }
@@ -192,4 +191,11 @@ publishing {
         // The repositories here will be used for publishing your artifact, not for
         // retrieving dependencies.
     }
+}
+
+// Keep the existing release command usable with unobfuscated Minecraft.
+tasks.register('remapJar') {
+    group = 'build'
+    description = 'Build the distributable 26.3 JAR (no namespace remapping required).'
+    dependsOn tasks.named('jar')
 }

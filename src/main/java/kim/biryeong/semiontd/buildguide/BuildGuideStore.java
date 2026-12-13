@@ -33,6 +33,9 @@ public final class BuildGuideStore {
     private static final Type ACTIONS_TYPE = new TypeToken<List<BuildAction>>() {
     }.getType();
     private static final String LEGACY_MIGRATION = "build_guides_json_v1";
+    private static final String LIST_COLUMNS = """
+            SELECT code, title, author_name, final_round, visibility, json_array_length(actions_json) AS action_count
+            FROM build_guides WHERE\s""";
 
     private final Path databasePath;
     private final Map<String, BuildGuide> inMemoryGuides = new LinkedHashMap<>();
@@ -148,6 +151,85 @@ public final class BuildGuideStore {
         }
     }
 
+    public synchronized BuildGuideList list(UUID viewer, List<String> recent, int publicPage, int myPage, boolean debug) {
+        if (databasePath == null) {
+            List<BuildGuide> visible = publicGuides().stream()
+                    .filter(guide -> debug || !BuildGuideService.isDebugGuide(guide)).toList();
+            return new BuildGuideList(
+                    BuildGuideList.Page.from(visible.stream().filter(g -> debug || g.isPublic()).toList(), publicPage),
+                    BuildGuideList.Page.from(visible.stream().filter(g -> g.ownedBy(viewer)).toList(), myPage),
+                    recent.stream().map(this::find).flatMap(Optional::stream)
+                            .filter(g -> debug || !BuildGuideService.isDebugGuide(g) && g.viewableBy(viewer))
+                            .limit(BuildGuideList.RECENT_LIMIT).map(BuildGuideList.Row::of).toList());
+        }
+        try (Connection connection = connect()) {
+            // Counts, both pages and recent codes must describe the same SQLite snapshot.
+            connection.setAutoCommit(false);
+            String regular = debug ? "" : " AND code NOT LIKE 'DEBUG%'";
+            var published = page(connection, (debug ? "1" : "visibility = 'public'") + regular, null, publicPage);
+            var owned = page(connection, "author_id = ?" + regular, viewer, myPage);
+            List<BuildGuideList.Row> rows = new ArrayList<>();
+            try (PreparedStatement statement = connection.prepareStatement(LIST_COLUMNS + "code = ?" + regular
+                    + (debug ? "" : " AND (visibility = 'public' OR author_id = ?)"))) {
+                if (!debug) {
+                    statement.setString(2, viewer.toString());
+                }
+                for (String code : recent) {
+                    statement.setString(1, normalizeCode(code));
+                    try (ResultSet results = statement.executeQuery()) {
+                        if (results.next()) {
+                            rows.add(readRow(results));
+                        }
+                    }
+                    if (rows.size() == BuildGuideList.RECENT_LIMIT) {
+                        break;
+                    }
+                }
+            }
+            connection.commit();
+            return new BuildGuideList(published, owned, rows);
+        } catch (SQLException exception) {
+            throw failure("list build guide pages", exception);
+        }
+    }
+
+    private static BuildGuideList.Page page(Connection connection, String filter, UUID owner, int requested)
+            throws SQLException {
+        int count;
+        try (PreparedStatement statement = connection.prepareStatement("SELECT count(*) FROM build_guides WHERE " + filter)) {
+            if (owner != null) {
+                statement.setString(1, owner.toString());
+            }
+            try (ResultSet results = statement.executeQuery()) {
+                results.next();
+                count = BuildGuideList.Page.pageCount(results.getInt(1));
+            }
+        }
+        int number = Math.clamp(requested, 1, count);
+        List<BuildGuideList.Row> rows = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(LIST_COLUMNS + filter
+                + " ORDER BY published_at_epoch_millis DESC, code ASC LIMIT ? OFFSET ?")) {
+            int index = 1;
+            if (owner != null) {
+                statement.setString(index++, owner.toString());
+            }
+            statement.setInt(index++, BuildGuideList.PAGE_SIZE);
+            statement.setInt(index, (number - 1) * BuildGuideList.PAGE_SIZE);
+            try (ResultSet results = statement.executeQuery()) {
+                while (results.next()) {
+                    rows.add(readRow(results));
+                }
+            }
+        }
+        return new BuildGuideList.Page(number, count, rows);
+    }
+
+    private static BuildGuideList.Row readRow(ResultSet results) throws SQLException {
+        return new BuildGuideList.Row(results.getString("code"), results.getString("title"),
+                results.getString("author_name"), results.getInt("final_round"),
+                BuildGuide.VISIBILITY_PUBLIC.equals(results.getString("visibility")), results.getInt("action_count"));
+    }
+
     static String normalizeCode(String code) {
         return code == null ? "" : code.trim().toUpperCase(java.util.Locale.ROOT);
     }
@@ -197,6 +279,10 @@ public final class BuildGuideStore {
                         applied_at_epoch_millis INTEGER NOT NULL
                     )
                     """);
+            statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_build_guides_public "
+                    + "ON build_guides (visibility, published_at_epoch_millis DESC, code)");
+            statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_build_guides_author "
+                    + "ON build_guides (author_id, published_at_epoch_millis DESC, code)");
             migrateLegacyJson(connection, legacyJsonPath);
         } catch (SQLException exception) {
             throw failure("initialize build guide database", exception);

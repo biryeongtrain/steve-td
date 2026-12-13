@@ -10,6 +10,8 @@ import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
@@ -32,6 +34,11 @@ public final class SemionProgressionStore {
 
     public SemionProgressionStore(Path path) {
         this.path = path;
+    }
+
+    synchronized Map<UUID, SemionPlayerProfile> snapshot() {
+        ensureLoaded();
+        return Map.copyOf(profiles);
     }
 
     public synchronized SemionPlayerProfile getOrCreateProfile(UUID playerId, String playerName) {
@@ -163,11 +170,21 @@ public final class SemionProgressionStore {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            try (Writer writer = Files.newBufferedWriter(path)) {
-                GSON.toJson(raw, RAW_TYPE, writer);
+            Path temporary = Files.createTempFile(path.toAbsolutePath().getParent(), ".profiles-", ".tmp");
+            try {
+                try (Writer writer = Files.newBufferedWriter(temporary)) {
+                    GSON.toJson(raw, RAW_TYPE, writer);
+                }
+                try {
+                    Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
             }
             return true;
-        } catch (IOException exception) {
+        } catch (IOException | com.google.gson.JsonIOException exception) {
             SemionTd.LOGGER.warn("Failed to save progression store {}.", path, exception);
             if (appendFallback) {
                 appendFallbackLog(raw);

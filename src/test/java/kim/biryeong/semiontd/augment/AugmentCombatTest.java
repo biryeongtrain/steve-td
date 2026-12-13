@@ -21,7 +21,7 @@ import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
@@ -435,7 +435,7 @@ class AugmentCombatTest {
 
     private static void setRecordedEnemyDamage(Tower tower, double amount) {
         // Actual damage attribution is covered by GameTest; these tests exercise ledger transitions.
-        tower.setData(TowerDataKey.of(ResourceLocation.fromNamespaceAndPath("semiontd", "augment_enemy_damage"),
+        tower.setData(TowerDataKey.of(Identifier.fromNamespaceAndPath("semiontd", "augment_enemy_damage"),
                 Double.class), amount);
     }
 

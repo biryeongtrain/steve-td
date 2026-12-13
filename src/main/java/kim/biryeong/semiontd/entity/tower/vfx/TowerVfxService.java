@@ -148,8 +148,8 @@ public final class TowerVfxService {
     private static volatile Consumer<Vec3> prophecyLightningTestObserver;
     private static volatile Consumer<Vec3> bodyHeartbeatTestObserver;
     private static volatile BiConsumer<Vec3, Vec3> bodyEyeLaserTestObserver;
-    private static final Set<net.minecraft.resources.ResourceLocation> MISSING_STYLE_WARNINGS = ConcurrentHashMap.newKeySet();
-    private static final Map<net.minecraft.resources.ResourceLocation, Long> STYLE_ERROR_LOG_TICKS = new ConcurrentHashMap<>();
+    private static final Set<net.minecraft.resources.Identifier> MISSING_STYLE_WARNINGS = ConcurrentHashMap.newKeySet();
+    private static final Map<net.minecraft.resources.Identifier, Long> STYLE_ERROR_LOG_TICKS = new ConcurrentHashMap<>();
 
     private TowerVfxService() {
     }
@@ -358,7 +358,7 @@ public final class TowerVfxService {
         if (observer != null) {
             observer.accept(impact);
         }
-        LightningBolt lightning = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
+        LightningBolt lightning = net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT.create(level, EntitySpawnReason.TRIGGERED);
         if (lightning != null) {
             lightning.setVisualOnly(true);
             lightning.setPos(impact.x, impact.y, impact.z);
@@ -747,8 +747,8 @@ public final class TowerVfxService {
 
     public static void showAreaEffect(
             SemionTowerEntity tower,
-            net.minecraft.resources.ResourceLocation effectId,
-            net.minecraft.resources.ResourceLocation styleId,
+            net.minecraft.resources.Identifier effectId,
+            net.minecraft.resources.Identifier styleId,
             Vec3 center,
             double radius,
             List<Vec3> appliedPositions,
@@ -769,9 +769,9 @@ public final class TowerVfxService {
                 ? List.of()
                 : appliedPositions.stream().limit(config.maxSampledHitRays()).toList();
         String rawTowerTypeId = tower.runtimeTower().type().id().replace('#', '/');
-        net.minecraft.resources.ResourceLocation towerTypeId = net.minecraft.resources.ResourceLocation.tryParse(rawTowerTypeId);
+        net.minecraft.resources.Identifier towerTypeId = net.minecraft.resources.Identifier.tryParse(rawTowerTypeId);
         if (towerTypeId == null || rawTowerTypeId.indexOf(':') < 0) {
-            towerTypeId = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(SemionTd.MOD_ID, rawTowerTypeId);
+            towerTypeId = net.minecraft.resources.Identifier.fromNamespaceAndPath(SemionTd.MOD_ID, rawTowerTypeId);
         }
         AreaVfxContext visual = new AreaVfxContext(
                 effectId,
@@ -1618,7 +1618,7 @@ public final class TowerVfxService {
             return;
         }
         GCBParticleS2CPacket payload = gcbPayload(particleOptions, particle, shape);
-        Packet<ClientCommonPacketListener> packet = ServerPlayNetworking.createS2CPacket(payload);
+        Packet<ClientCommonPacketListener> packet = ServerPlayNetworking.createClientboundPacket(payload);
         for (Recipient recipient : recipients) {
             recipient.send(packet);
         }

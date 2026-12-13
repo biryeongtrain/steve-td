@@ -45,6 +45,13 @@ final class DemonLordTowerCatalogTest {
     static void bootstrapMinecraftRegistries() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        // Plain JUnit has no datapack reload to bind item components.
+        for (var item : java.util.List.of(Items.NETHERITE_SWORD, Items.BLAZE_POWDER, Items.DIAMOND)) {
+            var holder = item.builtInRegistryHolder();
+            if (!holder.areComponentsBound()) {
+                holder.bindComponents(net.minecraft.core.component.DataComponentMap.EMPTY);
+            }
+        }
     }
 
     @BeforeEach

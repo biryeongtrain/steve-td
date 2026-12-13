@@ -215,6 +215,23 @@ final class FutureAgencyTowerCatalogTest {
     }
 
     @Test
+    void upgradePreviewIncludesLeaderHealthAndMatchesReplacementWithoutHealingCurrentAgent() {
+        var state = FutureAgencyStates.state(OWNER);
+        state.reconstruct();
+        for (FutureAgencyRole role : FutureAgencyRole.values()) {
+            var current = (FutureAgencyAgentTower) create(FutureAgencyTowers.agent(role, 5));
+            var upgraded = (FutureAgencyAgentTower) create(FutureAgencyTowers.agent(role, 4));
+            current.refreshPolicyHealth(false);
+            double before = current.health();
+            double preview = current.previewUpgradeMaxHealth(upgraded.type());
+            assertTrue(preview > upgraded.type().maxHealth());
+            upgraded.refreshPolicyHealth(false);
+            assertEquals(upgraded.currentMaxHealth(), preview, 0.0001);
+            assertEquals(before, current.health(), 0.0001);
+        }
+    }
+
+    @Test
     void leaderCannotBeSoldBeforeSavingTheWorld() {
         FutureAgencyLeaderTower leader = (FutureAgencyLeaderTower) create(FutureAgencyTowers.REBUILDER);
         FutureAgencyStates.state(OWNER).reconstruct();

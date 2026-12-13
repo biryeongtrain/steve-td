@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "semion-nightlights",
+  "name": "Semion TD Night Lights Cosmetics",
+  "version": "1.3.0+26.3",
+  "license": "LGPL-3.0-only",
+  "environment": "server",
+  "entrypoints": { "main": ["kim.biryeong.nightlights.NightLightsCosmetics"] },
+  "depends": { "minecraft": "26.3", "polymer-core": ">=0.18.7", "polymer-resource-pack": "*" },
+  "breaks": { "nightlights": "*" }
+}

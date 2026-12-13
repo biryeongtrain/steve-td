@@ -24,7 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -119,8 +119,8 @@ public final class CosmeticGameTest {
             SemionProgressionStore seed = new SemionProgressionStore(profilesPath);
             seed.putProfile(
                     player.getUUID(),
-                    SemionPlayerProfile.fresh(player.getGameProfile().getName()).recordMatch(
-                            player.getGameProfile().getName(), true, 1_000
+                    SemionPlayerProfile.fresh(player.getGameProfile().name()).recordMatch(
+                            player.getGameProfile().name(), true, 1_000
                     )
             );
 
@@ -140,131 +140,151 @@ public final class CosmeticGameTest {
                     service.add(context.getLevel().getServer(), "crown", 25, crown));
 
             CosmeticShopGui gui = new CosmeticShopGui(player, service);
-            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-            SemionPlayerProfile purchased = service.profile(player);
-            assertTrue(purchased.ownsCosmetic("crown"), "First click should purchase the item.");
-            assertEquals(975L, purchased.cosmeticCurrency());
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty(), "Purchase should not auto-equip.");
+            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+            service.pendingClick(player).thenCompose(ignored -> {
+                SemionPlayerProfile purchased = service.profile(player);
+                assertTrue(purchased.ownsCosmetic("crown"), "First click should purchase the item.");
+                assertEquals(975L, purchased.cosmeticCurrency());
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty(), "Purchase should not auto-equip.");
 
-            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-            assertEquals("crown", service.profile(player).selectedCosmeticId());
-            assertEquals(List.of("crown"), service.profile(player).selectedCosmeticIds());
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).hasNonDefault(DataComponents.CREATIVE_SLOT_LOCK),
-                    "Equipped cosmetic should be locked in creative inventory.");
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).hasNonDefault(DataComponents.UNBREAKABLE),
-                    "Equipped cosmetic should be unbreakable.");
+                gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+                return service.pendingClick(player);
+            }).thenCompose(ignored -> {
+                assertEquals("crown", service.profile(player).selectedCosmeticId());
+                assertEquals(List.of("crown"), service.profile(player).selectedCosmeticIds());
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).hasNonDefault(DataComponents.CREATIVE_SLOT_LOCK),
+                        "Equipped cosmetic should be locked in creative inventory.");
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).hasNonDefault(DataComponents.UNBREAKABLE),
+                        "Equipped cosmetic should be unbreakable.");
 
-            SemionHotbarService.grantMatchTools(player);
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
-            assertFalse(cosmeticArmorSlot(player).mayPickup(player), "Inventory armor slot must reject manual removal.");
+                SemionHotbarService.grantMatchTools(player);
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
+                assertFalse(cosmeticArmorSlot(player).mayPickup(player), "Inventory armor slot must reject manual removal.");
 
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_HELMET));
-            assertEquals(
-                    InteractionResult.FAIL,
-                    UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND),
-                    "Right-click head equipment replacement should be blocked."
-            );
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_HELMET));
+                assertEquals(
+                        InteractionResult.FAIL,
+                        UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND),
+                        "Right-click head equipment replacement should be blocked."
+                );
 
-            invokeDropEquipment(player);
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty(), "Cosmetic should be removed before death drops.");
-            assertFalse(context.getLevel().getEntitiesOfClass(
-                    ItemEntity.class,
-                    player.getBoundingBox().inflate(4),
-                    entity -> CosmeticItemSupport.isCosmetic(entity.getItem())
-            ).iterator().hasNext(), "Death should not create a cosmetic item entity.");
-            service.syncPlayer(player);
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)),
-                    "Selected cosmetic should be restored after respawn or reconnect sync.");
+                invokeDropEquipment(player);
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty(), "Cosmetic should be removed before death drops.");
+                assertFalse(context.getLevel().getEntitiesOfClass(
+                        ItemEntity.class,
+                        player.getBoundingBox().inflate(4),
+                        entity -> CosmeticItemSupport.isCosmetic(entity.getItem())
+                ).iterator().hasNext(), "Death should not create a cosmetic item entity.");
+                service.syncPlayer(player);
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)),
+                        "Selected cosmetic should be restored after respawn or reconnect sync.");
 
-            ItemStack updated = new ItemStack(Items.GOLDEN_HELMET);
-            updated.set(DataComponents.CUSTOM_NAME, Component.literal("Updated Crown"));
-            assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
-                    service.update(context.getLevel().getServer(), "crown", 30, updated));
-            service.syncPlayer(player);
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.GOLDEN_HELMET),
-                    "Catalog update should refresh the equipped copy.");
-
-            CosmeticCatalog externalCatalog = new CosmeticCatalog(directory.resolve("cosmetics.json"));
-            assertTrue(externalCatalog.load(context.getLevel().registryAccess()));
-            ItemStack reloaded = new ItemStack(Items.CHAINMAIL_HELMET);
-            reloaded.set(DataComponents.CUSTOM_NAME, Component.literal("Reloaded Crown"));
-            assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
-                    externalCatalog.update(context.getLevel().registryAccess(), "crown", 35, reloaded));
-            assertTrue(service.reload(context.getLevel().getServer()), "Service should reload the catalog from disk.");
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.CHAINMAIL_HELMET),
-                    "Catalog reload should refresh equipped cosmetics for online players.");
-
-            ItemStack rabbit = new ItemStack(SemionCosmeticItems.items().getLast());
-            assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
-                    service.add(context.getLevel().getServer(), "rabbit", 150, EquipmentSlot.OFFHAND, rabbit));
-            service.handleCatalogClick(player, "rabbit");
-            service.handleCatalogClick(player, "rabbit");
-            assertEquals(List.of("crown", "rabbit"), service.profile(player).selectedCosmeticIds(),
-                    "Cosmetics in different equipment slots should stay selected together.");
-            assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)));
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
-            SemionHotbarService.grantMatchTools(player);
-            assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)),
-                    "Match inventory reset should preserve the offhand cosmetic.");
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)),
-                    "Match inventory reset should preserve the head cosmetic at the same time.");
-            int cosmeticSlot = cosmeticMenuSlot(player);
-            player.inventoryMenu.clicked(
-                    cosmeticSlot, 0, net.minecraft.world.inventory.ClickType.PICKUP, player
-            );
-            try (var invokers = Stimuli.select().forEntity(player)) {
-                assertEquals(EventResult.DENY,
-                        invokers.get(PlayerSwapWithOffhandEvent.EVENT).onSwapWithOffhand(player));
-            }
-            assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)),
-                    "Inventory clicks and the swap-hands key must be denied.");
-            assertTrue(player.inventoryMenu.getCarried().isEmpty());
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(SemionCosmeticItems.items().getLast()));
-            assertEquals(InteractionResult.FAIL,
-                    UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND),
-                    "Right-click offhand equipment replacement should be blocked.");
-
-            invokeDropEquipment(player);
-            assertTrue(player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty());
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty());
-            service.syncPlayer(player);
-            assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)));
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
-            service.handleCatalogClick(player, "rabbit");
-            assertTrue(player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty());
-            assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
-            assertEquals(List.of("crown"), service.profile(player).selectedCosmeticIds());
-
-            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-            player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
-            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-            assertTrue(service.profile(player).selectedCosmeticIds().isEmpty(), "Occupied head slot should reject equip.");
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET));
-            SemionHotbarService.grantMatchTools(player);
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET),
-                    "Match inventory reset should preserve the complete head slot.");
-            player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-            gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-
-            for (int index = 1; index <= 45; index++) {
-                ItemStack item = new ItemStack(Items.LEATHER_HELMET);
-                item.set(DataComponents.CUSTOM_NAME, Component.literal("Cosmetic " + index));
+                ItemStack updated = new ItemStack(Items.GOLDEN_HELMET);
+                updated.set(DataComponents.CUSTOM_NAME, Component.literal("Updated Crown"));
                 assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
-                        service.add(context.getLevel().getServer(), "extra_" + index, index, item));
-            }
-            gui.refresh();
-            assertTrue(gui.getSlot(53) != null, "A catalog over 45 items should show the next-page button.");
-            gui.click(53, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ClickType.PICKUP);
-            assertEquals("Cosmetic 45", gui.getSlot(0).getItemStack().getHoverName().getString());
+                        service.update(context.getLevel().getServer(), "crown", 30, updated));
+                service.syncPlayer(player);
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.GOLDEN_HELMET),
+                        "Catalog update should refresh the equipped copy.");
 
-            CosmeticService.RemoveResult removed = service.remove(context.getLevel().getServer(), "crown");
-            assertEquals(CosmeticCatalog.MutationResult.SUCCESS, removed.catalogResult());
-            assertTrue(removed.profilesSaved());
-            assertTrue(service.profile(player).ownsCosmetic("crown"), "Removing a listing must retain ownership history.");
-            assertTrue(service.profile(player).selectedCosmeticIds().isEmpty());
-            assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty());
-            context.succeed();
+                CosmeticCatalog externalCatalog = new CosmeticCatalog(directory.resolve("cosmetics.json"));
+                assertTrue(externalCatalog.load(context.getLevel().registryAccess()));
+                ItemStack reloaded = new ItemStack(Items.CHAINMAIL_HELMET);
+                reloaded.set(DataComponents.CUSTOM_NAME, Component.literal("Reloaded Crown"));
+                assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
+                        externalCatalog.update(context.getLevel().registryAccess(), "crown", 35, reloaded));
+                assertTrue(service.reload(context.getLevel().getServer()), "Service should reload the catalog from disk.");
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.CHAINMAIL_HELMET),
+                        "Catalog reload should refresh equipped cosmetics for online players.");
+
+                ItemStack rabbit = new ItemStack(SemionCosmeticItems.items().getLast());
+                assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
+                        service.add(context.getLevel().getServer(), "rabbit", 150, EquipmentSlot.OFFHAND, rabbit));
+                return service.handleCatalogClick(player, "rabbit");
+            }).thenCompose(ignored -> {
+                return service.handleCatalogClick(player, "rabbit");
+            }).thenCompose(ignored -> {
+                assertEquals(List.of("crown", "rabbit"), service.profile(player).selectedCosmeticIds(),
+                        "Cosmetics in different equipment slots should stay selected together.");
+                assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)));
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
+                SemionHotbarService.grantMatchTools(player);
+                assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)),
+                        "Match inventory reset should preserve the offhand cosmetic.");
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)),
+                        "Match inventory reset should preserve the head cosmetic at the same time.");
+                int cosmeticSlot = cosmeticMenuSlot(player);
+                player.inventoryMenu.clicked(
+                        cosmeticSlot, 0, net.minecraft.world.inventory.ContainerInput.PICKUP, player
+                );
+                try (var invokers = Stimuli.select().forEntity(player)) {
+                    assertEquals(EventResult.DENY,
+                            invokers.get(PlayerSwapWithOffhandEvent.EVENT).onSwapWithOffhand(player));
+                }
+                assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)),
+                        "Inventory clicks and the swap-hands key must be denied.");
+                assertTrue(player.inventoryMenu.getCarried().isEmpty());
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(SemionCosmeticItems.items().getLast()));
+                assertEquals(InteractionResult.FAIL,
+                        UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND),
+                        "Right-click offhand equipment replacement should be blocked.");
+
+                invokeDropEquipment(player);
+                assertTrue(player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty());
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty());
+                service.syncPlayer(player);
+                assertEquals("rabbit", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.OFFHAND)));
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
+                return service.handleCatalogClick(player, "rabbit");
+            }).thenCompose(ignored -> {
+                assertTrue(player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty());
+                assertEquals("crown", CosmeticItemSupport.cosmeticId(player.getItemBySlot(EquipmentSlot.HEAD)));
+                assertEquals(List.of("crown"), service.profile(player).selectedCosmeticIds());
+
+                gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+                return service.pendingClick(player);
+            }).thenCompose(ignored -> {
+                player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+                gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+                return service.pendingClick(player);
+            }).thenCompose(ignored -> {
+                assertTrue(service.profile(player).selectedCosmeticIds().isEmpty(), "Occupied head slot should reject equip.");
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET));
+                SemionHotbarService.grantMatchTools(player);
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET),
+                        "Match inventory reset should preserve the complete head slot.");
+                player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+                gui.click(0, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+                return service.pendingClick(player);
+            }).thenCompose(ignored -> {
+
+                for (int index = 1; index <= 45; index++) {
+                    ItemStack item = new ItemStack(Items.LEATHER_HELMET);
+                    item.set(DataComponents.CUSTOM_NAME, Component.literal("Cosmetic " + index));
+                    assertEquals(CosmeticCatalog.MutationResult.SUCCESS,
+                            service.add(context.getLevel().getServer(), "extra_" + index, index, item));
+                }
+                gui.refresh();
+                assertTrue(gui.getGuiElement(53) != null, "A catalog over 45 items should show the next-page button.");
+                gui.click(53, ClickType.MOUSE_LEFT, net.minecraft.world.inventory.ContainerInput.PICKUP);
+                assertEquals("Cosmetic 45", gui.getGuiElement(0).getItemStack().getHoverName().getString());
+
+                return service.remove(context.getLevel().getServer(), "crown");
+            }).thenAccept(removed -> {
+                assertEquals(CosmeticCatalog.MutationResult.SUCCESS, removed.catalogResult());
+                assertTrue(removed.profilesSaved());
+                assertTrue(service.profile(player).ownsCosmetic("crown"), "Removing a listing must retain ownership history.");
+                assertTrue(service.profile(player).selectedCosmeticIds().isEmpty());
+                assertTrue(player.getItemBySlot(EquipmentSlot.HEAD).isEmpty());
+            }).whenComplete((ignored, error) -> {
+                manager.shutdown();
+                if (error != null) {
+                    context.fail(Component.literal("Async cosmetic operation failed: " + error));
+                } else {
+                    context.succeed();
+                }
+            });
         } catch (Throwable throwable) {
             context.fail(Component.literal("Cosmetic shop lifecycle failed: " + throwable.getMessage()));
         }
@@ -277,8 +297,8 @@ public final class CosmeticGameTest {
         var cosmetic = semiontd == null ? null : semiontd.getChild("cosmetic");
         assertTrue(cosmetic != null, "Expected /semiontd cosmetic.");
         assertTrue(dispatcher.getRoot().getChild("치장") != null, "Expected /치장 alias.");
-        CommandSourceStack nonOp = context.getLevel().getServer().createCommandSourceStack().withPermission(0);
-        CommandSourceStack op = context.getLevel().getServer().createCommandSourceStack().withPermission(2);
+        CommandSourceStack nonOp = context.getLevel().getServer().createCommandSourceStack().withPermission(net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS);
+        CommandSourceStack op = context.getLevel().getServer().createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.GAMEMASTER);
         assertTrue(cosmetic.canUse(nonOp), "Players should be able to open the shop.");
         for (String childName : List.of("points", "add", "update", "remove", "list", "reload")) {
             var child = cosmetic.getChild(childName);
@@ -302,7 +322,7 @@ public final class CosmeticGameTest {
         stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(
                 List.of(2.5F), List.of(true), List.of("crown"), List.of(0x55AAFF)
         ));
-        stack.set(DataComponents.ITEM_MODEL, ResourceLocation.fromNamespaceAndPath("semion-td", "component_crown"));
+        stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("semion-td", "component_crown"));
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putString("original", "kept"));
         stack.enchant(
                 context.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROTECTION),
@@ -327,10 +347,14 @@ public final class CosmeticGameTest {
         throw new AssertionError("Locked offhand cosmetic slot was not found.");
     }
 
-    private static void invokeDropEquipment(ServerPlayer player) throws Exception {
-        Method method = Player.class.getDeclaredMethod("dropEquipment", ServerLevel.class);
-        method.setAccessible(true);
-        method.invoke(player, player.level());
+    private static void invokeDropEquipment(ServerPlayer player) {
+        try {
+            Method method = Player.class.getDeclaredMethod("dropEquipment", ServerLevel.class);
+            method.setAccessible(true);
+            method.invoke(player, player.level());
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        }
     }
 
     private static void assertTrue(boolean condition, String message) {

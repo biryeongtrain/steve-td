@@ -90,28 +90,17 @@ public abstract class EntityBackedTower extends Tower {
 
     @Override
     public void onStateChanged(PlayerLane lane) {
-        if (lane == null || lane.arenaWorld() == null) {
-            return;
-        }
-        entityId().ifPresent(id -> {
-            var currentEntity = lane.arenaWorld().getEntity(id);
-            if (currentEntity instanceof SemionTowerEntity towerEntity) {
-                towerEntity.syncTowerState(this);
-                towerEntity.setPos(anchorX(), anchorY(), anchorZ());
-            }
+        runtimeEntity(lane).ifPresent(towerEntity -> {
+            towerEntity.syncTowerState(this);
+            towerEntity.setPos(anchorX(), anchorY(), anchorZ());
         });
     }
 
     @Override
     public void onRemoved(PlayerLane lane) {
-        if (lane != null && lane.arenaWorld() != null) {
-            entityId().ifPresent(id -> {
-                var currentEntity = lane.arenaWorld().getEntity(id);
-                if (currentEntity != null) {
-                    currentEntity.discard();
-                }
-            });
-        }
+        // A same-tick upgrade can precede chunk tracking. The spawned entity is then
+        // reachable through runtimeEntity's cached reference but not ServerLevel#getEntity.
+        runtimeEntity(lane).ifPresent(SemionTowerEntity::discard);
         entity = null;
         entityId = -1;
     }
@@ -125,18 +114,15 @@ public abstract class EntityBackedTower extends Tower {
         super.resetForRound(lane);
         if (shouldRespawn) {
             onPlaced(lane);
-        } else if (lane != null && lane.arenaWorld() != null) {
-            entityId().ifPresent(id -> {
-                if (lane.arenaWorld().getEntity(id) instanceof SemionTowerEntity towerEntity) {
-                    towerEntity.getNavigation().stop();
-                    towerEntity.getMoveControl().setWantedPosition(anchorX(), anchorY(), anchorZ(), 0.0);
-                    towerEntity.setDeltaMovement(Vec3.ZERO);
-                    towerEntity.recordCurrentAttackTarget(null);
-                    towerEntity.teleportTo(anchorX(), anchorY(), anchorZ());
-                    // A direct MoveControl request can survive Navigation#stop. Consume the
-                    // zero-distance request now so it cannot move the tower on the next tick.
-                    towerEntity.getMoveControl().tick();
-                }
+        } else {
+            runtimeEntity(lane).ifPresent(towerEntity -> {
+                towerEntity.getNavigation().stop();
+                towerEntity.getMoveControl().setWantedPosition(anchorX(), anchorY(), anchorZ(), 0.0);
+                towerEntity.setDeltaMovement(Vec3.ZERO);
+                towerEntity.recordCurrentAttackTarget(null);
+                towerEntity.teleportTo(anchorX(), anchorY(), anchorZ());
+                // Consume the zero-distance request before the next movement tick.
+                towerEntity.getMoveControl().tick();
             });
         }
     }
@@ -171,14 +157,7 @@ public abstract class EntityBackedTower extends Tower {
         if (lane == null || lane.arenaWorld() == null) {
             return false;
         }
-        if (entityId < 0) {
-            return true;
-        }
-
-        var currentEntity = lane.arenaWorld().getEntity(entityId);
-        return !(currentEntity instanceof SemionTowerEntity towerEntity)
-                || towerEntity.isRemoved()
-                || !towerEntity.isAlive();
+        return runtimeEntity(lane).filter(SemionTowerEntity::isAlive).isEmpty();
     }
 
     @Override

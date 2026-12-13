@@ -1,6 +1,5 @@
 package kim.biryeong.semiontd.map;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -11,40 +10,39 @@ import kim.biryeong.semiontd.config.MapConfig;
 import kim.biryeong.semiontd.game.TeamId;
 import kim.biryeong.semiontd.map.gen.TemplateChunkGenerator;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import xyz.nucleoid.fantasy.Fantasy;
-import xyz.nucleoid.fantasy.RuntimeWorldConfig;
-import xyz.nucleoid.fantasy.RuntimeWorldHandle;
+import xyz.nucleoid.fantasy.RuntimeLevelConfig;
+import xyz.nucleoid.fantasy.RuntimeLevelHandle;
 import xyz.nucleoid.fantasy.util.VoidChunkGenerator;
 import xyz.nucleoid.map_templates.MapTemplate;
 import xyz.nucleoid.map_templates.MapTemplatePlacer;
-import xyz.nucleoid.map_templates.MapTemplateSerializer;
 
 public final class GameArenaLoader {
     private GameArenaLoader() {
     }
 
     public static GameArena load(MinecraftServer server, MapConfig config) throws ArenaLoadException {
-        ResourceLocation templateId = parseTemplateId(config.templateId());
-        MapTemplate template = loadTemplate(server, templateId);
+        Identifier templateId = parseTemplateId(config.templateId());
+        MapTemplate template = MapTemplates.current(server).get(templateId);
         BlockPos origin = new BlockPos(config.originX(), config.originY(), config.originZ());
 
-        List<RuntimeWorldHandle> createdWorlds = new ArrayList<>();
+        List<RuntimeLevelHandle> createdWorlds = new ArrayList<>();
         Map<TeamId, TeamArena> teamArenas = new EnumMap<>(TeamId.class);
         try {
             for (TeamId teamId : TeamId.values()) {
-                RuntimeWorldHandle worldHandle = Fantasy.get(server).openTemporaryWorld(
-                        ResourceLocation.fromNamespaceAndPath(SemionTd.MOD_ID, runtimeWorldPath(teamId)),
+                RuntimeLevelHandle worldHandle = Fantasy.get(server).openTemporaryLevel(
+                        Identifier.fromNamespaceAndPath(SemionTd.MOD_ID, runtimeWorldPath(teamId)),
                         runtimeWorldConfig(server, config, template)
                 );
                 createdWorlds.add(worldHandle);
                 worldHandle.setTickWhenEmpty(true);
 
-                ServerLevel world = worldHandle.asWorld();
+                ServerLevel world = worldHandle.asLevel();
 //                new MapTemplatePlacer(template).placeAt(world, origin);
 //                RuntimeWorldWarmup.loadTemplateChunks(world, template, origin);
                 ArenaLayout layout = ArenaLayout.fromTemplate(template, config.regions());
@@ -53,7 +51,7 @@ public final class GameArenaLoader {
 
             return new GameArena(teamArenas);
         } catch (ArenaLoadException | RuntimeException exception) {
-            for (RuntimeWorldHandle worldHandle : createdWorlds) {
+            for (RuntimeLevelHandle worldHandle : createdWorlds) {
                 worldHandle.unload();
             }
             throw exception;
@@ -64,32 +62,23 @@ public final class GameArenaLoader {
         return "arena_" + teamId.name().toLowerCase(Locale.ROOT) + "_" + Long.toUnsignedString(System.nanoTime());
     }
 
-    private static RuntimeWorldConfig runtimeWorldConfig(MinecraftServer server, MapConfig config, MapTemplate template) {
-        return new RuntimeWorldConfig()
+    private static RuntimeLevelConfig runtimeWorldConfig(MinecraftServer server, MapConfig config, MapTemplate template) {
+        return new RuntimeLevelConfig()
                 .setGenerator(new TemplateChunkGenerator(server, template))
                 .setShouldTickTime(false)
-                .setTimeOfDay(config.timeOfDay())
+                .setClockTime(net.minecraft.world.clock.WorldClocks.OVERWORLD, (int) config.timeOfDay())
                 .setDifficulty(Difficulty.NORMAL)
-                .setGameRule(GameRules.RULE_DAYLIGHT, false)
-                .setGameRule(GameRules.RULE_WEATHER_CYCLE, false)
-                .setGameRule(GameRules.RULE_DOMOBSPAWNING, false)
-                .setGameRule(GameRules.RULE_MOBGRIEFING, false);
+                .setGameRule(GameRules.ADVANCE_TIME, false)
+                .setGameRule(GameRules.ADVANCE_WEATHER, false)
+                .setGameRule(GameRules.SPAWN_MOBS, false)
+                .setGameRule(GameRules.MOB_GRIEFING, false);
     }
 
-    private static ResourceLocation parseTemplateId(String templateId) throws ArenaLoadException {
-        ResourceLocation parsed = ResourceLocation.tryParse(templateId);
+    private static Identifier parseTemplateId(String templateId) throws ArenaLoadException {
+        Identifier parsed = Identifier.tryParse(templateId);
         if (parsed == null) {
             throw new ArenaLoadException("Invalid map template id: " + templateId);
         }
         return parsed;
-    }
-
-    private static MapTemplate loadTemplate(MinecraftServer server, ResourceLocation templateId)
-            throws ArenaLoadException {
-        try {
-            return MapTemplateSerializer.loadFromResource(server, templateId);
-        } catch (IOException exception) {
-            throw new ArenaLoadException("Failed to load map template " + templateId + ".", exception);
-        }
     }
 }

@@ -61,6 +61,13 @@ public final class BalancePatchNotifier implements AutoCloseable {
                 .build();
     }
 
+    // Managed deployments already announce changes when they are applied, respecting notifyPlayers.
+    public static boolean shouldPoll(boolean managed, String override) {
+        if ("true".equalsIgnoreCase(override)) return true;
+        if ("false".equalsIgnoreCase(override)) return false;
+        return !managed;
+    }
+
     public synchronized void start(MinecraftServer server) {
         if (scheduler != null) {
             return;

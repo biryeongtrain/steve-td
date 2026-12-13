@@ -423,7 +423,7 @@ public final class AtlantisIntegrationGameTest {
      * The turtle tooltip promises damage reduction to allies standing in the zone. Nothing else
      * reads {@link PressureZone#allyDamageReduction()}, so without this the promise is silent.
      */
-    @GameTest
+    @GameTest(structure = "semion-td-gametest:combat_arena")
     public void zonesShieldFriendlyTowersStandingInsideThem(GameTestHelper context) {
         TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
         AtlantisStates.clearAll();

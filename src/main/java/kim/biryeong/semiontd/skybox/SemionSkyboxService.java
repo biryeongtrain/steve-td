@@ -25,7 +25,8 @@ import org.joml.Vector3f;
 
 public final class SemionSkyboxService {
     public static final String OFF_SELECTION = "off";
-    private static final float SKYBOX_SCALE = 1000.0F;
+    // Keep all cube corners within the far plane even at short render distances.
+    static final float SKYBOX_SCALE = 128.0F;
 
     private SemionSkyboxLibrary library;
     private final SemionGameManager gameManager;
@@ -82,9 +83,9 @@ public final class SemionSkyboxService {
             return false;
         }
         gameManager.saveSelectedSkybox(
-                player.getServer(),
+                player.level().getServer(),
                 player.getUUID(),
-                player.getGameProfile().getName(),
+                player.getGameProfile().name(),
                 normalized
         );
         selections.put(player.getUUID(), normalized);
@@ -147,9 +148,9 @@ public final class SemionSkyboxService {
     private String selection(ServerPlayer player) {
         return selections.computeIfAbsent(player.getUUID(), ignored -> {
             SemionPlayerProfile profile = gameManager.profile(
-                    player.getServer(),
+                    player.level().getServer(),
                     player.getUUID(),
-                    player.getGameProfile().getName()
+                    player.getGameProfile().name()
             );
             return profile.selectedSkyboxId();
         });

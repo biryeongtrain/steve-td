@@ -7,7 +7,7 @@ import kim.biryeong.semiontd.ui.PokerTableDialog;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
-import com.mojang.authlib.GameProfile;
+import net.minecraft.server.players.NameAndId;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -31,6 +31,7 @@ import kim.biryeong.semiontd.music.SemionMusicLibrary;
 import kim.biryeong.semiontd.music.SemionMusicService;
 import kim.biryeong.semiontd.rating.PlayerRatingProfile;
 import kim.biryeong.semiontd.skybox.SemionSkybox;
+import kim.biryeong.semiontd.skybox.SemionSkyboxLibrary;
 import kim.biryeong.semiontd.skybox.SemionSkyboxService;
 import kim.biryeong.semiontd.summon.SummonMonsterType;
 import kim.biryeong.semiontd.summon.SummonResult;
@@ -106,17 +107,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.ToIntFunction;
 import java.nio.file.Path;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.GameProfileArgument;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.phys.Vec3;
@@ -162,31 +165,32 @@ public final class SemionCommands {
     ) {
         dispatcher.register(literal("semiontd")
                 .then(literal("create")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> createGame(context.getSource(), gameManager)))
                 .then(literal("start")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> startGame(context.getSource(), gameManager)))
                 .then(literal("end")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> resetGame(context.getSource(), gameManager, "강제 종료")))
                 .then(literal("reset")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> resetGame(context.getSource(), gameManager, "리셋")))
                 .then(literal("reload")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> reloadConfigs(context.getSource(), gameManager)))
                 .then(literal("resourcepack")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(literal("reload")
                                 .executes(context -> reloadResourcePackAssets(
                                         context.getSource(),
+                                        gameManager,
                                         skyboxService,
                                         musicService,
                                         configDir
                                 ))))
                 .then(literal("testmode")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("enabled", BoolArgumentType.bool())
                                 .executes(context -> setTestMode(
                                         context.getSource(),
@@ -194,24 +198,18 @@ public final class SemionCommands {
                                         BoolArgumentType.getBool(context, "enabled")
                                 ))))
                 .then(literal("autojoin")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> autojoin(context.getSource(), gameManager)))
                 .then(literal("playerlimit")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(literal("add")
                                 .then(argument("player", GameProfileArgument.gameProfile())
-                                        .executes(context -> addPlayerLimitBypass(
-                                                context.getSource(),
-                                                gameManager,
-                                                GameProfileArgument.getGameProfiles(context, "player")
-                                        ))))
+                                        .executes(context -> withProfiles(context, gameManager, profiles ->
+                                                addPlayerLimitBypass(context.getSource(), gameManager, profiles)))))
                         .then(literal("remove")
                                 .then(argument("player", GameProfileArgument.gameProfile())
-                                        .executes(context -> removePlayerLimitBypass(
-                                                context.getSource(),
-                                                gameManager,
-                                                GameProfileArgument.getGameProfiles(context, "player")
-                                        ))))
+                                        .executes(context -> withProfiles(context, gameManager, profiles ->
+                                                removePlayerLimitBypass(context.getSource(), gameManager, profiles)))))
                         .then(literal("list")
                                 .executes(context -> listPlayerLimitBypasses(context.getSource(), gameManager))))
                 .then(literal("ready")
@@ -254,20 +252,20 @@ public final class SemionCommands {
                         .then(literal("top")
                                 .executes(context -> ratingTop(context.getSource(), gameManager)))
                         .then(literal("softreset")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .executes(context -> ratingSoftReset(context.getSource(), gameManager))))
                 .then(literal("job")
                         .then(literal("list")
                                 .executes(context -> listJobs(context.getSource())))
                         .then(literal("manage")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .executes(context -> manageJobs(context.getSource(), gameManager, null))
                                 .then(literal("official")
                                         .executes(context -> manageJobs(context.getSource(), gameManager, true)))
                                 .then(literal("creative")
                                         .executes(context -> manageJobs(context.getSource(), gameManager, false))))
                         .then(literal("enable")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .then(argument("id", StringArgumentType.string())
                                         .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                                 JobRegistry.all().stream()
@@ -283,7 +281,7 @@ public final class SemionCommands {
                                                 true
                                         ))))
                         .then(literal("disable")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .then(argument("id", StringArgumentType.string())
                                         .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                                 JobRegistry.all().stream()
@@ -312,11 +310,11 @@ public final class SemionCommands {
                                                 gameManager,
                                                 false
                                         )))
-                                .then(argument("id", ResourceLocationArgument.id())
+                                .then(argument("id", IdentifierArgument.id())
                                         .executes(context -> jobStatisticsDetailDialog(
                                                 context.getSource(),
                                                 gameManager,
-                                                ResourceLocationArgument.getId(context, "id").toString()
+                                                IdentifierArgument.getId(context, "id").toString()
                                         ))))
                         .then(literal("ui")
                                 .executes(context -> jobDialog(context.getSource(), gameManager))
@@ -545,7 +543,7 @@ public final class SemionCommands {
                                                 StringArgumentType.getString(context, "team")
                                         )))))
                 .then(literal("killboss")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("team", StringArgumentType.word())
                                 .executes(context -> killBoss(
                                         context.getSource(),
@@ -571,6 +569,8 @@ public final class SemionCommands {
         dispatcher.register(traitCommand("특성", gameManager));
         dispatcher.register(literal("증강")
                 .executes(context -> augment(context.getSource(), gameManager, "ui current"))
+                .then(literal("목록")
+                        .executes(context -> augment(context.getSource(), gameManager, "ui history")))
                 .then(literal("설정")
                         .executes(context -> augment(context.getSource(), gameManager, "ui history"))));
         dispatcher.register(literal("레이팅")
@@ -674,7 +674,7 @@ public final class SemionCommands {
                                 .executes(context -> clearTrackedBuild(context.getSource(), gameManager)))));
 
         dispatcher.register(literal("semiontd-debug")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                 .then(literal("towerui")
                         .executes(context -> debugTowerDialog(context.getSource(), gameManager)))
                 .then(literal("tower")
@@ -1403,18 +1403,15 @@ public final class SemionCommands {
         return literal(rootName)
                 .executes(context -> openCosmeticShop(context.getSource(), cosmeticService))
                 .then(literal("points")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(literal("give")
                                 .then(argument("player", GameProfileArgument.gameProfile())
                                         .then(argument("amount", LongArgumentType.longArg(1))
-                                                .executes(context -> grantCosmeticPoints(
-                                                        context.getSource(),
-                                                        gameManager,
-                                                        GameProfileArgument.getGameProfiles(context, "player"),
-                                                        LongArgumentType.getLong(context, "amount")
-                                                ))))))
+                                                .executes(context -> withProfiles(context, gameManager, profiles ->
+                                                        grantCosmeticPoints(context.getSource(), gameManager, profiles,
+                                                                LongArgumentType.getLong(context, "amount"))))))))
                 .then(literal("add")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("id", StringArgumentType.word())
                                 .then(argument("price", LongArgumentType.longArg(0))
                                         .executes(context -> addCosmetic(
@@ -1435,7 +1432,7 @@ public final class SemionCommands {
                                                         StringArgumentType.getString(context, "slot")
                                                 ))))))
                 .then(literal("update")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("id", StringArgumentType.word())
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                         cosmeticService.entries().stream().map(CosmeticCatalog.Entry::id),
@@ -1460,7 +1457,7 @@ public final class SemionCommands {
                                                         StringArgumentType.getString(context, "slot")
                                                 ))))))
                 .then(literal("remove")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("id", StringArgumentType.word())
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                         cosmeticService.entries().stream().map(CosmeticCatalog.Entry::id),
@@ -1472,35 +1469,36 @@ public final class SemionCommands {
                                         StringArgumentType.getString(context, "id")
                                 ))))
                 .then(literal("list")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> listCosmetics(context.getSource(), cosmeticService)))
                 .then(literal("reload")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(context -> reloadCosmetics(context.getSource(), cosmeticService)));
     }
 
     private static int grantCosmeticPoints(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            Collection<GameProfile> targets,
+            Collection<NameAndId> targets,
             long amount
     ) {
         if (targets.size() != 1) {
             failure(source, "치장 포인트는 한 번에 한 플레이어에게만 지급할 수 있습니다.");
             return 0;
         }
-        GameProfile target = targets.iterator().next();
-        String targetName = target.getName() == null || target.getName().isBlank()
-                ? target.getId().toString()
-                : target.getName();
-        var updated = gameManager.grantCosmeticCurrency(target.getId(), targetName, amount);
-        if (updated.isEmpty()) {
-            failure(source, "치장 포인트를 저장하지 못했거나 보유량 최대치를 초과했습니다.");
-            return 0;
-        }
-        String feedback = targetName + "에게 치장 포인트 " + amount
-                + "개를 지급했습니다. 현재 포인트=" + updated.get().cosmeticCurrency();
-        source.sendSuccess(() -> SemionText.prefixedPlain(feedback), true);
+        NameAndId target = targets.iterator().next();
+        String targetName = target.name() == null || target.name().isBlank()
+                ? target.id().toString()
+                : target.name();
+        gameManager.grantCosmeticCurrency(source.getServer(), target.id(), targetName, amount).whenComplete((updated, error) -> {
+            if (error != null || updated.isEmpty()) {
+                failure(source, "치장 포인트를 저장하지 못했거나 보유량 최대치를 초과했습니다.");
+                return;
+            }
+            String feedback = targetName + "에게 치장 포인트 " + amount
+                    + "개를 지급했습니다. 현재 포인트=" + updated.get().cosmeticCurrency();
+            source.sendSuccess(() -> SemionText.prefixedPlain(feedback), true);
+        });
         return 1;
     }
 
@@ -1545,14 +1543,16 @@ public final class SemionCommands {
             failure(source, "주 손에 등록할 치장 아이템을 들어 주세요.");
             return 0;
         }
-        CosmeticCatalog.MutationResult result = cosmeticService.add(
-                source.getServer(), id, price, slot, player.getMainHandItem()
-        );
-        if (result != CosmeticCatalog.MutationResult.SUCCESS) {
-            return cosmeticMutationFailure(source, result, true);
-        }
-        success(source, "치장 아이템 '" + id + "'을(를) " + price + " 포인트, "
-                + CosmeticItemSupport.slotName(slot) + " 슬롯으로 등록했습니다.");
+        var server = source.getServer();
+        cosmeticService.edit(server, draft -> draft.add(server.registryAccess(), id, price, slot, player.getMainHandItem()))
+                .thenAccept(result -> {
+                    if (result != CosmeticCatalog.MutationResult.SUCCESS) {
+                        cosmeticMutationFailure(source, result, true);
+                        return;
+                    }
+                    success(source, "치장 아이템 '" + id + "'을(를) " + price + " 포인트, "
+                            + CosmeticItemSupport.slotName(slot) + " 슬롯으로 등록했습니다.");
+                });
         return 1;
     }
 
@@ -1567,13 +1567,16 @@ public final class SemionCommands {
             failure(source, "주 손에 교체할 치장 아이템을 들어 주세요.");
             return 0;
         }
-        CosmeticCatalog.MutationResult result = cosmeticService.update(
-                source.getServer(), id, price, player.getMainHandItem()
-        );
-        if (result != CosmeticCatalog.MutationResult.SUCCESS) {
-            return cosmeticMutationFailure(source, result, false);
-        }
-        success(source, "치장 아이템 '" + id + "'의 아이템과 가격을 갱신했습니다.");
+        var server = source.getServer();
+        cosmeticService.edit(server, draft -> draft.update(server.registryAccess(), id, price, player.getMainHandItem()))
+                .thenAccept(result -> {
+                    if (result != CosmeticCatalog.MutationResult.SUCCESS) {
+                        cosmeticMutationFailure(source, result, false);
+                        return;
+                    }
+                    cosmeticService.syncUpdatedEntry(server, id, result);
+                    success(source, "치장 아이템 '" + id + "'의 아이템과 가격을 갱신했습니다.");
+                });
         return 1;
     }
 
@@ -1594,13 +1597,16 @@ public final class SemionCommands {
             failure(source, "주 손에 교체할 치장 아이템을 들어 주세요.");
             return 0;
         }
-        CosmeticCatalog.MutationResult result = cosmeticService.update(
-                source.getServer(), id, price, slot, player.getMainHandItem()
-        );
-        if (result != CosmeticCatalog.MutationResult.SUCCESS) {
-            return cosmeticMutationFailure(source, result, false);
-        }
-        success(source, "치장 아이템 '" + id + "'의 아이템, 가격, 착용 슬롯을 갱신했습니다.");
+        var server = source.getServer();
+        cosmeticService.edit(server, draft -> draft.update(server.registryAccess(), id, price, slot, player.getMainHandItem()))
+                .thenAccept(result -> {
+                    if (result != CosmeticCatalog.MutationResult.SUCCESS) {
+                        cosmeticMutationFailure(source, result, false);
+                        return;
+                    }
+                    cosmeticService.syncUpdatedEntry(server, id, result);
+                    success(source, "치장 아이템 '" + id + "'의 아이템, 가격, 착용 슬롯을 갱신했습니다.");
+                });
         return 1;
     }
 
@@ -1613,15 +1619,15 @@ public final class SemionCommands {
     }
 
     private static int removeCosmetic(CommandSourceStack source, CosmeticService cosmeticService, String id) {
-        CosmeticService.RemoveResult result = cosmeticService.remove(source.getServer(), id);
-        if (result.catalogResult() != CosmeticCatalog.MutationResult.SUCCESS) {
-            return cosmeticMutationFailure(source, result.catalogResult(), false);
-        }
-        if (!result.profilesSaved()) {
-            failure(source, "목록에서는 제거했지만 일부 착용 선택을 저장하지 못했습니다.");
-            return 0;
-        }
-        success(source, "치장 아이템 '" + id + "'을(를) 판매 목록에서 제거했습니다.");
+        cosmeticService.remove(source.getServer(), id).thenAccept(result -> {
+            if (result.catalogResult() != CosmeticCatalog.MutationResult.SUCCESS) {
+                cosmeticMutationFailure(source, result.catalogResult(), false);
+            } else if (!result.profilesSaved()) {
+                failure(source, "목록에서는 제거했지만 일부 착용 선택을 저장하지 못했습니다.");
+            } else {
+                success(source, "치장 아이템 '" + id + "'을(를) 판매 목록에서 제거했습니다.");
+            }
+        });
         return 1;
     }
 
@@ -1640,11 +1646,13 @@ public final class SemionCommands {
     }
 
     private static int reloadCosmetics(CommandSourceStack source, CosmeticService cosmeticService) {
-        if (!cosmeticService.reload(source.getServer())) {
-            failure(source, "치장 목록을 다시 불러오지 못했습니다. 기존 목록을 유지합니다.");
-            return 0;
-        }
-        success(source, "치장 목록을 다시 불러왔습니다. 등록 상품: " + cosmeticService.entries().size() + "개");
+        cosmeticService.reloadAsync(source.getServer()).whenComplete((loaded, error) -> {
+            if (error != null || !loaded) {
+                failure(source, "치장 목록을 다시 불러오지 못했습니다. 기존 목록을 유지합니다.");
+                return;
+            }
+            success(source, "치장 목록을 다시 불러왔습니다. 등록 상품: " + cosmeticService.entries().size() + "개");
+        });
         return 1;
     }
 
@@ -1710,7 +1718,7 @@ public final class SemionCommands {
             failure(source, "참여 중인 경기가 없습니다.");
             return 0;
         }
-        return game.augmentService().handle(game, player, input, source.hasPermission(2));
+        return game.augmentService().handle(game, player, input, source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> traitCommand(
@@ -1851,53 +1859,48 @@ public final class SemionCommands {
     }
 
     private static int reloadConfigs(CommandSourceStack source, SemionGameManager gameManager) {
-        try {
-            SemionGameManager.ReloadConfigResult result = gameManager.reloadConfigs(source.getServer());
-            if (!result.reloaded()) {
+        gameManager.reloadConfigs(source.getServer()).whenComplete((result, error) -> {
+            if (error != null) {
+                SemionTd.LOGGER.error("Unexpected Semion TD config reload failure.", error);
+                failure(source, "컨픽 리로드 중 오류가 발생했습니다: " + error.getMessage());
+            } else if (!result.reloaded()) {
                 failure(source, "설정 경로를 찾지 못해 리로드하지 못했습니다.");
-                return 0;
+            } else {
+                String activeGameText = result.activeGameUpdated()
+                        ? "진행 중인 게임의 경제/웨이브 설정도 즉시 반영했습니다."
+                        : "진행 중인 게임은 없습니다.";
+                success(source, "컨픽을 다시 불러왔습니다. " + activeGameText + " 타워 카탈로그는 즉시 갱신되며, 맵 설정은 다음 게임 생성부터 적용됩니다.");
             }
-            String activeGameText = result.activeGameUpdated()
-                    ? "진행 중인 게임의 경제/웨이브 설정도 즉시 반영했습니다."
-                    : "진행 중인 게임은 없습니다.";
-            success(source, "컨픽을 다시 불러왔습니다. " + activeGameText + " 타워 카탈로그는 즉시 갱신되며, 맵 설정은 다음 게임 생성부터 적용됩니다.");
-            return 1;
-        } catch (RuntimeException exception) {
-            SemionTd.LOGGER.error("Unexpected Semion TD config reload failure.", exception);
-            failure(source, "컨픽 리로드 중 예기치 못한 오류가 발생했습니다: " + exception.getMessage());
-            return 0;
-        }
+        });
+        return 1;
     }
+
+    private record ResourceLibraries(SemionMusicLibrary music, SemionSkyboxLibrary skyboxes) {}
 
     private static int reloadResourcePackAssets(
             CommandSourceStack source,
+            SemionGameManager gameManager,
             SemionSkyboxService skyboxService,
             SemionMusicService musicService,
             Path configDir
     ) {
-        try {
-            SemionMusicLibrary musicLibrary = SemionMusicLibrary.load(configDir.resolve("music"), SemionTd.LOGGER);
-            kim.biryeong.semiontd.skybox.SemionSkyboxLibrary skyboxLibrary =
-                    kim.biryeong.semiontd.skybox.SemionSkyboxLibrary.load(
-                            configDir.resolve("skyboxes"),
-                            SemionTd.LOGGER
-                    );
-            musicService.replaceLibrary(source.getServer(), musicLibrary);
-            skyboxService.replaceLibrary(skyboxLibrary);
-
-            source.getServer().getCommands().performPrefixedCommand(
-                    source.getServer().createCommandSourceStack(),
-                    "polymer generate-pack reload"
-            );
-            success(source, "스카이박스 " + skyboxLibrary.skyboxes().size()
-                    + "개와 음악 " + musicLibrary.tracks().size()
+        var server = source.getServer();
+        gameManager.storageTask(server, () -> new ResourceLibraries(
+                SemionMusicLibrary.load(configDir.resolve("music"), SemionTd.LOGGER),
+                SemionSkyboxLibrary.load(configDir.resolve("skyboxes"), SemionTd.LOGGER)
+        )).thenAccept(assets -> {
+            musicService.replaceLibrary(server, assets.music());
+            skyboxService.replaceLibrary(assets.skyboxes());
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "polymer generate-pack reload");
+            success(source, "스카이박스 " + assets.skyboxes().skyboxes().size()
+                    + "개와 음악 " + assets.music().tracks().size()
                     + "개를 다시 읽었습니다. 생성팩 재생성과 접속자 재전송을 시작합니다.");
-            return 1;
-        } catch (RuntimeException exception) {
-            SemionTd.LOGGER.error("Unexpected Semion TD resource-pack asset reload failure.", exception);
-            failure(source, "스카이박스/음악 리로드 중 예기치 못한 오류가 발생했습니다: " + exception.getMessage());
-            return 0;
-        }
+        }).exceptionally(error -> {
+            SemionTd.LOGGER.error("Unexpected Semion TD resource-pack asset reload failure.", error);
+            failure(source, "스카이박스/음악 리로드 중 오류가 발생했습니다: " + error.getMessage());
+            return null;
+        });
+        return 1;
     }
 
     private static int autojoin(CommandSourceStack source, SemionGameManager gameManager) {
@@ -1925,19 +1928,51 @@ public final class SemionCommands {
         return plan.get().activePlayerCount();
     }
 
+    private static int withProfiles(
+            CommandContext<CommandSourceStack> context,
+            SemionGameManager gameManager,
+            ToIntFunction<Collection<NameAndId>> action
+    ) throws CommandSyntaxException {
+        // Selectors access the live world. The vanilla literal path can call Mojang and write usercache.json.
+        if (context.getArgument("player", GameProfileArgument.Result.class) instanceof GameProfileArgument.SelectorResult) {
+            return action.applyAsInt(GameProfileArgument.getGameProfiles(context, "player"));
+        }
+        String name = context.getNodes().stream().filter(node -> node.getNode().getName().equals("player"))
+                .findFirst().orElseThrow().getRange().get(context.getInput());
+        CommandSourceStack source = context.getSource();
+        var server = source.getServer();
+        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        if (online != null) {
+            return action.applyAsInt(List.of(new NameAndId(online.getGameProfile())));
+        }
+        var resolver = server.services().nameToIdCache();
+        gameManager.lookup(server, () -> resolver.get(name)).orTimeout(10, TimeUnit.SECONDS)
+                .whenCompleteAsync((result, error) -> {
+                    if (source.getEntity() instanceof ServerPlayer player && server.getPlayerList().getPlayer(player.getUUID()) != player) {
+                        return;
+                    }
+                    if (error != null || result.isEmpty()) {
+                        failure(source, "플레이어를 조회하지 못했습니다: " + name);
+                        return;
+                    }
+                    action.applyAsInt(List.of(result.get()));
+                }, server);
+        return 1;
+    }
+
     private static int addPlayerLimitBypass(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            Collection<GameProfile> profiles
+            Collection<NameAndId> profiles
     ) {
         List<String> added = new ArrayList<>();
         List<String> existing = new ArrayList<>();
-        for (GameProfile profile : profiles) {
-            if (profile.getId() == null) {
+        for (NameAndId profile : profiles) {
+            if (profile.id() == null) {
                 continue;
             }
             String name = playerLimitBypassName(profile);
-            if (gameManager.addPlayerLimitBypass(profile.getId(), name)) {
+            if (gameManager.addPlayerLimitBypass(profile.id(), name)) {
                 added.add(name);
             } else {
                 existing.add(name);
@@ -1958,16 +1993,16 @@ public final class SemionCommands {
     private static int removePlayerLimitBypass(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            Collection<GameProfile> profiles
+            Collection<NameAndId> profiles
     ) {
         List<String> removed = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        for (GameProfile profile : profiles) {
-            if (profile.getId() == null) {
+        for (NameAndId profile : profiles) {
+            if (profile.id() == null) {
                 continue;
             }
             String name = playerLimitBypassName(profile);
-            if (gameManager.removePlayerLimitBypass(profile.getId())) {
+            if (gameManager.removePlayerLimitBypass(profile.id())) {
                 removed.add(name);
             } else {
                 missing.add(name);
@@ -2059,8 +2094,8 @@ public final class SemionCommands {
         return 1;
     }
 
-    private static String playerLimitBypassName(GameProfile profile) {
-        return profile.getName() == null || profile.getName().isBlank() ? profile.getId().toString() : profile.getName();
+    private static String playerLimitBypassName(NameAndId profile) {
+        return profile.name() == null || profile.name().isBlank() ? profile.id().toString() : profile.name();
     }
 
     private static int ready(CommandSourceStack source, SemionGameManager gameManager) throws CommandSyntaxException {
@@ -2358,7 +2393,7 @@ public final class SemionCommands {
         );
         return switch (result) {
             case SUCCESS -> {
-                success(source, owner.getGameProfile().getName() + "님의 샌드박스 관전으로 이동했습니다.");
+                success(source, owner.getGameProfile().name() + "님의 샌드박스 관전으로 이동했습니다.");
                 yield 1;
             }
             case TARGET_NOT_IN_SANDBOX -> {
@@ -2718,7 +2753,7 @@ public final class SemionCommands {
         result.requesterId()
                 .flatMap(requesterId -> Optional.ofNullable(source.getServer().getPlayerList().getPlayer(requesterId)))
                 .ifPresent(requester -> requester.sendSystemMessage(SemionText.prefixed(Component.literal(
-                        senderPlayer.getGameProfile().getName() + "님에게 다이아 " + result.amount() + "개를 받았습니다."
+                        senderPlayer.getGameProfile().name() + "님에게 다이아 " + result.amount() + "개를 받았습니다."
                 ).withStyle(ChatFormatting.GREEN))));
         success(source, "다이아 " + result.amount() + "개를 보냈습니다.");
         return 1;
@@ -2798,12 +2833,12 @@ public final class SemionCommands {
         ServerPlayer target = targetPlayer == null ? source.getPlayerOrException() : targetPlayer;
         SemionGame game = gameManager.playableGame(target.getUUID()).orElse(null);
         if (game == null) {
-            failure(source, "대상 플레이어의 진행 중인 게임 또는 샌드박스가 없습니다: " + target.getGameProfile().getName());
+            failure(source, "대상 플레이어의 진행 중인 게임 또는 샌드박스가 없습니다: " + target.getGameProfile().name());
             return 0;
         }
         SemionPlayer semionPlayer = game.players().get(target.getUUID());
         if (semionPlayer == null) {
-            failure(source, "현재 게임 참가자가 아닙니다: " + target.getGameProfile().getName());
+            failure(source, "현재 게임 참가자가 아닙니다: " + target.getGameProfile().name());
             return 0;
         }
 
@@ -2814,7 +2849,7 @@ public final class SemionCommands {
             economy.addEmerald(amount);
         }
 
-        success(source, target.getGameProfile().getName()
+        success(source, target.getGameProfile().name()
                 + "에게 "
                 + (currency == CurrencyDebugType.DIAMOND ? "다이아" : "에메랄드")
                 + " "
@@ -2828,7 +2863,7 @@ public final class SemionCommands {
 
     private static int profile(CommandSourceStack source, SemionGameManager gameManager) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        var profile = gameManager.profile(source.getServer(), player.getUUID(), player.getGameProfile().getName());
+        var profile = gameManager.profile(source.getServer(), player.getUUID(), player.getGameProfile().name());
         success(source, "프로필 장식재화=" + profile.cosmeticCurrency()
                 + ", 플레이=" + profile.gamesPlayed()
                 + ", 승=" + profile.wins()
@@ -2879,15 +2914,14 @@ public final class SemionCommands {
         }
 
         RATING_SOFT_RESET_CONFIRMATIONS.remove(confirmationKey);
-        try {
-            SemionGameManager.RatingSoftResetResult result = gameManager.softResetRatingsWithBackup();
-            success(source, "ELO 소프트 리셋 완료. 백업: " + result.backupPath());
-            return 1;
-        } catch (RuntimeException exception) {
-            SemionTd.LOGGER.error("Unexpected Semion TD rating soft reset failure.", exception);
-            failure(source, "ELO 소프트 리셋 실패: " + exception.getMessage());
-            return 0;
-        }
+        gameManager.softResetRatingsWithBackup(source.getServer()).whenComplete((result, error) -> {
+            if (error != null) {
+                failure(source, "ELO 소프트 리셋 실패: " + error.getMessage());
+            } else {
+                success(source, "ELO 소프트 리셋 완료. 백업: " + result.backupPath());
+            }
+        });
+        return 1;
     }
 
     private static String ratingSoftResetConfirmationKey(CommandSourceStack source) {
@@ -2992,7 +3026,7 @@ public final class SemionCommands {
             String rawJobId,
             boolean enabled
     ) {
-        ResourceLocation jobId;
+        Identifier jobId;
         try {
             jobId = parseJobId(rawJobId);
         } catch (IllegalArgumentException exception) {
@@ -3008,19 +3042,21 @@ public final class SemionCommands {
             failure(source, "무직은 안전한 기본값이므로 킬스위치 대상이 아닙니다.");
             return 0;
         }
-        if (!gameManager.setJobEnabled(jobId, enabled)) {
-            failure(source, "직업 상태를 jobs.json에 저장하지 못해 변경을 취소했습니다.");
-            return 0;
-        }
-
-        Component announcement = jobAvailabilityAnnouncement(job.get(), enabled);
-        source.getServer().getPlayerList().broadcastSystemMessage(announcement, false);
-        if (source.getEntity() instanceof ServerPlayer player) {
-            boolean official = JobRegistry.officialBuilders().contains(job.get());
-            gameManager.dialogService().showJobManagement(player, official);
-        } else {
-            source.sendSuccess(() -> announcement, false);
-        }
+        gameManager.setJobEnabled(source.getServer(), jobId, enabled).whenComplete((saved, error) -> {
+            if (error != null || !saved) {
+                failure(source, "다른 설정 작업이 진행 중이거나 jobs.json에 저장하지 못해 변경을 취소했습니다.");
+                return;
+            }
+            Component announcement = jobAvailabilityAnnouncement(job.get(), enabled);
+            source.getServer().getPlayerList().broadcastSystemMessage(announcement, false);
+            if (source.getEntity() instanceof ServerPlayer player) {
+                if (!player.isRemoved()) {
+                    gameManager.dialogService().showJobManagement(player, JobRegistry.officialBuilders().contains(job.get()));
+                }
+            } else {
+                source.sendSuccess(() -> announcement, false);
+            }
+        });
         return 1;
     }
 
@@ -3061,7 +3097,7 @@ public final class SemionCommands {
             SemionGameManager gameManager,
             String rawJobId
     ) throws CommandSyntaxException {
-        ResourceLocation jobId = ResourceLocation.tryParse(rawJobId);
+        Identifier jobId = Identifier.tryParse(rawJobId);
         if (jobId == null) {
             failure(source, "올바르지 않은 직업 ID입니다: " + rawJobId);
             return 0;
@@ -3177,7 +3213,7 @@ public final class SemionCommands {
             failure(source, exception.getMessage());
             return 0;
         }
-        ResourceLocation traitId;
+        Identifier traitId;
         try {
             traitId = parseTraitId(rawTraitId);
         } catch (IllegalArgumentException exception) {
@@ -3224,7 +3260,7 @@ public final class SemionCommands {
             return 0;
         }
 
-        ResourceLocation jobId;
+        Identifier jobId;
         try {
             jobId = parseJobId(rawJobId);
         } catch (IllegalArgumentException exception) {
@@ -3259,7 +3295,7 @@ public final class SemionCommands {
             job = selectedJob.get();
         }
 
-        gameManager.saveSelectedJob(source.getServer(), playerId, player.getGameProfile().getName(), job.id());
+        gameManager.saveSelectedJob(source.getServer(), playerId, player.getGameProfile().name(), job.id());
         success(source, "직업을 선택했습니다: "
                 + job.id()
                 + " => "
@@ -3522,29 +3558,29 @@ public final class SemionCommands {
             String visual,
             String name
     ) throws CommandSyntaxException {
-        var outcome = kim.biryeong.semiontd.tower.blueprint.BlueprintService.save(source.getPlayerOrException(), gameManager,
+        var result = kim.biryeong.semiontd.tower.blueprint.BlueprintService.save(source.getPlayerOrException(), gameManager,
                 kim.biryeong.semiontd.tower.blueprint.BlueprintDesign.of(name, stats, visual));
-        outcome.messages().forEach(message -> {
+        result.thenAccept(outcome -> outcome.messages().forEach(message -> {
             if (outcome.success()) {
                 success(source, message);
             } else {
                 failure(source, message);
             }
-        });
-        return outcome.success() ? 1 : 0;
+        }));
+        return 1;
     }
 
     private static int blueprintDelete(CommandSourceStack source, SemionGameManager gameManager, int number)
             throws CommandSyntaxException {
-        var outcome = kim.biryeong.semiontd.tower.blueprint.BlueprintService.delete(source.getPlayerOrException(), gameManager, number - 1);
-        outcome.messages().forEach(message -> {
+        var result = kim.biryeong.semiontd.tower.blueprint.BlueprintService.delete(source.getPlayerOrException(), gameManager, number - 1);
+        result.thenAccept(outcome -> outcome.messages().forEach(message -> {
             if (outcome.success()) {
                 success(source, message);
             } else {
                 failure(source, message);
             }
-        });
-        return outcome.success() ? 1 : 0;
+        }));
+        return 1;
     }
 
     private static int blueprintPrice(CommandSourceStack source, kim.biryeong.semiontd.tower.blueprint.BlueprintStats stats) {
@@ -3712,7 +3748,7 @@ public final class SemionCommands {
     private static int heroSkin(CommandSourceStack source, SemionGameManager gameManager)
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        gameManager.profile(source.getServer(), player.getUUID(), player.getGameProfile().getName());
+        gameManager.profile(source.getServer(), player.getUUID(), player.getGameProfile().name());
         new HeroCompanionSkinGui(player, gameManager).open();
         return 1;
     }
@@ -4146,34 +4182,41 @@ public final class SemionCommands {
         List<BuildAction> actions = liveParticipant
                 ? debugBuildGuideActions(game, player.getUUID(), lane, debugTargetPosition(lane, player.blockPosition()))
                 : debugBuildGuideActions(currentRound, GridPosition.from(player.blockPosition()));
-        BuildGuide guide = saveDebugBuildGuideSamples(gameManager, player, jobId, currentRound, actions);
-        gameManager.trackBuild(source.getServer(), player, guide.code());
-        if (liveParticipant) {
-            gameManager.buildGuideService().onPreparePhaseStarted(source.getServer(), game, game.currentRound());
-        }
-
-        if (view == DebugBuildGuideView.DETAIL) {
-            gameManager.dialogService().showBuildGuideDetails(player, guide);
-            success(source, "임시 빌드 상세 UI를 열었습니다. 코드=" + guide.code());
-        } else if (view == DebugBuildGuideView.TOWER_UI) {
-            if (liveParticipant) {
-                gameManager.dialogService().showTowerControl(player, game, gameManager.buildGuideService());
-                success(source, "디버그 빌드 가이드를 추적하고 타워 UI를 열었습니다. 추천 버튼은 파란색으로 표시됩니다. 코드=" + guide.code());
-            } else {
-                gameManager.dialogService().showDebugTowerControl(player);
-                success(source, "경기 밖이라 디버그 타워 UI를 열었습니다. 빌드 목록/상세 임시 데이터도 준비했습니다. 코드=" + guide.code());
+        UUID id = player.getUUID();
+        String playerName = player.getGameProfile().name();
+        gameManager.requestBuild(player, () -> saveDebugBuildGuideSamples(gameManager, id, playerName, jobId, currentRound, actions), guide -> {
+            if (gameManager.activeGame().orElse(null) != game) {
+                return;
             }
-        } else {
-            gameManager.showDebugBuildList(player);
-            String suffix = liveParticipant ? " 파티클/라운드 안내도 표시했습니다." : "";
-            success(source, "임시 데이터가 들어간 빌드 목록 UI를 열었습니다." + suffix + " 코드=" + guide.code());
-        }
+            gameManager.trackBuild(player, guide);
+            if (liveParticipant) {
+                gameManager.buildGuideService().onPreparePhaseStarted(source.getServer(), game, game.currentRound());
+            }
+
+            if (view == DebugBuildGuideView.DETAIL) {
+                gameManager.dialogService().showBuildGuideDetails(player, guide);
+                success(source, "임시 빌드 상세 UI를 열었습니다. 코드=" + guide.code());
+            } else if (view == DebugBuildGuideView.TOWER_UI) {
+                if (liveParticipant) {
+                    gameManager.dialogService().showTowerControl(player, game, gameManager.buildGuideService());
+                    success(source, "디버그 빌드 가이드를 추적하고 타워 UI를 열었습니다. 추천 버튼은 파란색으로 표시됩니다. 코드=" + guide.code());
+                } else {
+                    gameManager.dialogService().showDebugTowerControl(player);
+                    success(source, "경기 밖이라 디버그 타워 UI를 열었습니다. 빌드 목록/상세 임시 데이터도 준비했습니다. 코드=" + guide.code());
+                }
+            } else {
+                gameManager.showDebugBuildList(player);
+                String suffix = liveParticipant ? " 파티클/라운드 안내도 표시했습니다." : "";
+                success(source, "임시 데이터가 들어간 빌드 목록 UI를 열었습니다." + suffix + " 코드=" + guide.code());
+            }
+        });
         return 1;
     }
 
     private static BuildGuide saveDebugBuildGuideSamples(
             SemionGameManager gameManager,
-            ServerPlayer player,
+            UUID playerId,
+            String playerName,
             String jobId,
             int currentRound,
             List<BuildAction> primaryActions
@@ -4181,8 +4224,8 @@ public final class SemionCommands {
         BuildGuide primary = gameManager.buildGuideService().saveDebugGuide(
                 "DEBUG1",
                 "디버그 추천 빌드",
-                player.getUUID(),
-                player.getGameProfile().getName(),
+                playerId,
+                playerName,
                 jobId,
                 currentRound + 3,
                 primaryActions
@@ -4190,8 +4233,8 @@ public final class SemionCommands {
         gameManager.buildGuideService().saveDebugGuide(
                 "DEBUG2",
                 "초반 인컴 압박 빌드",
-                player.getUUID(),
-                player.getGameProfile().getName(),
+                playerId,
+                playerName,
                 jobId,
                 currentRound + 5,
                 List.of(
@@ -4204,8 +4247,8 @@ public final class SemionCommands {
         gameManager.buildGuideService().saveDebugGuide(
                 "DEBUG3",
                 "방어 안정화 빌드",
-                player.getUUID(),
-                player.getGameProfile().getName(),
+                playerId,
+                playerName,
                 jobId,
                 currentRound + 7,
                 List.of(
@@ -4281,39 +4324,48 @@ public final class SemionCommands {
     private static int publishBuild(CommandSourceStack source, SemionGameManager gameManager, String title)
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        Optional<BuildGuide> guide = gameManager.publishLastBuild(player, title);
-        if (guide.isEmpty()) {
-            failure(source, "저장할 수 있는 마지막 경기 빌드 기록이 없습니다. 경기 종료 후 실제 행동 기록이 있어야 합니다.");
-            return 0;
-        }
-        success(source, "빌드를 비공개로 저장했습니다: " + guide.get().title() + " 코드=" + guide.get().code() + " /빌드 목록에서 공개로 전환할 수 있습니다.");
+        gameManager.publishLastBuild(player, title).whenComplete((guide, error) -> {
+            if (player.isRemoved()) {
+                return;
+            }
+            if (error != null) {
+                failure(source, "빌드를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+                return;
+            }
+            if (guide.isEmpty()) {
+                failure(source, "저장할 수 있는 마지막 경기 빌드 기록이 없습니다. 경기 종료 후 실제 행동 기록이 있어야 합니다.");
+                return;
+            }
+            success(source, "빌드를 비공개로 저장했습니다: " + guide.get().title() + " 코드=" + guide.get().code() + " /빌드 목록에서 공개로 전환할 수 있습니다.");
+        });
         return 1;
     }
 
     private static int buildListDialog(CommandSourceStack source, SemionGameManager gameManager)
             throws CommandSyntaxException {
         gameManager.showBuildList(source.getPlayerOrException());
-        success(source, "빌드 목록 창을 열었습니다.");
         return 1;
     }
 
     private static int buildListDialog(CommandSourceStack source, SemionGameManager gameManager, int publicPage, int myPage)
             throws CommandSyntaxException {
         gameManager.showBuildList(source.getPlayerOrException(), publicPage, myPage);
-        success(source, "빌드 목록 창을 열었습니다.");
         return 1;
     }
 
     private static int trackBuild(CommandSourceStack source, SemionGameManager gameManager, String code)
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        Optional<BuildGuide> guide = gameManager.trackBuild(source.getServer(), player, code);
-        if (guide.isEmpty()) {
-            failure(source, "빌드 코드를 찾을 수 없습니다: " + code);
-            return 0;
-        }
-        success(source, "빌드 추적을 시작했습니다: " + guide.get().title() + " 코드=" + guide.get().code());
-        gameManager.showBuildList(player);
+        UUID id = player.getUUID();
+        gameManager.requestBuild(player, () -> gameManager.buildGuideService().find(code).filter(g -> g.viewableBy(id)), guide -> {
+            if (guide.isEmpty()) {
+                failure(source, "빌드 코드를 찾을 수 없습니다: " + code);
+                return;
+            }
+            gameManager.trackBuild(player, guide.get());
+            success(source, "빌드 추적을 시작했습니다: " + guide.get().title() + " 코드=" + guide.get().code());
+            gameManager.showBuildList(player);
+        });
         return 1;
     }
 
@@ -4328,36 +4380,49 @@ public final class SemionCommands {
 
     private static int showBuildDetails(CommandSourceStack source, SemionGameManager gameManager, String code)
             throws CommandSyntaxException {
-        if (!gameManager.showBuildDetails(source.getPlayerOrException(), code)) {
-            failure(source, "빌드 코드를 찾을 수 없습니다: " + code);
-            return 0;
-        }
-        success(source, "빌드 상세 창을 열었습니다: " + code);
+        ServerPlayer player = source.getPlayerOrException();
+        UUID id = player.getUUID();
+        gameManager.requestBuild(player, () -> gameManager.buildGuideService().findViewable(code, id), guide -> {
+            if (guide.isEmpty()) {
+                failure(source, "빌드 코드를 찾을 수 없습니다: " + code);
+                return;
+            }
+            gameManager.dialogService().showBuildGuideDetails(player, guide.get());
+        });
         return 1;
     }
 
     private static int setBuildVisibility(CommandSourceStack source, SemionGameManager gameManager, String code, String visibility)
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        Optional<BuildGuide> guide = gameManager.setBuildVisibility(player, code, visibility);
-        if (guide.isEmpty()) {
-            failure(source, "내 빌드가 아니거나 빌드 코드를 찾을 수 없습니다: " + code);
-            return 0;
-        }
-        success(source, guide.get().isPublic() ? "빌드를 공개했습니다: " + guide.get().title() : "빌드를 비공개로 전환했습니다: " + guide.get().title());
-        gameManager.dialogService().showBuildGuideDetails(player, guide.get());
+        gameManager.setBuildVisibility(player, code, visibility).whenComplete((guide, error) -> {
+            if (source.getServer().getPlayerList().getPlayer(player.getUUID()) != player) {
+                return;
+            }
+            if (error != null || guide.isEmpty()) {
+                failure(source, error != null ? "빌드 공개 상태를 저장하지 못했습니다." : "내 빌드가 아니거나 빌드 코드를 찾을 수 없습니다: " + code);
+                return;
+            }
+            success(source, guide.get().isPublic() ? "빌드를 공개했습니다: " + guide.get().title() : "빌드를 비공개로 전환했습니다: " + guide.get().title());
+            gameManager.dialogService().showBuildGuideDetails(player, guide.get());
+        });
         return 1;
     }
 
     private static int deleteBuild(CommandSourceStack source, SemionGameManager gameManager, String code)
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        if (!gameManager.deleteBuild(player, code)) {
-            failure(source, "내 빌드가 아니거나 빌드 코드를 찾을 수 없습니다: " + code);
-            return 0;
-        }
-        success(source, "빌드를 삭제했습니다: " + code);
-        gameManager.showBuildList(player);
+        gameManager.deleteBuild(player, code).whenComplete((deleted, error) -> {
+            if (source.getServer().getPlayerList().getPlayer(player.getUUID()) != player) {
+                return;
+            }
+            if (error != null || !deleted) {
+                failure(source, error != null ? "빌드를 삭제하지 못했습니다." : "내 빌드가 아니거나 빌드 코드를 찾을 수 없습니다: " + code);
+                return;
+            }
+            success(source, "빌드를 삭제했습니다: " + code);
+            gameManager.showBuildList(player);
+        });
         return 1;
     }
 
@@ -4390,12 +4455,12 @@ public final class SemionCommands {
         return TeamId.valueOf(teamName.toUpperCase());
     }
 
-    private static ResourceLocation parseJobId(String rawJobId) {
-        ResourceLocation parsed = ResourceLocation.tryParse(rawJobId);
+    private static Identifier parseJobId(String rawJobId) {
+        Identifier parsed = Identifier.tryParse(rawJobId);
         if (parsed != null && rawJobId.contains(":")) {
             return parsed;
         }
-        ResourceLocation defaulted = ResourceLocation.tryBuild(SemionTd.MOD_ID, rawJobId);
+        Identifier defaulted = Identifier.tryBuild(SemionTd.MOD_ID, rawJobId);
         if (defaulted == null) {
             throw new IllegalArgumentException("잘못된 직업 ID입니다: " + rawJobId);
         }
@@ -4410,25 +4475,25 @@ public final class SemionCommands {
         };
     }
 
-    private static ResourceLocation parseTraitId(String rawTraitId) {
-        ResourceLocation parsed = ResourceLocation.tryParse(rawTraitId);
+    private static Identifier parseTraitId(String rawTraitId) {
+        Identifier parsed = Identifier.tryParse(rawTraitId);
         if (parsed != null && rawTraitId.contains(":")) {
             return parsed;
         }
-        ResourceLocation defaulted = ResourceLocation.tryBuild(SemionTd.MOD_ID, rawTraitId);
+        Identifier defaulted = Identifier.tryBuild(SemionTd.MOD_ID, rawTraitId);
         if (defaulted == null) {
             throw new IllegalArgumentException("잘못된 특성 ID입니다: " + rawTraitId);
         }
         return defaulted;
     }
 
-    private static String traitName(ResourceLocation traitId) {
+    private static String traitName(Identifier traitId) {
         return TraitRegistry.find(traitId)
                 .map(trait -> trait.displayName().getString())
                 .orElse(traitId.toString());
     }
 
-    private static String traitSelectionFailureMessage(TraitSelectionSession.SelectionResult result, ResourceLocation traitId) {
+    private static String traitSelectionFailureMessage(TraitSelectionSession.SelectionResult result, Identifier traitId) {
         return switch (result) {
             case NOT_PARTICIPANT -> "현재 특성 선택 대상 참가자가 아닙니다.";
             case UNKNOWN_TRAIT -> "알 수 없는 특성입니다: " + traitId + ". /semiontd trait list를 확인하세요.";
@@ -4495,7 +4560,7 @@ public final class SemionCommands {
         for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) {
             candidates.add(new StartCandidate(
                     player.getUUID(),
-                    player.getGameProfile().getName(),
+                    player.getGameProfile().name(),
                     gameManager.ratingProfile(player.getUUID())
                             .map(PlayerRatingProfile::displayElo)
                             .orElse(PlayerRatingProfile.INITIAL_DISPLAY_ELO)

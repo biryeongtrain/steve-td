@@ -13,7 +13,7 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -23,7 +23,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 
 public final class EngineerGolemTower extends Tower {
-    private static final ResourceLocation COPPER_GOLEM_ID = ResourceLocation.parse("friendsandfoes:copper_golem");
+    private static final Identifier COPPER_GOLEM_ID = Identifier.parse("minecraft:copper_golem");
     private final Map<GridPosition, Integer> plateCooldowns = new HashMap<>();
     private UUID entityUuid;
     private GridPosition targetPlate;
@@ -129,7 +129,7 @@ public final class EngineerGolemTower extends Tower {
         if (golem == null) {
             return;
         }
-        golem.setInvulnerable(true);
+        golem.setPermanentlyInvulnerable(true);
         golem.setNoAi(true);
         golem.setCustomName(Component.literal(type().displayName()));
         golem.setCustomNameVisible(true);
@@ -261,7 +261,7 @@ public final class EngineerGolemTower extends Tower {
         Vec3 home = home();
         mob.setPos(home.x, home.y, home.z);
         mob.setNoAi(true);
-        mob.setInvulnerable(true);
+        mob.setPermanentlyInvulnerable(true);
         mob.setCustomName(Component.literal(type().displayName()));
         mob.setCustomNameVisible(true);
         mob.setPersistenceRequired();

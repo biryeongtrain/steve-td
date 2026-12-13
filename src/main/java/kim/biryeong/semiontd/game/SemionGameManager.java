@@ -16,7 +16,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.balance.manage.BalanceBundle;
@@ -24,6 +27,7 @@ import kim.biryeong.semiontd.balance.manage.BalanceChangeService;
 import kim.biryeong.semiontd.balance.manage.BalanceGameRuntime;
 import kim.biryeong.semiontd.buildguide.BuildGuide;
 import kim.biryeong.semiontd.buildguide.BuildGuideService;
+import kim.biryeong.semiontd.buildguide.BuildGuideStore;
 import kim.biryeong.semiontd.config.CombatSpeedConfig;
 import kim.biryeong.semiontd.config.EconomyConfig;
 import kim.biryeong.semiontd.config.IncomeLaneRoutingConfig;
@@ -48,6 +52,7 @@ import kim.biryeong.semiontd.job.SemionJob;
 import kim.biryeong.semiontd.map.ArenaLoadException;
 import kim.biryeong.semiontd.map.GameArena;
 import kim.biryeong.semiontd.map.GameArenaLoader;
+import kim.biryeong.semiontd.map.MapTemplates;
 import kim.biryeong.semiontd.map.LobbyWorld;
 import kim.biryeong.semiontd.map.LobbyWorldLoader;
 import kim.biryeong.semiontd.music.SemionMusicService;
@@ -70,8 +75,10 @@ import kim.biryeong.semiontd.persistence.SQLiteAppliedMatchRepository;
 import kim.biryeong.semiontd.persistence.SQLiteMatchResultRepository;
 import kim.biryeong.semiontd.persistence.SQLiteRatingEventRepository;
 import kim.biryeong.semiontd.persistence.SQLiteRatingRepository;
+import kim.biryeong.semiontd.persistence.ServerIo;
 import kim.biryeong.semiontd.progression.MatchProgressionReward;
 import kim.biryeong.semiontd.progression.HeroCompanionSkinPreference;
+import kim.biryeong.semiontd.progression.PlayerProfiles;
 import kim.biryeong.semiontd.progression.ProgressionService;
 import kim.biryeong.semiontd.progression.SemionPlayerProfile;
 import kim.biryeong.semiontd.rating.PlayerRatingProfile;
@@ -108,7 +115,7 @@ import kim.biryeong.semiontd.ui.SemionText;
 import kim.biryeong.semiontd.util.Scheduler;
 import kim.biryeong.semiontd.web.WebCatalogExporter;
 import kim.biryeong.semiontd.augment.AugmentConfig;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -133,7 +140,7 @@ public final class SemionGameManager {
 
     private EconomyConfig economyConfig = EconomyConfig.defaultConfig();
     private WaveConfig waveConfig = WaveConfig.defaultConfig();
-    private MapConfig mapConfig = MapConfig.defaultConfig();
+    private volatile MapConfig mapConfig = MapConfig.defaultConfig();
     private ProgressionConfig progressionConfig = ProgressionConfig.defaultConfig();
     private RatingConfig ratingConfig = RatingConfig.defaultConfig();
     private SemionPersistenceConfig persistenceConfig = SemionPersistenceConfig.defaultConfig();
@@ -150,9 +157,18 @@ public final class SemionGameManager {
     private AugmentConfig augmentConfig = AugmentConfig.defaults();
     private Path configDir;
     private Path progressionStorePath;
-    private ProgressionService progressionService = new ProgressionService(progressionConfig, null);
     private RatingService ratingService = new RatingService(null);
     private MatchResultRepository matchResultRepository = new FileMatchResultRepository(null);
+    private final ServerIo storage = new ServerIo("storage", 1, 512);
+    private final PlayerProfiles profiles = new PlayerProfiles(storage, new ProgressionService(progressionConfig, null));
+    private volatile RatingService.View ratings = new RatingService.View(Map.of(), List.of());
+    private boolean applyingRating;
+    private boolean configuring;
+    private boolean resettingRatings;
+    private final Set<UUID> savingBlueprints = new HashSet<>();
+    private final ServerIo lookups = new ServerIo("lookup", 2, 64);
+    private final Map<UUID, CompletableFuture<?>> buildRequests = new LinkedHashMap<>();
+    private boolean stopped;
     private final JobStatisticsService jobStatisticsService = new JobStatisticsService();
     private SemionMusicService musicService = SemionMusicService.disabled();
     private final SemionDialogService dialogService = new SemionDialogService();
@@ -286,22 +302,24 @@ public final class SemionGameManager {
         JobRegistry.configureAvailability(this.jobAvailabilityConfig);
     }
 
-    public boolean setJobEnabled(ResourceLocation jobId, boolean enabled) {
-        if (configDir == null
-                || jobId == null
-                || JobRegistry.find(jobId).isEmpty()
+    public CompletableFuture<Boolean> setJobEnabled(MinecraftServer server, Identifier jobId, boolean enabled) {
+        Path directory = configDir;
+        if (configuring || directory == null || jobId == null || JobRegistry.find(jobId).isEmpty()
                 || (!enabled && JobRegistry.defaultJob().id().equals(jobId))) {
-            return false;
+            return CompletableFuture.completedFuture(false);
         }
         JobAvailabilityConfig updated = jobAvailabilityConfig.withEnabled(jobId, enabled);
         if (updated.equals(jobAvailabilityConfig)) {
-            return true;
+            return CompletableFuture.completedFuture(true);
         }
-        if (!SemionConfigLoader.saveJobAvailability(configDir, updated, SemionTd.LOGGER)) {
-            return false;
-        }
-        configureJobAvailability(updated);
-        return true;
+        configuring = true;
+        return storage.submit(server, () -> SemionConfigLoader.saveJobAvailability(directory, updated, SemionTd.LOGGER))
+                .whenComplete((saved, error) -> {
+                    configuring = false;
+                    if (error == null && saved && !stopped) {
+                        configureJobAvailability(updated);
+                    }
+                });
     }
 
     public void configure(
@@ -456,45 +474,7 @@ public final class SemionGameManager {
         this.monsterScalingConfig = monsterScalingConfig == null ? MonsterScalingConfig.defaultConfig() : monsterScalingConfig;
         this.progressionStorePath = progressionStorePath;
         this.configDir = progressionStorePath == null ? null : progressionStorePath.getParent();
-        Path matchResultPath = this.configDir == null ? null : this.configDir.resolve("match-results.json");
-        Path ratingProfilePath = this.configDir == null ? null : this.configDir.resolve("ratings.json");
-        Path ratingEventPath = this.configDir == null ? null : this.configDir.resolve("rating-events.json");
-        Path sqlitePath = resolveSqlitePath(this.configDir, this.persistenceConfig);
-        Path buildGuideDatabasePath = resolveConfiguredSqlitePath(this.configDir, this.persistenceConfig);
-        Path appliedMatchesPath = progressionStorePath == null
-                ? null
-                : progressionStorePath.resolveSibling("progression-applied-matches.json");
-        Path ratingAppliedMatchesPath = progressionStorePath == null
-                ? null
-                : progressionStorePath.resolveSibling("rating-applied-matches.json");
-        this.progressionService = new ProgressionService(
-                progressionConfig,
-                progressionStorePath,
-                createAppliedMatchRepository(this.persistenceConfig, sqlitePath, appliedMatchesPath, this.configDir)
-        );
-        this.ratingService = new RatingService(
-                createRatingRepository(this.persistenceConfig, sqlitePath, ratingProfilePath),
-                createRatingEventRepository(this.persistenceConfig, sqlitePath, ratingEventPath),
-                createAppliedMatchRepository(this.persistenceConfig, sqlitePath, ratingAppliedMatchesPath, this.configDir),
-                this.ratingConfig
-        );
-        clearRatingProfileCache();
-        this.matchResultRepository = createMatchResultRepository(this.persistenceConfig, sqlitePath, matchResultPath, this.configDir);
-        this.jobStatisticsService.configure(
-                sqlitePath,
-                matchResultPath,
-                this.configDir == null ? null : this.configDir.resolve("job-statistics.db")
-        );
-        this.buildGuideService.configure(
-                buildGuideDatabasePath,
-                this.configDir == null ? null : this.configDir.resolve("build_guides.json")
-        );
-        int backfilledBuilds = this.matchResultRepository.findAllMatchResults().values().stream()
-                .mapToInt(this.buildGuideService::publishMatchBuilds)
-                .sum();
-        if (backfilledBuilds > 0) {
-            SemionTd.LOGGER.info("Backfilled {} Semion TD match build guide(s).", backfilledBuilds);
-        }
+        openStores(this.configDir, progressionStorePath, this.persistenceConfig, progressionConfig, this.ratingConfig).run();
         ProductionTowerCatalogs.reloadBuiltIns(this.towerBalanceConfig);
         IncomeSummons.reloadBuiltIns(this.summonConfig);
         if (webIntegrationConfig.enabled()) {
@@ -507,6 +487,47 @@ public final class SemionGameManager {
         } else {
             WebCatalogExporter.clearCurrentVersion();
         }
+    }
+
+    // Bootstrap and the storage FIFO are the only callers. Install the gameplay view on the server.
+    private Runnable openStores(Path directory, Path profileFile, SemionPersistenceConfig persistence,
+                                ProgressionConfig progression, RatingConfig rating) {
+        Path historyFile = directory == null ? null : directory.resolve("match-results.json");
+        Path sqlite = resolveSqlitePath(directory, persistence);
+        var nextProfiles = new ProgressionService(progression, profileFile, createAppliedMatchRepository(
+                persistence, sqlite, profileFile == null ? null : profileFile.resolveSibling("progression-applied-matches.json"), directory));
+        var nextRatings = openRatings(directory, profileFile, persistence, rating);
+        var view = nextRatings.snapshot();
+        var history = createMatchResultRepository(persistence, sqlite, historyFile, directory);
+        var guides = new BuildGuideStore(resolveConfiguredSqlitePath(directory, persistence),
+                directory == null ? null : directory.resolve("build_guides.json"));
+        var backfill = new BuildGuideService(null);
+        backfill.replaceStore(guides);
+        int count = history.findAllMatchResults().values().stream().mapToInt(backfill::publishMatchBuilds).sum();
+        if (count > 0) {
+            SemionTd.LOGGER.info("Backfilled {} Semion TD match build guide(s).", count);
+        }
+        Runnable installProfiles = profiles.replaceStore(nextProfiles);
+        ratingService = nextRatings;
+        matchResultRepository = history;
+        buildGuideService.replaceStore(guides);
+        return () -> {
+            installProfiles.run();
+            ratings = view;
+            clearRatingProfileCache();
+            buildGuideService.clearTracking();
+            jobStatisticsService.configure(sqlite, historyFile, directory == null ? null : directory.resolve("job-statistics.db"));
+        };
+    }
+
+    private static RatingService openRatings(Path directory, Path profileFile, SemionPersistenceConfig persistence, RatingConfig config) {
+        Path sqlite = resolveSqlitePath(directory, persistence);
+        return new RatingService(
+                createRatingRepository(persistence, sqlite, directory == null ? null : directory.resolve("ratings.json")),
+                createRatingEventRepository(persistence, sqlite, directory == null ? null : directory.resolve("rating-events.json")),
+                createAppliedMatchRepository(persistence, sqlite,
+                        profileFile == null ? null : profileFile.resolveSibling("rating-applied-matches.json"), directory),
+                config);
     }
 
     private static Path resolveSqlitePath(Path configDir, SemionPersistenceConfig persistenceConfig) {
@@ -662,19 +683,40 @@ public final class SemionGameManager {
         return configDir == null ? null : configDir.resolve(fileName);
     }
 
-    public ReloadConfigResult reloadConfigs(MinecraftServer server) {
-        if (configDir == null) {
-            return new ReloadConfigResult(false, false, null);
+    public CompletableFuture<ReloadConfigResult> reloadConfigs(MinecraftServer server) {
+        Path directory = configDir;
+        if (directory == null) {
+            return CompletableFuture.completedFuture(new ReloadConfigResult(false, false, null));
         }
+        if (configuring || resettingRatings) {
+            return CompletableFuture.failedFuture(new IllegalStateException("다른 설정이나 레이팅 작업이 진행 중입니다."));
+        }
+        configuring = true;
+        var towers = TowerBalanceRuntime.current();
+        var jobs = jobAvailabilityConfig;
+        var augments = augmentConfig;
+        var waves = waveConfig;
+        var profileFile = progressionStorePath;
+        var maps = MapTemplates.current(server);
+        var resources = server.getResourceManager();
+        var registries = server.registryAccess();
+        return storage.submit(server, () -> {
+            var configs = SemionConfigLoader.load(directory, SemionTd.LOGGER, towers, jobs, augments, waves);
+            maps.prepareArena(resources, registries, configs.map().templateId());
+            var install = openStores(directory, profileFile, configs.persistence(), configs.progression(), configs.rating());
+            return new Reload(configs, install);
+        }).thenApply(reload -> {
+            if (stopped) {
+                return new ReloadConfigResult(false, false, directory);
+            }
+            reload.installStores().run();
+            return applyReload(server, reload.configs());
+        }).whenComplete((result, error) -> configuring = false);
+    }
 
-        LoadedConfigs configs = SemionConfigLoader.load(
-                configDir,
-                SemionTd.LOGGER,
-                TowerBalanceRuntime.current(),
-                jobAvailabilityConfig,
-                augmentConfig,
-                waveConfig
-        );
+    private record Reload(LoadedConfigs configs, Runnable installStores) {}
+
+    private ReloadConfigResult applyReload(MinecraftServer server, LoadedConfigs configs) {
         if (managedBalance != null) {
             managedBalance.checkManualConfigConflict(new BalanceBundle(configs.towerBalance(), configs.augments(),
                     configs.waves(), configs.summons(), configs.traitBalance(), configs.economy(), configs.monsterScaling()));
@@ -692,20 +734,27 @@ public final class SemionGameManager {
         configureAugments(configs.augments());
         configureWebIntegration(configs.webIntegration());
         configureCombatSpeed(configs.combatSpeed());
-        configure(
-                configs.economy(),
-                configs.waves(),
-                configs.map(),
-                configs.progression(),
-                configs.rating(),
-                configs.towerBalance(),
-                configs.summons(),
-                configs.persistence(),
-                configs.leaderTargeting(),
-                configs.incomeLaneRouting(),
-                configs.monsterScaling(),
-                configDir.resolve("profiles.json")
-        );
+        economyConfig = configs.economy();
+        waveConfig = configs.waves();
+        mapConfig = configs.map();
+        progressionConfig = configs.progression();
+        ratingConfig = configs.rating();
+        persistenceConfig = configs.persistence();
+        towerBalanceConfig = configs.towerBalance();
+        summonConfig = configs.summons();
+        leaderTargetingConfig = configs.leaderTargeting();
+        incomeLaneRoutingConfig = configs.incomeLaneRouting();
+        monsterScalingConfig = configs.monsterScaling();
+        ProductionTowerCatalogs.reloadBuiltIns(towerBalanceConfig);
+        IncomeSummons.reloadBuiltIns(summonConfig);
+        if (webIntegrationConfig.enabled()) {
+            var catalog = prepareBalanceCatalog();
+            if (catalog != null) {
+                storage.submit(server, catalog::publish);
+            }
+        } else {
+            WebCatalogExporter.clearCurrentVersion();
+        }
         boolean activeGameUpdated = activeGame != null && activeGame.phase() != RoundPhase.ENDED;
         if (activeGameUpdated) {
             if (managedBalance == null) {
@@ -723,29 +772,29 @@ public final class SemionGameManager {
         return new ReloadConfigResult(true, activeGameUpdated, configDir);
     }
 
-    public RatingSoftResetResult softResetRatingsWithBackup() {
-        if (configDir == null) {
-            throw new PersistenceException("Semion TD config directory is not configured.");
+    public CompletableFuture<RatingSoftResetResult> softResetRatingsWithBackup(MinecraftServer server) {
+        if (configDir == null || resettingRatings || configuring) {
+            return CompletableFuture.failedFuture(new IllegalStateException("레이팅 저장소가 준비되지 않았거나 다른 설정 작업이 진행 중입니다."));
         }
-
-        RatingSoftResetResult result = softResetRatingStore(configDir, persistenceConfig);
-        Path ratingProfilePath = configDir.resolve("ratings.json");
-        Path ratingEventPath = configDir.resolve("rating-events.json");
-        Path sqlitePath = resolveSqlitePath(configDir, persistenceConfig);
-
-        Path ratingAppliedMatchesPath = progressionStorePath == null
-                ? null
-                : progressionStorePath.resolveSibling("rating-applied-matches.json");
-        this.ratingService = new RatingService(
-                createRatingRepository(this.persistenceConfig, sqlitePath, ratingProfilePath),
-                createRatingEventRepository(this.persistenceConfig, sqlitePath, ratingEventPath),
-                createAppliedMatchRepository(this.persistenceConfig, sqlitePath, ratingAppliedMatchesPath, this.configDir),
-                this.ratingConfig
-        );
-        clearRatingProfileCache();
-        pendingRatingRetryMatchResults.clear();
-        pendingRatingRetryDelayTicks = 0;
-        return result;
+        resettingRatings = true;
+        Path directory = configDir;
+        Path profileFile = progressionStorePath;
+        var persistence = persistenceConfig;
+        var config = ratingConfig;
+        var beforeReset = Set.copyOf(pendingRatingRetryMatchResults.keySet());
+        return storage.submit(server, () -> {
+            var result = softResetRatingStore(directory, persistence);
+            ratingService = openRatings(directory, profileFile, persistence, config);
+            return result;
+        }).whenComplete((result, error) -> {
+            resettingRatings = false;
+            if (error == null) {
+                ratings = new RatingService.View(Map.of(), List.of());
+                clearRatingProfileCache();
+                pendingRatingRetryMatchResults.keySet().removeAll(beforeReset);
+                pendingRatingRetryDelayTicks = 0;
+            }
+        });
     }
 
     static RatingSoftResetResult softResetRatingStore(Path configDir, SemionPersistenceConfig persistenceConfig) {
@@ -840,6 +889,10 @@ public final class SemionGameManager {
         return tipConfig;
     }
 
+    public String arenaTemplateId() {
+        return mapConfig.templateId();
+    }
+
     public LobbyWorld ensureLobby(MinecraftServer server) throws ArenaLoadException {
         if (lobbyWorld != null) {
             return lobbyWorld;
@@ -857,28 +910,35 @@ public final class SemionGameManager {
     }
 
     public SemionPlayerProfile profile(MinecraftServer server, UUID playerId, String playerName) {
-        SemionPlayerProfile profile = progressionService.profile(server, playerId, playerName);
+        SemionPlayerProfile profile = profiles.profile(server, playerId, playerName);
         HeroCompanionSkins.load(playerId, profile.heroCompanionSkins());
         kim.biryeong.semiontd.tower.blueprint.BlueprintLibrary.load(playerId, profile.blueprints());
         return profile;
     }
 
     /** 빌더 빌더 설계도 목록을 계정에 저장합니다. */
-    public boolean saveBlueprints(UUID playerId, String playerName,
-            java.util.List<kim.biryeong.semiontd.tower.blueprint.BlueprintDesign> designs) {
-        return progressionService.saveBlueprints(playerId, playerName, designs);
+    public CompletableFuture<Boolean> saveBlueprints(MinecraftServer server, UUID playerId, String playerName,
+            List<kim.biryeong.semiontd.tower.blueprint.BlueprintDesign> designs) {
+        var snapshot = List.copyOf(designs);
+        if (!savingBlueprints.add(playerId)) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return profiles.write(server, store -> store.saveBlueprints(playerId, playerName, snapshot))
+                .whenComplete((saved, error) -> savingBlueprints.remove(playerId));
     }
 
-    public Optional<SemionPlayerProfile> grantCosmeticCurrency(UUID playerId, String playerName, long amount) {
-        return progressionService.grantCosmeticCurrency(playerId, playerName, amount);
+    public CompletableFuture<Optional<SemionPlayerProfile>> grantCosmeticCurrency(
+            MinecraftServer server, UUID playerId, String playerName, long amount
+    ) {
+        return profiles.write(server, store -> store.grantCosmeticCurrency(playerId, playerName, amount));
     }
 
     public Optional<PlayerRatingProfile> ratingProfile(UUID playerId) {
-        return ratingProfileCache.profile(playerId, ratingService::profile);
+        return ratingProfileCache.profile(playerId, ratings::profile);
     }
 
     void cacheRatingProfilesForMatch(ParticipantSelectionPlan plan) {
-        ratingProfileCache.capture(plan, ratingService::profile);
+        ratingProfileCache.capture(plan, ratings::profile);
     }
 
     void cacheRatingProfilesForGame(SemionGame game) {
@@ -888,7 +948,7 @@ public final class SemionGameManager {
         }
         Set<UUID> playerIds = new HashSet<>(game.players().keySet());
         playerIds.addAll(game.matchSpectatorIds());
-        ratingProfileCache.captureIds(playerIds, ratingService::profile);
+        ratingProfileCache.captureIds(playerIds, ratings::profile);
     }
 
     void clearRatingProfileCache() {
@@ -896,50 +956,60 @@ public final class SemionGameManager {
     }
 
     public List<PlayerRatingProfile> topRatingProfiles(int limit) {
-        return ratingService.topProfiles(limit);
+        return ratings.top(limit);
     }
 
     public List<PlayerRatingProfile> topRatingProfiles() {
-        return ratingService.topProfiles();
+        return ratings.top(ratingConfig.leaderboardLimit());
     }
 
-    public SemionPlayerProfile saveSelectedJob(MinecraftServer server, UUID playerId, String playerName, ResourceLocation jobId) {
-        return progressionService.saveSelectedJob(server, playerId, playerName, jobId);
+    public SemionPlayerProfile saveSelectedJob(MinecraftServer server, UUID playerId, String playerName, Identifier jobId) {
+        return profiles.update(server, playerId, playerName, current -> current.updateSelectedJob(playerName, jobId));
     }
 
     public SemionPlayerProfile saveSelectedSkybox(MinecraftServer server, UUID playerId, String playerName, String skyboxId) {
-        return progressionService.saveSelectedSkybox(server, playerId, playerName, skyboxId);
+        return profiles.update(server, playerId, playerName, current -> current.updateSelectedSkybox(playerName, skyboxId));
     }
 
     public SemionPlayerProfile saveTipsEnabled(MinecraftServer server, UUID playerId, String playerName, boolean enabled) {
-        return progressionService.saveTipsEnabled(server, playerId, playerName, enabled);
+        return profiles.update(server, playerId, playerName, current -> current.updateTipsEnabled(playerName, enabled));
     }
 
-    public ProgressionService.CosmeticUpdateResult purchaseCosmetic(UUID playerId, String playerName, String cosmeticId, long price) {
-        return progressionService.purchaseCosmetic(playerId, playerName, cosmeticId, price);
+    public CompletableFuture<ProgressionService.CosmeticUpdateResult> purchaseCosmetic(
+            MinecraftServer server, UUID playerId, String playerName, String cosmeticId, long price
+    ) {
+        return profiles.write(server, store -> store.purchaseCosmetic(playerId, playerName, cosmeticId, price));
     }
 
-    public ProgressionService.CosmeticUpdateResult selectCosmetics(UUID playerId, String playerName, List<String> cosmeticIds) {
-        return progressionService.selectCosmetics(playerId, playerName, cosmeticIds);
+    public CompletableFuture<ProgressionService.CosmeticUpdateResult> selectCosmetics(
+            MinecraftServer server, UUID playerId, String playerName, List<String> cosmeticIds
+    ) {
+        List<String> selected = List.copyOf(cosmeticIds);
+        return profiles.write(server, store -> store.selectCosmetics(playerId, playerName, selected));
     }
 
-    public boolean clearSelectedCosmetic(String cosmeticId) {
-        return progressionService.clearSelectedCosmetic(cosmeticId);
+    public CompletableFuture<Boolean> clearSelectedCosmetic(MinecraftServer server, String cosmeticId) {
+        return profiles.write(server, store -> store.clearSelectedCosmetic(cosmeticId));
     }
 
-    public boolean saveHeroCompanionSkin(
+    public CompletableFuture<Boolean> saveHeroCompanionSkin(
             MinecraftServer server,
             UUID playerId,
             String playerName,
             HeroCompanionRole role,
             HeroCompanionSkinPreference skin
     ) {
-        if (role == null || !progressionService.saveHeroCompanionSkin(playerId, playerName, role.id(), skin)) {
-            return false;
+        if (role == null) {
+            return CompletableFuture.completedFuture(false);
         }
-        HeroCompanionSkins.set(playerId, role, skin);
-        FakePlayerTowerVisuals.refreshSkin(playerId, role);
-        return true;
+        return profiles.write(server, store -> store.saveHeroCompanionSkin(playerId, playerName, role.id(), skin))
+                .thenApply(saved -> {
+                    if (saved && !stopped && server.getPlayerList().getPlayer(playerId) != null) {
+                        HeroCompanionSkins.set(playerId, role, skin);
+                        FakePlayerTowerVisuals.refreshSkin(playerId, role);
+                    }
+                    return saved;
+                });
     }
 
     public Optional<MatchResult> lastMatchResult() {
@@ -986,11 +1056,8 @@ public final class SemionGameManager {
         return buildGuideService;
     }
 
-    public Optional<BuildGuide> publishLastBuild(ServerPlayer player, String title) {
-        if (player == null) {
-            return Optional.empty();
-        }
-        return buildGuideService.publishLastRecording(player.getUUID(), title);
+    public CompletableFuture<Optional<BuildGuide>> publishLastBuild(ServerPlayer player, String title) {
+        return storage.submit(player.level().getServer(), buildGuideService.preparePublication(player.getUUID(), title));
     }
 
     public void showBuildList(ServerPlayer player) {
@@ -1005,41 +1072,49 @@ public final class SemionGameManager {
         showBuildList(player, true, 1, 1);
     }
 
-    private void showBuildList(ServerPlayer player, boolean includeDebugGuides, int publicPage, int myPage) {
-        SemionPlayerProfile profile = progressionService.profile(
-                player.getServer(),
-                player.getUUID(),
-                player.getGameProfile().getName()
-        );
-        if (includeDebugGuides) {
-            dialogService.showDebugBuildGuides(player, buildGuideService, profile);
-        } else {
-            dialogService.showBuildGuides(player, buildGuideService, profile, publicPage, myPage);
-        }
+    private void showBuildList(ServerPlayer player, boolean debug, int publicPage, int myPage) {
+        UUID id = player.getUUID();
+        MinecraftServer server = player.level().getServer();
+        List<String> recent = profiles.profile(server, id, player.getGameProfile().name()).recentBuildCodes();
+        requestBuild(player, () -> buildGuideService.list(id, recent, publicPage, myPage, debug), guides ->
+                dialogService.showBuildGuides(player, guides,
+                        buildGuideService.trackedGuide(id).filter(g -> debug || !BuildGuideService.isDebugGuide(g)), debug));
     }
 
-    public boolean showBuildDetails(ServerPlayer player, String code) {
-        Optional<BuildGuide> guide = player == null ? Optional.empty() : buildGuideService.findViewable(code, player.getUUID());
-        if (player == null || guide.isEmpty()) {
-            return false;
-        }
-        dialogService.showBuildGuideDetails(player, guide.get());
-        return true;
+    public <T> CompletableFuture<T> storageTask(MinecraftServer server, Supplier<T> work) {
+        return storage.submit(server, work);
     }
 
-    public Optional<BuildGuide> trackBuild(MinecraftServer server, ServerPlayer player, String code) {
-        if (player == null || code == null) {
-            return Optional.empty();
+    public <T> CompletableFuture<T> lookup(MinecraftServer server, Supplier<T> work) {
+        return lookups.submit(server, work);
+    }
+
+    public <T> void requestBuild(ServerPlayer player, Supplier<T> read, Consumer<T> show) {
+        UUID id = player.getUUID();
+        MinecraftServer server = player.level().getServer();
+        var request = storage.submit(server, read);
+        var previous = buildRequests.put(id, request);
+        if (previous != null) {
+            previous.cancel(false);
         }
-        if (!buildGuideService.track(player.getUUID(), code)) {
-            return Optional.empty();
-        }
-        Optional<BuildGuide> guide = buildGuideService.find(code);
-        if (guide.isEmpty()) {
-            return Optional.empty();
-        }
-        progressionService.rememberRecentBuildCode(server, player.getUUID(), player.getGameProfile().getName(), guide.get().code());
-        return guide;
+        request.whenComplete((value, error) -> {
+            if (!buildRequests.remove(id, request) || stopped || server.getPlayerList().getPlayer(id) != player) {
+                return;
+            }
+            if (error != null) {
+                player.sendSystemMessage(SemionText.prefixedError("빌드 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."));
+                return;
+            }
+            show.accept(value);
+        });
+    }
+
+    public void trackBuild(ServerPlayer player, BuildGuide guide) {
+        UUID id = player.getUUID();
+        buildGuideService.trackLoaded(id, guide);
+        String name = player.getGameProfile().name();
+        String code = guide.code();
+        profiles.update(player.level().getServer(), id, name, current -> current.rememberRecentBuildCode(name, code));
     }
 
     public void clearTrackedBuild(ServerPlayer player) {
@@ -1048,15 +1123,26 @@ public final class SemionGameManager {
         }
     }
 
-    public Optional<BuildGuide> setBuildVisibility(ServerPlayer player, String code, String visibility) {
-        if (player == null) {
-            return Optional.empty();
-        }
-        return buildGuideService.setVisibility(player.getUUID(), code, visibility);
+    public CompletableFuture<Optional<BuildGuide>> setBuildVisibility(ServerPlayer player, String code, String visibility) {
+        UUID id = player.getUUID();
+        return storage.submit(player.level().getServer(), () -> buildGuideService.saveVisibility(id, code, visibility))
+                .thenApply(saved -> {
+                    if (saved.isPresent()) {
+                        buildGuideService.refreshTracked(code, saved);
+                    }
+                    return saved;
+                });
     }
 
-    public boolean deleteBuild(ServerPlayer player, String code) {
-        return player != null && buildGuideService.delete(player.getUUID(), code);
+    public CompletableFuture<Boolean> deleteBuild(ServerPlayer player, String code) {
+        UUID id = player.getUUID();
+        return storage.submit(player.level().getServer(), () -> buildGuideService.deleteOwned(id, code))
+                .thenApply(removed -> {
+                    if (removed) {
+                        buildGuideService.refreshTracked(code, Optional.empty());
+                    }
+                    return removed;
+                });
     }
 
     public void sendAllPlayersToLobby(MinecraftServer server) throws ArenaLoadException {
@@ -1067,7 +1153,7 @@ public final class SemionGameManager {
             } catch (RuntimeException exception) {
                 SemionTd.LOGGER.warn(
                         "Failed to send player {} to the Semion TD lobby; disconnecting for a clean reconnect.",
-                        player.getGameProfile().getName(),
+                        player.getGameProfile().name(),
                         exception
                 );
                 disconnectForLobbyReset(player);
@@ -1209,7 +1295,7 @@ public final class SemionGameManager {
     public record PreparedBalanceCatalog(Path directory, WebCatalogExporter.CatalogDocument document) {
         public String publish() {
             try {
-                WebCatalogExporter.writeDocument(directory, document);
+                WebCatalogExporter.writePrepared(directory, document);
                 return "SYNCED";
             } catch (IOException | RuntimeException exception) {
                 SemionTd.LOGGER.warn("Managed balance applied, but catalog export failed.", exception);
@@ -1288,9 +1374,9 @@ public final class SemionGameManager {
             return SandboxStartResult.PLAYER_IN_MATCH;
         }
         try {
-            return startSandbox(server, player.getUUID(), player.getGameProfile().getName(), GameArenaLoader.load(server, mapConfig));
+            return startSandbox(server, player.getUUID(), player.getGameProfile().name(), GameArenaLoader.load(server, mapConfig));
         } catch (ArenaLoadException | RuntimeException exception) {
-            SemionTd.LOGGER.warn("Failed to start Semion TD sandbox for {}.", player.getGameProfile().getName(), exception);
+            SemionTd.LOGGER.warn("Failed to start Semion TD sandbox for {}.", player.getGameProfile().name(), exception);
             return SandboxStartResult.FAILED;
         }
     }
@@ -1307,9 +1393,9 @@ public final class SemionGameManager {
             return TutorialStartResult.PLAYER_IN_MATCH;
         }
         try {
-            return startTutorial(server, player.getUUID(), player.getGameProfile().getName(), GameArenaLoader.load(server, mapConfig));
+            return startTutorial(server, player.getUUID(), player.getGameProfile().name(), GameArenaLoader.load(server, mapConfig));
         } catch (ArenaLoadException | RuntimeException exception) {
-            SemionTd.LOGGER.warn("Failed to start Semion TD tutorial for {}.", player.getGameProfile().getName(), exception);
+            SemionTd.LOGGER.warn("Failed to start Semion TD tutorial for {}.", player.getGameProfile().name(), exception);
             return TutorialStartResult.FAILED;
         }
     }
@@ -1583,7 +1669,7 @@ public final class SemionGameManager {
         try {
             sendPlayerToLobby(server, player);
         } catch (ArenaLoadException exception) {
-            SemionTd.LOGGER.warn("Failed to return practice player {} to lobby.", player.getGameProfile().getName(), exception);
+            SemionTd.LOGGER.warn("Failed to return practice player {} to lobby.", player.getGameProfile().name(), exception);
         }
     }
 
@@ -1763,7 +1849,7 @@ public final class SemionGameManager {
         }
         Optional<AssignedParticipant> assignment = findLateJoinAssignment(
                 playerId,
-                player.getGameProfile().getName()
+                player.getGameProfile().name()
         );
         if (assignment.isEmpty()) {
             return LateJoinResult.NO_SLOT;
@@ -1845,14 +1931,14 @@ public final class SemionGameManager {
                 && team.memberIds().size() < SemionTeam.MAX_PLAYERS
                 && team.laneGroup().lane(assignment.laneId()).isEmpty();
         if (!slotAvailable) {
-            assignment = findLateJoinAssignment(playerId, player.getGameProfile().getName()).orElse(null);
+            assignment = findLateJoinAssignment(playerId, player.getGameProfile().name()).orElse(null);
         }
         if (assignment == null) {
             player.sendSystemMessage(SemionText.prefixedError("참가할 수 있는 팀에 빈자리가 없어 중도 참여가 취소되었습니다."));
             return false;
         }
 
-        SemionJob job = profile(server, playerId, player.getGameProfile().getName())
+        SemionJob job = profile(server, playerId, player.getGameProfile().name())
                 .selectedJobResource()
                 .flatMap(JobRegistry::find)
                 .filter(JobRegistry::isEnabled)
@@ -1962,7 +2048,7 @@ public final class SemionGameManager {
             MinecraftServer server,
             UUID playerId,
             TraitSlot slot,
-            ResourceLocation traitId
+            Identifier traitId
     ) {
         if (!traitsEnabled()) {
             return TraitSelectionSession.SelectionResult.DISABLED;
@@ -2090,11 +2176,11 @@ public final class SemionGameManager {
 
     public void handlePlayerJoin(ServerPlayer player) {
         musicService.handlePlayerJoin(player);
-        MinecraftServer server = player.getServer();
+        MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;
         }
-        profile(server, player.getUUID(), player.getGameProfile().getName());
+        profile(server, player.getUUID(), player.getGameProfile().name());
         VanillaTeamBridge.ensureTeams(server);
 
         Scheduler.INSTANCE.submit((s) -> {
@@ -2110,7 +2196,7 @@ public final class SemionGameManager {
                 try {
                     sendPlayerToLobby(s, player);
                 } catch (ArenaLoadException exception) {
-                    SemionTd.LOGGER.warn("Failed to send late-joining player {} to lobby.", player.getGameProfile().getName(), exception);
+                    SemionTd.LOGGER.warn("Failed to send late-joining player {} to lobby.", player.getGameProfile().name(), exception);
                 }
                 String lateJoinHint = activeGame.matchMode() == MatchMode.NORMAL && activeGame.currentRound() <= LATE_JOIN_MAX_ROUND
                         ? " 5라운드까지는 /중도참여로 경기에 참가할 수 있습니다."
@@ -2138,7 +2224,7 @@ public final class SemionGameManager {
                     sidebarHudService.refreshNow(server, activeGame, matchMode, practiceViewerIds());
                 }
             } catch (ArenaLoadException exception) {
-                SemionTd.LOGGER.warn("Failed to send player {} to lobby.", player.getGameProfile().getName(), exception);
+                SemionTd.LOGGER.warn("Failed to send player {} to lobby.", player.getGameProfile().name(), exception);
             }
         },1);
     }
@@ -2148,7 +2234,11 @@ public final class SemionGameManager {
             return;
         }
         UUID playerId = player.getUUID();
-        MinecraftServer server = player.getServer();
+        MinecraftServer server = player.level().getServer();
+        var request = buildRequests.remove(playerId);
+        if (request != null) {
+            request.cancel(false);
+        }
         pendingLateJoins.remove(playerId);
         if (activeGame != null && activeGame.canConfigureRoster()) {
             activeGame.markNotReady(playerId);
@@ -2185,6 +2275,10 @@ public final class SemionGameManager {
     }
 
     public void shutdown() {
+        stopped = true;
+        buildRequests.clear();
+        storage.close();
+        lookups.close();
         IllusionCloneSpawnQueue.clear();
         jobStatisticsService.shutdown();
         closeAllPracticeGames();
@@ -2361,7 +2455,7 @@ public final class SemionGameManager {
                 server,
                 game,
                 player.getUUID(),
-                player.getGameProfile().getName()
+                player.getGameProfile().name()
         );
     }
 
@@ -2371,11 +2465,11 @@ public final class SemionGameManager {
                 playerId,
                 playerName
         );
-        Optional<ResourceLocation> selectedJobId = profile.selectedJobResource();
+        Optional<Identifier> selectedJobId = profile.selectedJobResource();
         if (selectedJobId.isEmpty()) {
             return false;
         }
-        ResourceLocation jobId = selectedJobId.get();
+        Identifier jobId = selectedJobId.get();
         if (!game.selectJob(playerId, jobId)) {
             SemionTd.LOGGER.warn(
                     "Ignoring persisted Semion TD job {} for player {}; the job is not available.",
@@ -2508,7 +2602,7 @@ public final class SemionGameManager {
 
     private static void playTraitSelectionChime(MinecraftServer server) {
         server.getPlayerList().getPlayers().forEach(player ->
-                player.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 1.0F, 1.0F)
+                kim.biryeong.semiontd.util.PlayerSound.play(player, SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 1.0F, 1.0F)
         );
     }
 
@@ -2581,7 +2675,7 @@ public final class SemionGameManager {
             );
         }
         server.getPlayerList().getPlayers().forEach(player -> {
-            player.playNotifySound(SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.MUSIC, 1557f, 1f);
+            kim.biryeong.semiontd.util.PlayerSound.play(player, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.MUSIC, 1557f, 1f);
         });
     }
 
@@ -2622,7 +2716,7 @@ public final class SemionGameManager {
         } catch (RuntimeException disconnectException) {
             SemionTd.LOGGER.warn(
                     "Failed to disconnect player {} after lobby reset failure.",
-                    player.getGameProfile().getName(),
+                    player.getGameProfile().name(),
                     disconnectException
             );
         }
@@ -2663,26 +2757,12 @@ public final class SemionGameManager {
         mageManaBossBarService.clear(server);
         queenBossBarService.clear(server);
         Optional<MatchResult> result = finishedGame.matchResult();
-        Optional<RatingMatchResult> ratingResult = Optional.empty();
         if (result.isPresent()) {
-            lastMatchResult = result.get();
-            matchResultRepository.saveMatchResult(result.get());
-            buildGuideService.publishMatchBuilds(result.get());
-            jobStatisticsService.record(result.get());
-            ratingResult = applyRatingOrQueueRetry(server, result.get());
+            MatchResult match = result.get();
+            lastMatchResult = match;
             finalizeBuildGuideRecording(finishedGame, result);
-            nextMatchPriorityPlayerIds.addAll(result.get().spectatorIds());
-            Map<UUID, MatchProgressionReward> rewards = progressionService.applyMatchResult(server, result.get());
-            Map<UUID, Integer> gamesPlayed = result.get().participants().stream().collect(Collectors.toMap(
-                    MatchParticipantResult::playerId,
-                    participant -> progressionService.profile(
-                            server,
-                            participant.playerId(),
-                            participant.playerName()
-                    ).gamesPlayed()
-            ));
-            finishedGame.awardMatchAdvancements(server, result.get(), gamesPlayed);
-            queueMatchResultDialog(result.get(), rewards);
+            nextMatchPriorityPlayerIds.addAll(match.spectatorIds());
+            persistMatch(server, finishedGame, match);
         } else {
             lastMatchResult = null;
             clearPendingMatchResultDialog();
@@ -2690,42 +2770,38 @@ public final class SemionGameManager {
 
         try {
             sendAllPlayersToLobby(server);
-            ratingResult.ifPresent(appliedRating -> showRatingTitle(server, appliedRating));
         } catch (ArenaLoadException exception) {
             SemionTd.LOGGER.warn("Failed to send players to the Semion TD lobby after match end.", exception);
         }
-
         closeActiveGameSafely(finishedGame, "finishing match");
     }
 
-    private Optional<RatingMatchResult> applyRatingOrQueueRetry(MinecraftServer server, MatchResult matchResult) {
-        if (!pendingRatingRetryMatchResults.isEmpty()
-                && !pendingRatingRetryMatchResults.containsKey(matchResult.matchId())) {
-            pendingRatingRetryMatchResults.put(matchResult.matchId(), matchResult);
-            SemionTd.LOGGER.warn(
-                    "Queued Semion TD rating for match {} behind {} pending retry match(es) to preserve chronological profile updates.",
-                    matchResult.matchId(),
-                    pendingRatingRetryMatchResults.size() - 1
-            );
-            return Optional.empty();
+    private void persistMatch(MinecraftServer server, SemionGame finishedGame, MatchResult match) {
+        var awards = finishedGame.snapshotMatchAdvancements(match);
+        storage.submitMatch(server, () -> {
+            matchResultRepository.saveMatchResult(match);
+            return buildGuideService.publishMatchBuilds(match);
+        }).exceptionally(error -> {
+            SemionTd.LOGGER.error("Failed to persist match history or build guides for {}.", match.matchId(), error);
+            return 0;
+        });
+        jobStatisticsService.record(match);
+        pendingRatingRetryMatchResults.putIfAbsent(match.matchId(), match);
+        if (pendingRatingRetryDelayTicks == 0) {
+            tickPendingRatingRetry(server);
         }
-        try {
-            RatingMatchResult ratingResult = ratingService.applyMatchResult(server, matchResult);
-            pendingRatingRetryMatchResults.remove(matchResult.matchId());
-            if (pendingRatingRetryMatchResults.isEmpty()) {
-                pendingRatingRetryDelayTicks = 0;
+        profiles.applyMatch(server, match).whenComplete((rewards, error) -> {
+            if (stopped) {
+                return;
             }
-            return Optional.of(ratingResult);
-        } catch (RuntimeException exception) {
-            pendingRatingRetryMatchResults.put(matchResult.matchId(), matchResult);
-            pendingRatingRetryDelayTicks = RATING_RETRY_DELAY_TICKS;
-            SemionTd.LOGGER.warn(
-                    "Failed to apply Semion TD rating for match {}. Queued retry while continuing match finish flow.",
-                    matchResult.matchId(),
-                    exception
-            );
-            return Optional.empty();
-        }
+            Map<UUID, Integer> gamesPlayed = match.participants().stream().collect(Collectors.toMap(
+                    MatchParticipantResult::playerId,
+                    p -> profiles.profile(server, p.playerId(), p.playerName()).gamesPlayed()));
+            awards.award(server, gamesPlayed);
+            if (lastMatchResult == match) {
+                queueMatchResultDialog(match, error == null ? rewards : Map.of());
+            }
+        });
     }
 
     private void showRatingTitle(MinecraftServer server, RatingMatchResult ratingResult) {
@@ -2738,24 +2814,38 @@ public final class SemionGameManager {
     }
 
     private void tickPendingRatingRetry(MinecraftServer server) {
-        if (pendingRatingRetryMatchResults.isEmpty()) {
+        if (applyingRating || resettingRatings || pendingRatingRetryMatchResults.isEmpty()) {
             return;
         }
         if (pendingRatingRetryDelayTicks > 0) {
             pendingRatingRetryDelayTicks--;
             return;
         }
-        MatchResult matchResult = pendingRatingRetryMatchResults.values().iterator().next();
-        try {
-            ratingService.applyMatchResult(server, matchResult);
-            pendingRatingRetryMatchResults.remove(matchResult.matchId());
-            pendingRatingRetryDelayTicks = pendingRatingRetryMatchResults.isEmpty() ? 0 : RATING_RETRY_DELAY_TICKS;
-            SemionTd.LOGGER.info("Applied queued Semion TD rating retry for match {}.", matchResult.matchId());
-        } catch (RuntimeException exception) {
-            pendingRatingRetryDelayTicks = RATING_RETRY_DELAY_TICKS;
-            SemionTd.LOGGER.warn("Queued Semion TD rating retry failed for match {}; will retry again.", matchResult.matchId(), exception);
-        }
+        // Only the head may run. Later matches must not overtake a failed Elo update.
+        MatchResult match = pendingRatingRetryMatchResults.values().iterator().next();
+        applyingRating = true;
+        storage.submitMatch(server, () -> {
+            RatingMatchResult result = ratingService.applyMatchResult(match);
+            return new RatingUpdate(result, ratingService.snapshot());
+        }).whenComplete((update, error) -> {
+            applyingRating = false;
+            if (stopped) {
+                return;
+            }
+            if (error != null) {
+                pendingRatingRetryDelayTicks = RATING_RETRY_DELAY_TICKS;
+                SemionTd.LOGGER.warn("Will retry Semion TD rating for match {}.", match.matchId(), error);
+                return;
+            }
+            ratings = update.view();
+            pendingRatingRetryMatchResults.remove(match.matchId());
+            if (lastMatchResult == match) {
+                showRatingTitle(server, update.result());
+            }
+        });
     }
+
+    private record RatingUpdate(RatingMatchResult result, RatingService.View view) {}
 
     private void queueMatchResultDialog(MatchResult matchResult, Map<UUID, MatchProgressionReward> rewards) {
         pendingMatchResultDialog = matchResult;

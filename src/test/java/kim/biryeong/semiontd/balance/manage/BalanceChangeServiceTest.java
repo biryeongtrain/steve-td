@@ -3,6 +3,8 @@ package kim.biryeong.semiontd.balance.manage;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonObject;
+import com.google.common.jimfs.Configuration;
+import com.google.common.jimfs.Jimfs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +34,28 @@ class BalanceChangeServiceTest {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         defaults = BalanceBundle.defaults();
+    }
+
+    @Test
+    void windowsStoreCanCreateReplaceAndReopenTheJournal() throws IOException {
+        try (var windows = Jimfs.newFileSystem(Configuration.windows())) {
+            Path root = windows.getPath("C:/게임 서버/config/semion-td/balance-management");
+            var store = new BalanceRevisionStore(root);
+            store.loadOrCreate(defaults);
+            JsonObject json = defaults.toJson();
+            BalanceFieldRegistry.set(json, DAMAGE, 9);
+            BalanceBundle changed = BalanceBundle.fromJson(json);
+            try (var service = new BalanceChangeService(root, "test", changed, registry(), new FakeRuntime())) {
+                assertNull(service.recoveryFailure());
+                assertEquals(changed.revision(), service.currentRevision());
+            }
+            var updated = new BalanceRevisionStore(root).loadOrCreate(changed);
+            assertEquals(changed.revision(), updated.activeRevision());
+            assertEquals(changed.revision(), updated.legacyRevision());
+            try (var files = Files.list(root)) {
+                assertTrue(files.noneMatch(path -> path.toString().endsWith(".tmp")));
+            }
+        }
     }
 
     @Test

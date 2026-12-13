@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import com.faboslav.friendsandfoes.common.entity.MoobloomEntity;
 import eu.pb4.polymer.resourcepack.api.ResourcePackBuilder;
-import eu.pb4.placeholders.api.PlaceholderContext;
+import eu.pb4.placeholders.api.ServerPlaceholderContext;
 import eu.pb4.placeholders.api.PlaceholderResult;
 import eu.pb4.placeholders.api.Placeholders;
 import kim.biryeong.semiontd.api.SemionTdApi;
@@ -271,7 +271,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -451,7 +451,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             return;
         }
         PlayerTeam aquaScoreboardTeam = context.getLevel().getServer().getScoreboard().getPlayerTeam("semion_aqua");
-        if (!assertTrue(context, aquaScoreboardTeam != null && aquaScoreboardTeam.getColor() == ChatFormatting.AQUA, "AQUA should create an aqua scoreboard team.")) {
+        if (!assertTrue(context, aquaScoreboardTeam != null && aquaScoreboardTeam.getColor().orElse(null) == net.minecraft.world.scores.TeamColor.AQUA, "AQUA should create an aqua scoreboard team.")) {
             return;
         }
 
@@ -463,7 +463,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         ServerPlayer latePlayer = context.makeMockServerPlayerInLevel();
         AssignedParticipant lateParticipant = new AssignedParticipant(
                 latePlayer.getUUID(),
-                latePlayer.getGameProfile().getName(),
+                latePlayer.getGameProfile().name(),
                 TeamId.RED,
                 2
         );
@@ -531,8 +531,14 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         context.succeed();
     }
 
-    @GameTest
+    @GameTest(maxTicks = 80)
     public void moobloomTowerSpawnsRealMoobloomOverlayVisual(GameTestHelper context) {
+        verifyMoobloomOverlay(context, List.of(
+                "dandelion", "sunflower", "orange_tulip", "cornflower", "blue_orchid", "azure_bluet",
+                "lily_of_the_valley", "white_tulip", "oxeye_daisy", "allium", "lilac", "peony"), 0);
+    }
+
+    private void verifyMoobloomOverlay(GameTestHelper context, List<String> variants, int index) {
         UUID playerId = UUID.nameUUIDFromBytes("gametest-moobloom-visual".getBytes(StandardCharsets.UTF_8));
         BlockPos anchor = context.absolutePos(BlockPos.ZERO);
         TowerType type = new TowerType(
@@ -545,7 +551,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                 1.0,
                 20,
                 0,
-                MoobloomVisual.builder().variant("dandelion").build(),
+                MoobloomVisual.builder().variant(variants.get(index)).build(),
                 List.of()
         );
         SemionTowerEntity towerEntity = new SemionTowerEntity(SemionEntityTypes.TOWER, context.getLevel());
@@ -573,7 +579,10 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             if (!assertClose(context, 1.35, towerEntity.getBbHeight(), "Moobloom tower collision height should match its visual height.")) {
                 return;
             }
-            if (!assertEquals(context, "dandelion", visual.getEntityData().get(MoobloomAccessor.semiontd$dataVariant()), "Moobloom visual should carry the tower variant for the Polymer patch.")) {
+            if (!assertEquals(context, variants.get(index), visual.getEntityData().get(MoobloomAccessor.semiontd$dataVariant()), "Moobloom visual should carry the tower variant for the Polymer patch.")) {
+                return;
+            }
+            if (!assertEquals(context, variants.get(index), visual.getVariant().getName(), "Flowery variant must resolve on the real entity.")) {
                 return;
             }
             if (!assertTrue(context, towerEntity.ownsMoobloomVisualEntity(visual), "Moobloom visual should be linked back to the tower for right-click UI resolution.")) {
@@ -600,7 +609,11 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                 if (!assertTrue(context, remaining.isEmpty(), "Removing the tower should also remove its Moobloom visual overlay entity.")) {
                     return;
                 }
-                context.succeed();
+                if (index + 1 < variants.size()) {
+                    verifyMoobloomOverlay(context, variants, index + 1);
+                } else {
+                    context.succeed();
+                }
             });
         });
     }
@@ -1280,7 +1293,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     public void matchResultCapturesParticipantJobAndMode(GameTestHelper context) {
         UUID redId = stableUuid("job-statistics-result-red");
         UUID blueId = stableUuid("job-statistics-result-blue");
-        ResourceLocation netherJobId = ResourceLocation.fromNamespaceAndPath("semion-td", "nether");
+        Identifier netherJobId = Identifier.fromNamespaceAndPath("semion-td", "nether");
         SemionGame game = new SemionGame(
                 EconomyConfig.defaultConfig(),
                 new WaveConfig(List.of(), 20, null),
@@ -1411,7 +1424,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             manager.saveSelectedJob(
                     server,
                     player.getUUID(),
-                    player.getGameProfile().getName(),
+                    player.getGameProfile().name(),
                     NetherTowerJob.ID
             );
             manager.configureJobAvailability(JobAvailabilityConfig.defaultConfig()
@@ -2753,7 +2766,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         ParticipantSelectionPlan plan = new ParticipantSelectionPlan(
                 MatchMode.NORMAL,
                 List.of(
-                        new AssignedParticipant(playerId, player.getGameProfile().getName(), TeamId.RED, 1),
+                        new AssignedParticipant(playerId, player.getGameProfile().name(), TeamId.RED, 1),
                         new AssignedParticipant(blueId, "prepare-hotbar-blue", TeamId.BLUE, 1)
                 ),
                 Set.of(),
@@ -2814,7 +2827,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
         ParticipantSelectionPlan plan = new ParticipantSelectionPlan(
                 MatchMode.NORMAL,
-                List.of(new AssignedParticipant(player.getUUID(), player.getGameProfile().getName(), TeamId.RED, 1)),
+                List.of(new AssignedParticipant(player.getUUID(), player.getGameProfile().name(), TeamId.RED, 1)),
                 Set.of(),
                 1
         );
@@ -2829,7 +2842,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         dialogService.showMatchResult(
                 player,
                 new MatchResult(
-                        List.of(new MatchParticipantResult(player.getUUID(), player.getGameProfile().getName(), TeamId.RED, true)),
+                        List.of(new MatchParticipantResult(player.getUUID(), player.getGameProfile().name(), TeamId.RED, true)),
                         Set.of(),
                         Set.of(TeamId.RED),
                         3
@@ -2930,7 +2943,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                 MatchMode.NORMAL,
                 List.of(
                         new AssignedParticipant(blueId, "status-blue", TeamId.BLUE, 1),
-                        new AssignedParticipant(redId, player.getGameProfile().getName(), TeamId.RED, 1)
+                        new AssignedParticipant(redId, player.getGameProfile().name(), TeamId.RED, 1)
                 ),
                 Set.of(),
                 2
@@ -3655,7 +3668,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
         if (!assertEquals(
                 context,
-                ChatFormatting.GREEN.getColor(),
+                net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.GREEN).getValue(),
                 affordable.getStyle().getColor().getValue(),
                 "Affordable tower button labels should be green when the UI opens."
         )) {
@@ -3663,7 +3676,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
         if (!assertEquals(
                 context,
-                ChatFormatting.RED.getColor(),
+                net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.RED).getValue(),
                 unaffordable.getStyle().getColor().getValue(),
                 "Unaffordable tower button labels should be red when the UI opens."
         )) {
@@ -3671,7 +3684,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
         if (!assertEquals(
                 context,
-                ChatFormatting.BLUE.getColor(),
+                net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.BLUE).getValue(),
                 recommended.getStyle().getColor().getValue(),
                 "Build-recommended tower button labels should be blue regardless of affordability."
         )) {
@@ -3691,7 +3704,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         Component label = SemionDialogService.upgradeButtonLabel(option, false, true);
         if (!assertEquals(
                 context,
-                ChatFormatting.BLUE.getColor(),
+                net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.BLUE).getValue(),
                 label.getStyle().getColor().getValue(),
                 "Build-recommended upgrade button labels should be blue."
         )) {
@@ -4049,6 +4062,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                 storePath
         );
 
+        boolean awaitingWrites = false;
         try {
             UUID redId = player.getUUID();
             UUID blueId = stableUuid("build-guide-waiting-blue-owner");
@@ -4056,7 +4070,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             ParticipantSelectionPlan firstPlan = new ParticipantSelectionPlan(
                     MatchMode.NORMAL,
                     List.of(
-                            new AssignedParticipant(redId, player.getGameProfile().getName(), TeamId.RED, 1),
+                            new AssignedParticipant(redId, player.getGameProfile().name(), TeamId.RED, 1),
                             new AssignedParticipant(blueId, "build-guide-waiting-blue", TeamId.BLUE, 1)
                     ),
                     Set.of(),
@@ -4078,13 +4092,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             for (int tick = 0; tick <= SemionGameManager.MATCH_RESULT_DIALOG_AFTER_LOBBY_DELAY_TICKS; tick++) {
                 manager.tick(server);
             }
-            if (!assertPresent(
-                    context,
-                    manager.publishLastBuild(player, "통계 화면 후 저장"),
-                    "The surviving winner should publish after the result dialog is shown."
-            )) {
-                return;
-            }
+            var afterResult = manager.publishLastBuild(player, "통계 화면 후 저장");
 
             SemionGame waitingGame = manager.createGame(server);
             if (!assertTrue(context, manager.lastMatchResult().isEmpty(), "Creating the next waiting game should clear stale match results.")) {
@@ -4097,7 +4105,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             ParticipantSelectionPlan secondPlan = new ParticipantSelectionPlan(
                     MatchMode.NORMAL,
                     List.of(
-                            new AssignedParticipant(redId, player.getGameProfile().getName(), TeamId.RED, 1),
+                            new AssignedParticipant(redId, player.getGameProfile().name(), TeamId.RED, 1),
                             new AssignedParticipant(blueId, "build-guide-waiting-blue", TeamId.BLUE, 1)
                     ),
                     Set.of(),
@@ -4117,30 +4125,35 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             if (!assertEquals(context, RoundPhase.WAITING, waitingGame.phase(), "Next game should remain waiting until the final countdown tick.")) {
                 return;
             }
-            Optional<BuildGuide> published = manager.publishLastBuild(player, "카운트다운 중 저장");
-            if (!assertPresent(context, published, "Last finished build recording should publish before the countdown completes.")) {
-                return;
-            }
-            if (!assertEquals(context, 1, published.get().actions().size(), "Published waiting-period guide should preserve the previous match action.")) {
-                return;
-            }
+            var duringCountdown = manager.publishLastBuild(player, "카운트다운 중 저장");
 
             manager.tick(server);
             if (!assertEquals(context, RoundPhase.PREPARE_AND_SUMMON, waitingGame.phase(), "Final countdown tick should start the next game.")) {
                 return;
             }
-            if (!assertPresent(
-                    context,
-                    manager.publishLastBuild(player, "다음 경기 시작 후 저장"),
-                    "Previous match recording should remain publishable until the next match finishes."
-            )) {
-                return;
-            }
-            context.succeed();
+            var afterStart = manager.publishLastBuild(player, "다음 경기 시작 후 저장");
+            awaitingWrites = true;
+            java.util.concurrent.CompletableFuture.allOf(afterResult, duringCountdown, afterStart)
+                    .whenComplete((ignored, error) -> {
+                        manager.shutdown();
+                        if (error != null) {
+                            context.fail(Component.literal("Failed to save finished builds: " + error));
+                            return;
+                        }
+                        Optional<BuildGuide> published = duringCountdown.getNow(Optional.empty());
+                        if (assertPresent(context, afterResult.getNow(Optional.empty()), "The surviving winner should publish after the result dialog is shown.")
+                                && assertPresent(context, published, "Last finished build recording should publish before the countdown completes.")
+                                && assertEquals(context, 1, published.get().actions().size(), "Published waiting-period guide should preserve the previous match action.")
+                                && assertPresent(context, afterStart.getNow(Optional.empty()), "Previous match recording should remain publishable until the next match finishes.")) {
+                            context.succeed();
+                        }
+                    });
         } catch (Exception exception) {
             context.fail(Component.literal("Build guide should remain publishable until the next countdown completes: " + exception.getMessage()));
         } finally {
-            manager.shutdown();
+            if (!awaitingWrites) {
+                manager.shutdown();
+            }
         }
     }
 
@@ -4311,7 +4324,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         TowerType targetType = productionFixtureType("manual_fixture_copy_target", List.of());
         kim.biryeong.semiontd.game.GridPosition position = new kim.biryeong.semiontd.game.GridPosition(0, 64, 0);
         TowerDataKey<Integer> stacksKey = TowerDataKey.of(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "test/support_stacks"),
+                Identifier.fromNamespaceAndPath("semion-td", "test/support_stacks"),
                 Integer.class
         );
         FixtureSupportTower sourceTower = new FixtureSupportTower(
@@ -4381,33 +4394,33 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     @GameTest
     public void selectedJobPlaceholderShowsActivePlayerJob(GameTestHelper context) {
         var player = context.makeMockServerPlayerInLevel();
-        ResourceLocation jobId = JobRegistry.defaultJob().id();
+        Identifier jobId = JobRegistry.defaultJob().id();
         SemionGame game = startedSinglePlayerGame(context, player.getUUID(), TeamId.RED, jobId);
         SemionGameManager manager = new SemionGameManager();
         setField(manager, "activeGame", game);
         SemionPlaceholders.register(manager);
 
-        PlaceholderResult display = Placeholders.parsePlaceholder(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "selected_job"),
+        PlaceholderResult display = Placeholders.parseServerPlaceholder(
+                Identifier.fromNamespaceAndPath("semion-td", "selected_job"),
                 null,
-                PlaceholderContext.of(player)
+                ServerPlaceholderContext.of(player)
         );
         if (!assertTrue(context, display.isValid(), "Selected job display placeholder should resolve for a player.")) {
             return;
         }
-        if (!assertEquals(context, JobRegistry.defaultJob().displayName().getString(), display.text().getString(), "Selected job placeholder should show the chosen job display name.")) {
+        if (!assertEquals(context, JobRegistry.defaultJob().displayName().getString(), display.component().getString(), "Selected job placeholder should show the chosen job display name.")) {
             return;
         }
 
-        PlaceholderResult id = Placeholders.parsePlaceholder(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "selected_job_id"),
+        PlaceholderResult id = Placeholders.parseServerPlaceholder(
+                Identifier.fromNamespaceAndPath("semion-td", "selected_job_id"),
                 null,
-                PlaceholderContext.of(player)
+                ServerPlaceholderContext.of(player)
         );
         if (!assertTrue(context, id.isValid(), "Selected job id placeholder should resolve for a player.")) {
             return;
         }
-        if (!assertEquals(context, jobId.toString(), id.text().getString(), "Selected job id placeholder should show the chosen job id.")) {
+        if (!assertEquals(context, jobId.toString(), id.component().getString(), "Selected job id placeholder should show the chosen job id.")) {
             return;
         }
         context.succeed();
@@ -4434,7 +4447,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         Component selected = SemionDialogService.jobButtonLabel(job, true);
         if (!assertEquals(
                 context,
-                ChatFormatting.GREEN.getColor(),
+                net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.GREEN).getValue(),
                 selected.getStyle().getColor().getValue(),
                 "Selected job button labels should be highlighted."
         )) {
@@ -5056,7 +5069,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             if (!assertEquals(context, 50L, track.durationTicks(), "Music library should record OGG playback duration in ticks.")) {
                 return;
             }
-            if (!assertEquals(context, ResourceLocation.fromNamespaceAndPath("semion-td", "music.opening_theme"), track.eventId(), "Music event ids should use the Semion TD namespace.")) {
+            if (!assertEquals(context, Identifier.fromNamespaceAndPath("semion-td", "music.opening_theme"), track.eventId(), "Music event ids should use the Semion TD namespace.")) {
                 return;
             }
             context.succeed();
@@ -5104,22 +5117,22 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         SemionMusicTrack first = new SemionMusicTrack(
                 "first",
                 fakeSource,
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music.first"),
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music/first"),
+                Identifier.fromNamespaceAndPath("semion-td", "music.first"),
+                Identifier.fromNamespaceAndPath("semion-td", "music/first"),
                 40L
         );
         SemionMusicTrack second = new SemionMusicTrack(
                 "second",
                 fakeSource,
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music.second"),
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music/second"),
+                Identifier.fromNamespaceAndPath("semion-td", "music.second"),
+                Identifier.fromNamespaceAndPath("semion-td", "music/second"),
                 60L
         );
         SemionMusicTrack third = new SemionMusicTrack(
                 "third",
                 fakeSource,
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music.third"),
-                ResourceLocation.fromNamespaceAndPath("semion-td", "music/third"),
+                Identifier.fromNamespaceAndPath("semion-td", "music.third"),
+                Identifier.fromNamespaceAndPath("semion-td", "music/third"),
                 50L
         );
         SemionMusicService service = new SemionMusicService(new SemionMusicLibrary(List.of(first, second, third)), () -> 100L, bound -> 1);
@@ -7395,7 +7408,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             context.fail(Component.literal("Placed nether tower entity should exist."));
             return;
         }
-        if (!assertEquals(context, EntityType.STRIDER, originalEntity.getPolymerEntityType(null), "Initial nether tower proxy should be a strider.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.STRIDER, originalEntity.getPolymerEntityType(null), "Initial nether tower proxy should be a strider.")) {
             return;
         }
 
@@ -7410,7 +7423,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             context.fail(Component.literal("Respawned nether tower entity should exist."));
             return;
         }
-        if (!assertEquals(context, EntityType.STRIDER, respawnedEntity.getPolymerEntityType(null), "Respawned nether tower proxy should remain a strider.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.STRIDER, respawnedEntity.getPolymerEntityType(null), "Respawned nether tower proxy should remain a strider.")) {
             return;
         }
         long visibleTowerEntities = lane.arenaWorld().getEntitiesOfClass(
@@ -7491,7 +7504,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     @GameTest
     public void semionEntitiesIgnoreDirectPlayerDamage(GameTestHelper context) {
         var player = context.makeMockServerPlayerInLevel();
-        Vec3 origin = context.absolutePos(BlockPos.ZERO).getCenter();
+        Vec3 origin = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO));
 
         SemionTowerEntity tower = spawnTowerEntity(context, TeamId.RED, 1, origin, TestTowerTypes.TEST_DIRECT);
         float towerHealth = tower.getHealth();
@@ -7527,7 +7540,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     @GameTest
     public void towerDamageTakenStatsUseMitigatedHealthLossAndExcludeOverkill(GameTestHelper context) {
         UUID playerId = stableUuid("tower-damage-taken-owner");
-        Vec3 origin = context.absolutePos(BlockPos.ZERO).getCenter();
+        Vec3 origin = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO));
         TowerType type = new TowerType(
                 "tower-damage-taken",
                 "Tower Damage Taken",
@@ -7646,7 +7659,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
     @GameTest
     public void bossEntityStaysAnchoredAndPullsRangedMonsters(GameTestHelper context) {
-        Vec3 anchor = context.absolutePos(BlockPos.ZERO).getCenter().add(4.0, 24.0, 4.0);
+        Vec3 anchor = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO)).add(4.0, 24.0, 4.0);
         BossMonster runtimeBoss = BossMonster.defaultBoss(TeamId.RED);
         SemionBossEntity boss = new SemionBossEntity(SemionEntityTypes.BOSS, context.getLevel());
         boss.configure(TeamId.RED, runtimeBoss);
@@ -7694,7 +7707,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
     @GameTest
     public void longRangeMonsterClosesIntoFinalDefenseEngagementRange(GameTestHelper context) {
-        Vec3 anchor = context.absolutePos(BlockPos.ZERO).getCenter().add(4.0, 2.0, 4.0);
+        Vec3 anchor = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO)).add(4.0, 2.0, 4.0);
         SemionBossEntity boss = new SemionBossEntity(SemionEntityTypes.BOSS, context.getLevel());
         boss.configure(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));
         boss.setPos(anchor);
@@ -7741,7 +7754,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
     @GameTest(maxTicks = 40)
     public void bossAttackDamagesNearbyMonstersWithSplash(GameTestHelper context) {
-        Vec3 anchor = context.absolutePos(BlockPos.ZERO).getCenter().add(4.0, 2.0, 4.0);
+        Vec3 anchor = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO)).add(4.0, 2.0, 4.0);
         SemionBossEntity boss = new SemionBossEntity(SemionEntityTypes.BOSS, context.getLevel());
         boss.configure(TeamId.PURPLE, BossMonster.defaultBoss(TeamId.PURPLE));
         boss.setPos(anchor);
@@ -8411,7 +8424,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertEquals(context, "red", displayName.getString(), "Income monster should display the sending player's name.")) {
             return;
         }
-        if (!assertEquals(context, ChatFormatting.RED.getColor(), displayName.getStyle().getColor().getValue(), "Income monster sender name should use the sender team's color.")) {
+        if (!assertEquals(context, net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.RED).getValue(), displayName.getStyle().getColor().getValue(), "Income monster sender name should use the sender team's color.")) {
             return;
         }
         context.succeed();
@@ -9044,8 +9057,8 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     @GameTest
     public void timedEffectsRejectDuplicateSourcesAndStackDifferentSources(GameTestHelper context) {
         TimedEffectSet effects = new TimedEffectSet();
-        ResourceLocation firstSource = ResourceLocation.fromNamespaceAndPath("semion-td", "test/first_damage_bonus");
-        ResourceLocation secondSource = ResourceLocation.fromNamespaceAndPath("semion-td", "test/second_damage_bonus");
+        Identifier firstSource = Identifier.fromNamespaceAndPath("semion-td", "test/first_damage_bonus");
+        Identifier secondSource = Identifier.fromNamespaceAndPath("semion-td", "test/second_damage_bonus");
 
         if (!assertTrue(context, effects.apply(TimedEffectType.TOWER_DAMAGE_BONUS, firstSource, 0.10, 20), "First sourced effect should apply.")) {
             return;
@@ -9077,7 +9090,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     @GameTest
     public void sourcedTimedEffectsCanBeRefreshedForPersistentAuras(GameTestHelper context) {
         TimedEffectSet effects = new TimedEffectSet();
-        ResourceLocation source = ResourceLocation.fromNamespaceAndPath("semion-td", "test/refresh_damage_bonus");
+        Identifier source = Identifier.fromNamespaceAndPath("semion-td", "test/refresh_damage_bonus");
 
         if (!assertTrue(context, effects.refresh(TimedEffectType.TOWER_DAMAGE_BONUS, source, 0.10, 20), "Refresh should apply a missing sourced effect.")) {
             return;
@@ -9290,7 +9303,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertTrue(
                 context,
                 lane.arenaWorld().getEntity(allayTower.entityId().getAsInt()) instanceof SemionTowerEntity allayEntity
-                        && allayEntity.getPolymerEntityType(null) == EntityType.ALLAY,
+                        && allayEntity.getPolymerEntityType(null) == net.minecraft.world.entity.EntityTypes.ALLAY,
                 "Allay support tower should render through an Allay polymer entity."
         )) {
             return;
@@ -10085,7 +10098,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                 List.of(SummonRole.RUSH)
         );
         MonsterAreaEffectRequest request = new MonsterAreaEffectRequest(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "gametest/area_api_lane_filter"),
+                Identifier.fromNamespaceAndPath("semion-td", "gametest/area_api_lane_filter"),
                 towerEntity,
                 center,
                 3.0,
@@ -10151,7 +10164,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         context.getLevel().addFreshEntity(unregisteredEntity);
 
         TowerAreaEffectRequest request = new TowerAreaEffectRequest(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "gametest/area_api_clone_filter"),
+                Identifier.fromNamespaceAndPath("semion-td", "gametest/area_api_clone_filter"),
                 sourceEntity,
                 sourceEntity.position(),
                 6.0,
@@ -12849,7 +12862,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(monster, null);
-        if (!assertEquals(context, EntityType.BLOCK_DISPLAY, entity.getPolymerEntityType(null), "Blockbench monsters should render through BIL's animated entity display type.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY, entity.getPolymerEntityType(null), "Blockbench monsters should render through BIL's animated entity display type.")) {
             return;
         }
         if (!assertTrue(context, !entity.hasBilModelHolder(), "Missing test model resources should not create a BIL holder.")) {
@@ -13077,7 +13090,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         );
         SemionTowerEntity entity = new SemionTowerEntity(SemionEntityTypes.TOWER, context.getLevel());
         entity.configure(tower, null);
-        if (!assertEquals(context, EntityType.BLOCK_DISPLAY, entity.getPolymerEntityType(null), "Modeled towers should render through BIL's animated entity display type.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY, entity.getPolymerEntityType(null), "Modeled towers should render through BIL's animated entity display type.")) {
             return;
         }
         if (!assertEquals(context, "semion-td:tower/visual", entity.blockbenchModelId(), "Tower should keep its Blockbench model id.")) {
@@ -13151,7 +13164,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         );
         SemionTowerEntity entity = new SemionTowerEntity(SemionEntityTypes.TOWER, context.getLevel());
         entity.configure(tower, null);
-        if (!assertEquals(context, EntityType.END_CRYSTAL, entity.getPolymerEntityType(null), "End Crystal appearance should remain unchanged.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.END_CRYSTAL, entity.getPolymerEntityType(null), "End Crystal appearance should remain unchanged.")) {
             return;
         }
         if (!assertClose(context, 0.5, entity.getScale(), "End Crystal server collision scale should be reduced.")) {
@@ -13255,7 +13268,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         );
         SemionTowerEntity entity = new SemionTowerEntity(SemionEntityTypes.TOWER, context.getLevel());
         entity.configure(tower, null);
-        if (!assertEquals(context, EntityType.ARMOR_STAND, entity.getPolymerEntityType(null), "Ender Dragon EGG state should use an attribute-compatible living proxy.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.ARMOR_STAND, entity.getPolymerEntityType(null), "Ender Dragon EGG state should use an attribute-compatible living proxy.")) {
             return;
         }
         if (!assertTrue(context, !entity.isInvisible(), "The EGG server hitbox should remain visible to server-side raycasts.")) {
@@ -13272,7 +13285,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             tower.tick(null);
         }
         entity.syncTowerState(tower);
-        if (!assertEquals(context, EntityType.PHANTOM, entity.getPolymerEntityType(null), "Hatching should refresh the same tower entity to a vanilla Phantom proxy.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.PHANTOM, entity.getPolymerEntityType(null), "Hatching should refresh the same tower entity to a vanilla Phantom proxy.")) {
             return;
         }
         if (!assertTrue(context, !entity.isInvisible(), "The Phantom proxy should become visible after leaving the EGG state.")) {
@@ -13323,7 +13336,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         tower.syncMaxHealth(2000.0, true);
         tower.tick(null);
         entity.syncTowerState(tower);
-        if (!assertEquals(context, EntityType.ENDER_DRAGON, entity.getPolymerEntityType(null), "At least 2000 max health should evolve the Phantom into a vanilla Ender Dragon proxy.")) {
+        if (!assertEquals(context, net.minecraft.world.entity.EntityTypes.ENDER_DRAGON, entity.getPolymerEntityType(null), "At least 2000 max health should evolve the Phantom into a vanilla Ender Dragon proxy.")) {
             return;
         }
         if (entity.hasBilModelHolder()) {
@@ -13428,7 +13441,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         return startedSinglePlayerGame(context, playerId, teamId, null);
     }
 
-    private static SemionGame startedSinglePlayerGame(GameTestHelper context, UUID playerId, TeamId teamId, net.minecraft.resources.ResourceLocation jobId) {
+    private static SemionGame startedSinglePlayerGame(GameTestHelper context, UUID playerId, TeamId teamId, net.minecraft.resources.Identifier jobId) {
         reloadDefaultIncomeSummons();
         SemionGame game = new SemionGame(
                 EconomyConfig.defaultConfig(),
@@ -13502,7 +13515,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
     private static SemionJob registerTowerAllowingJob(String path, Set<String> towerIds) {
         Set<String> allowedTowerIds = Set.copyOf(towerIds);
         return JobRegistry.registerIfAbsent(new SemionJob(
-                ResourceLocation.fromNamespaceAndPath("semion-td", "test/" + path),
+                Identifier.fromNamespaceAndPath("semion-td", "test/" + path),
                 Component.literal("Test Job"),
                 List.of()
         ) {
@@ -13943,7 +13956,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
     private static Optional<Integer> appliedSlimeSize(GameTestHelper context, EntityVisual visual) {
         List<SynchedEntityData.DataValue<?>> data = new ArrayList<>();
-        EntityVisualApplierRegistry.apply(visual, EntityType.SLIME, context.getLevel().registryAccess(), data);
+        EntityVisualApplierRegistry.apply(visual, net.minecraft.world.entity.EntityTypes.SLIME, context.getLevel().registryAccess(), data);
         return dataValue(data, SlimeAccessor.semiontd$idSize());
     }
 
@@ -14138,7 +14151,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
 
         @Override
-        public boolean copyFromPath(Path path, String targetPrefix, boolean override) {
+        public boolean copyFromPath(Path path, String targetPrefix, boolean override, String sourcePrefix) {
             return false;
         }
 
@@ -14153,8 +14166,18 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
 
         @Override
-        public void forEachFile(BiConsumer<String, byte[]> consumer) {
-            data.forEach(consumer);
+        public void forEachResource(BiConsumer<String, eu.pb4.polymer.resourcepack.api.PackResource> consumer) {
+            data.forEach((key, value) -> consumer.accept(key, eu.pb4.polymer.resourcepack.api.PackResource.of(value)));
+        }
+
+        @Override
+        public boolean addData(String path, eu.pb4.polymer.resourcepack.api.PackResource resource) {
+            return addData(path, resource.readAllBytes());
+        }
+
+        @Override
+        public eu.pb4.polymer.resourcepack.api.PackResource getResource(String path) {
+            return data.containsKey(path) ? eu.pb4.polymer.resourcepack.api.PackResource.of(data.get(path)) : null;
         }
 
         @Override
@@ -14163,7 +14186,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
 
         @Override
-        public void addWriteConverter(BiFunction<String, byte[], byte @Nullable []> converter) {
+        public void addResourceConverter(ResourcePackBuilder.ResourceConverter converter) {
         }
 
         @Override

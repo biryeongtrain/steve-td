@@ -12,7 +12,7 @@ import net.minecraft.server.dialog.Dialog;
 import net.minecraft.server.dialog.body.DialogBody;
 import net.minecraft.server.dialog.body.PlainMessage;
 import net.minecraft.util.StringRepresentable;
-import xyz.nucleoid.packettweaker.PacketContext;
+import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
 
 import java.util.Locale;
 
@@ -37,9 +37,9 @@ public record AlignedMessage(Component contents, int width, Align align) impleme
     }
 
     public PlainMessage asVanillaBody(PacketContext context) {
-        String language = context.getClientOptions() != null
-                ? context.getClientOptions().language()
-                : "en_us";
+        var connection = context.orElse(PacketContext.CONNECTION, null);
+        String language = connection != null && connection.getPacketListener() instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener
+                ? listener.player.clientInformation().language() : "en_us";
         int textWidth = Math.max(0, this.width - 8);
 
         Component alignedText = switch (this.align) {

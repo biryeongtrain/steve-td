@@ -75,8 +75,8 @@ public final class DemonLordGameTest {
 
     @GameTest
     public void selfDesignationsBoostBladeAndAltarDamageExactlyOnce(GameTestHelper context) {
-        net.minecraft.world.level.ChunkPos.rangeClosed(new net.minecraft.world.level.ChunkPos(context.getLevel().getSharedSpawnPos()), 2)
-                .forEach(pos -> context.getLevel().getChunk(pos.x, pos.z));
+        net.minecraft.world.level.ChunkPos.rangeClosed(net.minecraft.world.level.ChunkPos.containing(context.getLevel().getRespawnData().pos()), 2)
+                .forEach(pos -> context.getLevel().getChunk(pos.x(), pos.z()));
         context.runAfterDelay(10, () -> checkSelfDesignationDamage(context));
     }
 
@@ -101,7 +101,7 @@ public final class DemonLordGameTest {
             target = spawnTarget(context, lane, new BlockPos(5, 2, 5), 10000, 0);
             for (DemonLordSkillTower source : java.util.Arrays.asList(null, altar)) {
                 double health = target.runtime().health();
-                target.entity().invulnerableTime = 0;
+                target.entity().damageCooldownTime = 0;
                 var result = DemonLordService.dealDamage(player, lane, source, target.entity(), 20, DamageType.MAGIC);
                 requireClose(32, result.dealtDamage(), "Blade and skill damage must each receive the reduced 1.6x modifier once.");
                 requireClose(health - 32, target.runtime().health(), "Actual enemy HP must match the reported damage.");
@@ -159,7 +159,7 @@ public final class DemonLordGameTest {
             state.augments().finishSpell(player, lane, state, 2);
             requireClose(855, target.runtime().health(), "Throne cooldown must suppress another pair of replays.");
             var visuals = context.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
-                    player.getBoundingBox().inflate(3), entity -> entity.getTags().contains(SemionEntityTypes.RUNTIME_NO_SAVE_TAG));
+                    player.getBoundingBox().inflate(3), entity -> entity.entityTags().contains(SemionEntityTypes.RUNTIME_NO_SAVE_TAG));
             require(visuals.size() == 2 && visuals.stream().allMatch(net.minecraft.world.entity.decoration.ArmorStand::isMarker),
                     "Exactly two untargetable marker visuals must represent the echoes.");
             state.standDown();
@@ -443,9 +443,18 @@ public final class DemonLordGameTest {
         }
     }
 
-    @GameTest
+    // The final-defense fixture extends 14 blocks beyond the empty structure.
+    @GameTest(padding = 16)
     public void demonLordDrawsAggroOnlyInsideDefenseRange(GameTestHelper context) {
-        ServerPlayer player = context.makeMockServerPlayerInLevel();
+        // 26.3 Mob.setTarget rejects creative players, including the vanilla GameTest mock.
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+                new GameProfile(UUID.randomUUID(), "aggro-test"), false);
+        ServerPlayer player = new ServerPlayer(context.getLevel().getServer(), context.getLevel(),
+                cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        EmbeddedChannel channel = new EmbeddedChannel(connection);
+        context.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        player.setGameMode(GameType.ADVENTURE);
         PlayerLane lane = failedLane(context, player.getUUID());
         prepareFloor(context);
         SpawnedTarget target = spawnTarget(context, lane, new BlockPos(3, 2, 3), 2, 100.0, 0.0);
@@ -481,7 +490,9 @@ public final class DemonLordGameTest {
         } finally {
             target.entity().discard();
             DemonLordStates.clear(player.getUUID());
+            context.getLevel().getServer().getPlayerList().remove(player);
             player.discard();
+            channel.finishAndReleaseAll();
         }
     }
 
@@ -611,7 +622,7 @@ public final class DemonLordGameTest {
 
     private static SemionPlayer demonLordPlayer(ServerPlayer player) {
         SemionPlayer semionPlayer = new SemionPlayer(
-                player.getUUID(), player.getGameProfile().getName(), TeamId.RED, 1,
+                player.getUUID(), player.getGameProfile().name(), TeamId.RED, 1,
                 new PlayerEconomy(EconomyConfig.defaultConfig()));
         semionPlayer.assignJob(new DemonLordTowerJob());
         return semionPlayer;

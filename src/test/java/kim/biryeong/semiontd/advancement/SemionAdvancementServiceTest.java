@@ -49,10 +49,13 @@ final class SemionAdvancementServiceTest {
                 20
         );
 
-        Map<UUID, Set<net.minecraft.resources.ResourceLocation>> awards = SemionAdvancementService.matchAwards(
+        Set<UUID> defenders = new java.util.LinkedHashSet<>(Set.of(redVeteran, redPartner, bluePerfect));
+        var snapshot = new SemionAdvancementService.MatchAwards(result, defenders);
+        defenders.clear();
+        Map<UUID, Set<net.minecraft.resources.Identifier>> awards = SemionAdvancementService.matchAwards(
                 result,
                 Map.of(redVeteran, 100, redPartner, 9, bluePerfect, 10),
-                Set.of(redVeteran, redPartner, bluePerfect)
+                snapshot.perfectDefensePlayers()
         );
 
         assertEquals(Set.of(

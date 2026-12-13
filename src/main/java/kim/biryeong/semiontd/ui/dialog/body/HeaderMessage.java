@@ -9,16 +9,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.dialog.Dialog;
 import net.minecraft.server.dialog.body.DialogBody;
 import net.minecraft.server.dialog.body.PlainMessage;
-import xyz.nucleoid.packettweaker.PacketContext;
+import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
 
 import java.util.Optional;
 
 public record HeaderMessage(Component contents, int width) implements DialogBody {
-    private static final ResourceLocation DEFAULT_FONT_ID = ResourceLocation.withDefaultNamespace("default");
+    private static final Identifier DEFAULT_FONT_ID = Identifier.withDefaultNamespace("default");
     private static final int FONT_SIZE = 8;
 
     public static final MapCodec<HeaderMessage> MAP_CODEC = PolymerMapCodec.ofDialogBody(
@@ -79,7 +79,7 @@ public record HeaderMessage(Component contents, int width) implements DialogBody
     }
 
     private static int getTextWidth(Style style, String string) {
-        ResourceLocation fontId = style.getFont() == null ? DEFAULT_FONT_ID : style.getFont();
+        Identifier fontId = style.getFont() instanceof net.minecraft.network.chat.FontDescription.Resource font ? font.id() : DEFAULT_FONT_ID;
         return DefaultFonts.REGISTRY.getDefaultedFont(fontId).getTextWidth(string, FONT_SIZE);
     }
 }

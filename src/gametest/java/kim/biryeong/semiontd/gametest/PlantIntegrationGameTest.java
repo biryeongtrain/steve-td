@@ -58,7 +58,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Panda;
+import net.minecraft.world.entity.animal.panda.Panda;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import xyz.nucleoid.map_templates.BlockBounds;
@@ -1070,7 +1070,7 @@ public final class PlantIntegrationGameTest {
             EntityDataAccessor<T> accessor
     ) {
         List<SynchedEntityData.DataValue<?>> data = new ArrayList<>();
-        EntityVisualApplierRegistry.apply(visual, EntityType.PANDA, context.getLevel().registryAccess(), data);
+        EntityVisualApplierRegistry.apply(visual, net.minecraft.world.entity.EntityTypes.PANDA, context.getLevel().registryAccess(), data);
         for (SynchedEntityData.DataValue<?> value : data) {
             if (value.id() == accessor.id()) {
                 @SuppressWarnings("unchecked")
