@@ -144,6 +144,8 @@ fabricApi {
 }
 
 processResources {
+    // Keep the retired frame and full-screen backdrop as source artwork only.
+    exclude "semiontd/augment-ui/reliquary.png", "semiontd/augment-ui/observatory.png"
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
     inputs.property "loader_version", project.loader_version

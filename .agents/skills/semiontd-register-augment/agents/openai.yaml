@@ -1,0 +1,4 @@
+interface:
+  display_name: "Semion TD 증강 등록"
+  short_description: "일반·직업 전용 증강의 등장 조건, 효과, 선택 카드와 목록 등록"
+  default_prompt: "$semiontd-register-augment 스킬로 새 증강을 등록하고 등장 조건과 효과, 선택 카드와 보유 목록 표시를 검증해 줘."

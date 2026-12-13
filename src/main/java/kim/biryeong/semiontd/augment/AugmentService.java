@@ -29,6 +29,11 @@ import kim.biryeong.semiontd.tower.augment.AugmentTowerService;
 import kim.biryeong.semiontd.tower.augment.AugmentTowers;
 import kim.biryeong.semiontd.tower.TowerPlacementPositions;
 import kim.biryeong.semiontd.tower.TowerType;
+import kim.biryeong.semiontd.ui.AugmentOfferDialog;
+import kim.biryeong.semiontd.ui.AugmentListDialog;
+import kim.biryeong.semiontd.ui.rp.AugmentCardPack.EmptySlot;
+import kim.biryeong.semiontd.ui.rp.AugmentCardPack.ListAction;
+import kim.biryeong.semiontd.ui.rp.AugmentCardPack.Panel;
 import kim.biryeong.semiontd.ui.SemionDialogService;
 import kim.biryeong.semiontd.ui.SemionText;
 import kim.biryeong.semiontd.ui.SemionTitleService;
@@ -405,6 +410,10 @@ public final class AugmentService {
     }
 
     private void showOffer(SemionGame game, ServerPlayer online, SemionPlayer player) {
+        showOffer(game, online, player, false);
+    }
+
+    private void showOffer(SemionGame game, ServerPlayer online, SemionPlayer player, boolean details) {
         var offer = player.augments().currentOffer().orElse(null);
         if (offer == null) {
             showHistory(game, online, player);
@@ -415,29 +424,46 @@ public final class AugmentService {
             return;
         }
         List<CardLine> cards = new ArrayList<>();
+        List<AugmentOfferDialog.Card> options = new ArrayList<>();
         List<Button> buttons = new ArrayList<>();
         for (int slot = 0; slot < offer.cardIds().size(); slot++) {
             AugmentDefinition card = AugmentCatalog.find(offer.cardIds().get(slot)).orElseThrow();
+            String summary = offerSummary(card, game.augmentConfig());
+            String notice = designationNotice(player, card);
+            String detail = preview(game, player, card, AugmentChoice.none());
             cards.add(new CardLine(card.category().name(), card.rarity().markup("[" + (slot + 1) + "] " + card.displayName())
                     + jobLabel(card) + " [" + rarityLabel(card.rarity()) + " · " + categoryName(card.category()) + "]\n"
-                    + offerSummary(card, game.augmentConfig()) + designationNotice(player, card)));
+                    + (details ? detail : summary + notice)));
             buttons.add(new Button((slot + 1) + "번 카드 선택",
                     COMMAND + "draft " + offer.revision() + " " + slot + " " + requestId(),
-                    SemionText.mini(preview(game, player, card, AugmentChoice.none())).getString() + "\n\n"
+                    SemionText.mini(detail).getString() + "\n\n"
                             + (modes(card.id()).isEmpty()
                             ? selfTargeted(player, card.id()) ? "마왕 자신에게 자동 적용됩니다."
                             : targetCount(card.id()) > 0 ? "누르면 바로 획득합니다. 이후 지정 도구로 타워를 고르세요."
                             : "누르면 바로 획득합니다. 선택은 되돌릴 수 없습니다."
                             : "방식을 고르면 바로 획득합니다. 별도 확정 화면은 없습니다.")));
+            options.add(new AugmentOfferDialog.Card(card, summary, selfTargeted(player, card.id()),
+                    !notice.isEmpty(), scope(buttons.getLast())));
         }
-        buttons.add(button("리롤", "ui reroll"));
-        buttons.add(button("선택 기록", "ui history"));
-        buttons.add(button("도움말", "ui help"));
-        buttons.add(button("건너뛰기", "ui skip"));
-        render(online, new Screen("R" + offer.milestoneRound() + " 증강 선택 · " + rarityLabel(offer.rarity()),
-                isDemonLord(player) ? offerHeader(player.augments()).replace("지정형 증강은 도구로 타워를 선택할 수 있습니다.",
-                        "지정형 증강은 마왕 자신에게 자동 적용됩니다.") : offerHeader(player.augments()),
-                cards, buttons, 3));
+        Button reroll = button("리롤", "ui reroll");
+        Button history = button("선택 기록", "ui history");
+        Button help = button("도움말", "ui help");
+        Button skip = button("건너뛰기", "ui skip");
+        int selected = (int) player.augments().selections().stream()
+                .filter(selection -> selection.outcome() == PlayerAugmentState.Outcome.SELECTED).count();
+        clearTargetPreview(online.getUUID());
+        var dialog = new AugmentOfferDialog(offer.milestoneRound(), selected, player.augments().rerollsRemaining(),
+                options, scope(reroll), scope(history), scope(help), scope(skip), scope(button("상세 비교", "ui details")));
+        Button back = button("카드로 돌아가기", "ui offer back");
+        boolean shown = details ? AugmentListDialog.comparison(options, scope(back)).show(online) : dialog.show(online);
+        if (!shown) {
+            if (details) buttons.add(back);
+            else buttons.addAll(List.of(reroll, history, help, skip));
+            render(online, new Screen("R" + offer.milestoneRound() + " 증강 선택 · " + rarityLabel(offer.rarity()),
+                    isDemonLord(player) ? offerHeader(player.augments()).replace("지정형 증강은 도구로 타워를 선택할 수 있습니다.",
+                            "지정형 증강은 마왕 자신에게 자동 적용됩니다.") : offerHeader(player.augments()),
+                    cards, buttons, 3));
+        }
         recordShown(game, player, offer);
     }
 
@@ -461,8 +487,7 @@ public final class AugmentService {
     public static String offerSummary(AugmentDefinition card, AugmentConfig config) {
         String id = shortId(card.id());
         if (card.requiredJobId() != null) {
-            String description = AugmentDescriptions.describe(card, config);
-            return description.length() <= 105 ? description : description.substring(0, 101).stripTrailing() + " …";
+            return JobAugmentSummaries.describe(card, config);
         }
         if (!AugmentCatalog.fixedMode(card.id()).isEmpty() || id.equals("independent_position") || id.startsWith("beneficial_effect_")) {
             return AugmentDescriptions.describe(card, config);
@@ -1326,6 +1351,7 @@ public final class AugmentService {
                 showHistory(game, online, player);
             }
             case "current", "offer" -> showOffer(game, online, player);
+            case "details" -> showOffer(game, online, player, true);
             case "history" -> showHistory(game, online, player);
             case "reroll" -> showReroll(game, online, player);
             case "skip" -> {
@@ -1334,21 +1360,31 @@ public final class AugmentService {
                     showHistory(game, online, player);
                     return;
                 }
+                Button skip = button("증강 없이 진행", "skip " + offer.revision() + " " + requestId());
+                if (showOfferPanel(online, offer, Panel.SKIP, skip)) return;
                 show(online, "증강 건너뛰기", "R" + offer.milestoneRound() + " " + rarityLabel(offer.rarity())
                                 + " 증강을 받지 않고 진행합니다.\n이번 선택 기회는 되돌릴 수 없습니다.",
-                        List.of(button("증강 없이 진행", "skip " + offer.revision() + " " + requestId()),
-                                button("카드로 돌아가기", "ui offer back")), 2);
+                        List.of(skip, button("카드로 돌아가기", "ui offer back")), 2);
             }
             case "contracts" -> showContracts(game, online, player);
-            case "help" -> show(online, "증강 도움말",
+            case "help" -> {
+                if (showOfferPanel(online, player.augments().currentOffer().orElse(null), Panel.HELP, null)) return;
+                show(online, "증강 도움말",
                     "R5·R15·R25에 같은 등급의 세 장 중 하나를 고릅니다.\n경기마다 등급 순서는 모두 같고 카드 후보는 개인마다 다릅니다.\n"
                             + "카드를 누르면 바로 획득하며 되돌릴 수 없습니다. 지정형 증강은 받은 뒤 지정 도구로 타워를 고르세요.\n"
                             + "경기 전체에서 리롤 " + PlayerAugmentState.MAX_REROLLS + "회로 선택지 세 장을 모두 바꿀 수 있습니다.\n닫아도 진행 중인 설정이 유지됩니다. " + PREPARE_TICKS / 20 + "초 안에 선택하지 않으면 유효 후보 중 하나를 무작위로 받습니다.\n"
                             + "선택 시간에는 전원의 에메랄드 자동 생산을 멈춥니다. 이후 일반 준비 25초 동안 다시 생산합니다.\n"
                             + "전용 타워 증강은 경기당 한 장만 고를 수 있습니다.\n후보가 부족하면 즉시 다이아·정기 인컴·생산 보너스로 빈 칸을 채웁니다.",
                     List.of(button("돌아가기", "ui current back")), 1);
+            }
             default -> throw new IllegalArgumentException("알 수 없는 증강 화면입니다.");
         }
+    }
+
+    private boolean showOfferPanel(ServerPlayer online, PlayerAugmentState.Offer offer, Panel panel, Button confirm) {
+        clearTargetPreview(online.getUUID());
+        Button back = button("카드로 돌아가기", panel == Panel.HELP ? "ui current back" : "ui offer back");
+        return AugmentOfferDialog.showPanel(online, offer, panel, java.util.Optional.ofNullable(confirm).map(this::scope), scope(back));
     }
 
     private void showReroll(SemionGame game, ServerPlayer online, SemionPlayer player) {
@@ -1362,8 +1398,11 @@ public final class AugmentService {
         String body = "같은 등급의 선택지 세 장을 모두 다시 뽑습니다.\n경기 전체 리롤: " + state.rerollsRemaining()
                 + "/" + PlayerAugmentState.MAX_REROLLS + "회 남음";
         if (state.canReroll(offer.milestoneRound(), candidate -> isEligible(game, player, candidate.id()))) {
-            buttons.add(button("세 장 모두 리롤 · 1회 소비", "reroll " + offer.revision() + " " + requestId()));
+            Button reroll = button("세 장 모두 리롤 · 1회 소비", "reroll " + offer.revision() + " " + requestId());
+            if (showOfferPanel(online, offer, Panel.REROLL, reroll)) return;
+            buttons.add(reroll);
         } else {
+            if (showOfferPanel(online, offer, state.rerollsRemaining() == 0 ? Panel.EMPTY : Panel.NO_POOL, null)) return;
             body += state.rerollsRemaining() == 0 ? "\n남은 리롤이 없습니다."
                     : "\n새 후보가 없어 리롤할 수 없습니다. 횟수는 유지됩니다.";
         }
@@ -1382,45 +1421,62 @@ public final class AugmentService {
     }
 
     private void showHistory(SemionGame game, ServerPlayer online, SemionPlayer player) {
-        List<Button> buttons = new ArrayList<>();
+        List<AugmentListDialog.Entry> entries = new ArrayList<>();
+        List<AugmentListDialog.Control> controls = new ArrayList<>();
+        var configure = List.of(ListAction.R5, ListAction.R15, ListAction.R25);
         StringBuilder body = new StringBuilder(selectionCountLabel(player.augments())).append("\n\n");
         for (int index = 0; index < AugmentCatalog.MILESTONES.size(); index++) {
             int milestone = AugmentCatalog.MILESTONES.get(index);
             var selection = player.augments().selections().stream().filter(value -> value.milestoneRound() == milestone).findFirst().orElse(null);
             body.append(historyMilestoneLabel(player.augments(), milestone));
             if (selection == null) {
+                boolean pending = player.augments().currentOffer().filter(o -> o.milestoneRound() == milestone).isPresent();
+                entries.add(AugmentListDialog.Entry.vacant(pending ? EmptySlot.OFFERED : EmptySlot.LOCKED));
                 body.append("아직 선택하지 않음\n");
                 continue;
             }
             if (selection.outcome() != PlayerAugmentState.Outcome.SELECTED) {
+                entries.add(AugmentListDialog.Entry.vacant(selection.skipReason() == PlayerAugmentState.SkipReason.TIMEOUT
+                        ? EmptySlot.TIMEOUT : EmptySlot.SKIPPED));
                 body.append(selection.skipReason() == PlayerAugmentState.SkipReason.TIMEOUT ? "시간 초과로 건너뜀" : "직접 건너뜀").append('\n');
                 continue;
             }
             AugmentDefinition card = AugmentCatalog.find(selection.augmentId()).orElseThrow();
             body.append(cardLabel(card)).append('\n');
-            body.append(preview(game, player, card, selection.choice())).append("\n\n");
+            String hint = preview(game, player, card, selection.choice());
+            entries.add(new AugmentListDialog.Entry(card, offerSummary(card, game.augmentConfig()),
+                    SemionText.mini(hint).getString(), null));
+            body.append(hint).append("\n\n");
             if (targetCount(card.id()) == 0 && configurable(card.id()) && game.phase() == RoundPhase.PREPARE_AND_SUMMON
                     && player.augments().lastConfiguredRound(milestone) < game.currentRound()) {
-                buttons.add(button(card.displayName() + " 설정 변경", "configure " + index + " " + requestId()));
+                controls.add(new AugmentListDialog.Control(configure.get(index),
+                        button(card.displayName() + " 설정 변경", "configure " + index + " " + requestId())));
             }
         }
         var economy = player.economyAugments();
+        int stats = body.length();
         body.append("남은 부채 ").append(economy.debt()).append(" · 승급권 ").append(economy.remainingTickets())
                 .append(" · 인센티브 +").append(economy.supportIncome()).append("/+")
                 .append(number(parameter(game, "support_performance", "matchIncomeCap", 8))).append('\n');
         appendForecasts(body, game, player);
+        String note = body.substring(stats);
         body.append("설계도·호출 타워는 기존 타워 설치 화면에서 배치합니다.");
         if (!isDemonLord(player) && !player.augments().targetedSelections().isEmpty()) {
             body.append("\n지정 도구로 타워를 클릭하세요. 웅크리고 우클릭하면 설정할 증강이 바뀝니다.");
-            buttons.add(button("지정 도구 다시 받기", "ui target-tool"));
+            controls.add(new AugmentListDialog.Control(ListAction.TOOL, button("지정 도구 다시 받기", "ui target-tool")));
         }
         if (AugmentEconomyService.hasPurchaseOptions(player)) {
-            buttons.add(button("인컴 계약", "ui contracts"));
+            controls.add(new AugmentListDialog.Control(ListAction.CONTRACT, button("인컴 계약", "ui contracts")));
         }
         if (player.augments().currentOffer().isPresent()) {
-            buttons.add(button("제안 카드로", "ui offer back"));
+            controls.add(new AugmentListDialog.Control(ListAction.RETURN, button("제안 카드로", "ui offer back")));
         }
-        show(online, "증강 선택 기록 · 설정", body.toString(), buttons, 2);
+        clearTargetPreview(online.getUUID());
+        var scoped = controls.stream().map(c -> new AugmentListDialog.Control(c.type(), scope(c.button()))).toList();
+        if (!new AugmentListDialog(true, entries, SemionText.mini(note).getString(), scoped).show(online)) {
+            show(online, "증강 선택 기록 · 설정", body.toString(),
+                    controls.stream().map(AugmentListDialog.Control::button).toList(), 2);
+        }
     }
 
     private static PlayerAugmentState.Selection selectionAt(SemionPlayer player, int slot) {
