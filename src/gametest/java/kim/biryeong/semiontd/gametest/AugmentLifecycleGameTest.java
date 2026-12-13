@@ -389,6 +389,11 @@ public final class AugmentLifecycleGameTest {
             require(draft(game, online, offer.revision(), 1) == 0 && state.currentOffer().orElseThrow().draft() == null,
                     "A click at reveal+19 must not write a draft.");
             tick(game, context.getLevel().getServer(), 1);
+            for (String route : List.of("ui current", "ui details", "ui history", "ui offer back")) {
+                require(game.augmentService().handle(game, online, route, false) == 1
+                                && state.currentOffer().orElseThrow().equals(offer) && state.selections().isEmpty(),
+                        "No-pack navigation must preserve the cards and live revision for " + route);
+            }
             long income = player.economy().income();
             require(draft(game, online, offer.revision(), 1) == 1, "Input unlocks at reveal+20.");
             var savedSelections = state.selections();

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.ui;
 
+import eu.pb4.polymer.resourcepack.api.PolymerResourcePackUtils;
+import kim.biryeong.semiontd.ui.rp.AugmentTextShader;
 import kim.biryeong.semiontd.tower.gamble.PokerTableTower;
 import kim.biryeong.semiontd.tower.gamble.GamblerTower;
 import kim.biryeong.semiontd.tower.gamble.GambleBalance;
@@ -1892,9 +1894,11 @@ public final class SemionDialogService {
     }
 
     public void showAugment(ServerPlayer player, AugmentService.Screen screen) {
+        java.util.function.UnaryOperator<Component> clean = PolymerResourcePackUtils.hasMainPack(player)
+                ? AugmentTextShader::text : component -> component.copy().withStyle(style -> style.withShadowColor(0));
         List<DialogBody> bodies = new ArrayList<>();
         if (!screen.body().isBlank()) {
-            bodies.add(new PlainMessage(miniMessage(screen.body()), AUGMENT_BODY_WIDTH));
+            bodies.add(new PlainMessage(clean.apply(miniMessage(screen.body())), AUGMENT_BODY_WIDTH));
         }
         for (AugmentService.CardLine card : screen.cards()) {
             ItemStack icon = new ItemStack(switch (card.category()) {
@@ -1905,13 +1909,14 @@ public final class SemionDialogService {
                 default -> Items.COMPASS;
             });
             bodies.add(new ItemBody(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(icon),
-                    Optional.of(new PlainMessage(miniMessage(card.text()), AUGMENT_BODY_WIDTH - 24)),
+                    Optional.of(new PlainMessage(clean.apply(miniMessage(card.text())), AUGMENT_BODY_WIDTH - 24)),
                     false, false, 16, 16));
         }
         List<ActionButton> actions = screen.buttons().stream()
-                .map(button -> actionButton(Component.literal(button.label()), button.command(), Component.literal(button.description()), COMPACT_BUTTON_WIDTH))
+                .map(button -> actionButton(clean.apply(Component.literal(button.label())), button.command(),
+                        clean.apply(Component.literal(button.description())), COMPACT_BUTTON_WIDTH))
                 .toList();
-        showActions(player, miniMessage(screen.title()), bodies, actions, screen.columns());
+        showActions(player, clean.apply(miniMessage(screen.title())), bodies, actions, screen.columns());
     }
 
     private void showActions(ServerPlayer player, String title, String body, List<ActionButton> actions) {

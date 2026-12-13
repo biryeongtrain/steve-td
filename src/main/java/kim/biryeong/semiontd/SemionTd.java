@@ -43,6 +43,7 @@ import kim.biryeong.semiontd.ui.dialog.body.HeaderMessage;
 import kim.biryeong.semiontd.ui.dialog.body.ImageBody;
 import kim.biryeong.semiontd.ui.dialog.body.SplitAlignedMessage;
 import kim.biryeong.semiontd.ui.rp.ImageHandler;
+import kim.biryeong.semiontd.ui.rp.AugmentCardPack;
 import kim.biryeong.semiontd.ui.rp.SemionUiFont;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -163,6 +164,7 @@ public class SemionTd implements ModInitializer {
         Registry.register(BuiltInRegistries.DIALOG_BODY_TYPE, Identifier.fromNamespaceAndPath("ttt", "split_aligned_message"), SplitAlignedMessage.MAP_CODEC);
         ImageHandler.init();
         SemionUiFont.init();
+        AugmentCardPack.init(() -> gameManager.captureBalanceBundle().augment());
         PolymerResourcePackUtils.RESOURCE_PACK_AFTER_INITIAL_CREATION_EVENT.register(
                 kim.biryeong.semiontd.ui.rp.PackCompatibility::apply);
         kim.biryeong.semiontd.ui.rp.GambleGlyphs.init();
