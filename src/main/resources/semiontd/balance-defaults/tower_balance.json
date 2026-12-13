@@ -7375,7 +7375,9 @@
       "statSkillRangePerPoint": 0.03,
       "statMoveSpeedPerPoint": 0.03,
       "statMoveSpeedCap": 0.5,
-      "autoIncomeThreshold": 0.7
+      "autoIncomeThreshold": 0.7,
+      "enemyDispatchStatRatio": 0.4,
+      "enemyDispatchRatioPerLevel": 0.05
     },
     "t1_wave_of_malice_tower": {
       "towerSlotCost": 3.0,

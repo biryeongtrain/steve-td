@@ -1481,9 +1481,13 @@ public final class SemionDialogService {
             return;
         }
         long emerald = semionPlayer.economy().emerald();
+        boolean guard = IncomeTowerService.guardsAllies(player.getUUID());
+        var stats = IncomeTowerService.previewScale(game, 1, guard);
         StringBuilder body = new StringBuilder();
         body.append("<gradient:#f472b6:#a78bfa><bold>인컴 타워</bold></gradient>\n");
-        body.append("<gray>서 있는 자리에 유닛을 세웁니다. 준비 시간이 끝날 때마다 그 유닛이 적 레인으로 한 마리씩 공격을 갑니다(소모되지 않음).</gray>\n");
+        body.append(guard
+                ? "<gray>서 있는 자리에 타워를 세웁니다. 매 웨이브마다 한 기씩 무작위 아군 레인을 지킵니다.</gray>\n"
+                : "<gray>서 있는 자리에 타워를 세웁니다. 매 웨이브마다 한 기씩 적 레인으로 보냅니다.</gray>\n");
         body.append("<gray>타워 수를 차지하고, 설치·레벨업은 에메랄드를 씁니다. 가진 동안 레벨만큼 라운드 인컴이 오릅니다.</gray>\n");
         body.append("<divider>\n");
         body.append("<white>에메랄드</white> <green>").append(emerald).append("</green> <dark_gray>|</dark_gray> ")
@@ -1502,7 +1506,8 @@ public final class SemionDialogService {
             Component tooltip = Component.literal(unit.displayName() + " · " + unit.tier().name()
                     + "\n설치 " + cost + " 에메랄드 · 레벨당 인컴 +" + unit.incomeGain()
                     + " · 타워 수 " + kim.biryeong.semiontd.tower.TowerCapacity.slotCost(IncomeTowerService.towerType(unit))
-                    + "\n체력 " + Math.round(unit.maxHealth()) + " · 공격력 " + Math.round(unit.attackDamage())
+                    + "\n이번 라운드 " + (guard ? "호위" : "파견") + " · 체력 " + oneDecimal(unit.maxHealth() * stats.health())
+                    + " · 공격력 " + oneDecimal(unit.attackDamage() * stats.attackDamage())
                     + (unit.description().isEmpty() ? "" : "\n" + unit.description().getFirst()));
             actions.add(actionButton(label, "/semiontd income build " + unit.id(), tooltip, COMPACT_BUTTON_WIDTH));
         }
@@ -1513,17 +1518,20 @@ public final class SemionDialogService {
         SemionPlayer semionPlayer = game.players().get(player.getUUID());
         boolean owned = semionPlayer != null && tower.ownerPlayer().equals(player.getUUID());
         SummonMonsterType unit = IncomeTowerService.unit(game, tower.summonId()).orElse(null);
-        IncomeTowerBalance.WaveScale scale = IncomeTowerBalance.waveScale(game.waveConfig(), game.currentRound());
-        double level = IncomeTowerBalance.statMultiplier(tower.level());
+        boolean guard = IncomeTowerService.guardsAllies(tower.ownerPlayer());
+        var stats = IncomeTowerService.previewScale(game, tower.level(), guard);
         StringBuilder body = new StringBuilder();
         body.append("<gradient:#f472b6:#a78bfa><bold>인컴 타워</bold></gradient>\n");
         body.append("<white><bold>").append(tower.type().displayName()).append("</bold></white> <yellow>Lv.")
                 .append(tower.level()).append('/').append(IncomeTowerBalance.MAX_LEVEL).append("</yellow>\n");
         body.append("<divider>\n");
         if (unit != null) {
-            body.append("<white>보내는 유닛</white> 체력 <red>").append(Math.round(unit.maxHealth() * level * scale.health()))
-                    .append("</red> · 공격력 <gold>").append(Math.round(unit.attackDamage() * level * scale.attackDamage()))
-                    .append("</gold> <dark_gray>(이번 라운드 기준)</dark_gray>\n");
+            body.append(guard ? "<white>아군 호위</white>"
+                            : "<white>적 레인 파견</white> <aqua>" + percent(IncomeTowerBalance.enemyDispatchRatio(tower.level())) + "</aqua>")
+                    .append(" <gray>· ").append(game.currentRound()).append("라운드 · 특성 적용 전</gray>\n")
+                    .append("체력 <red>").append(oneDecimal(unit.maxHealth() * stats.health()))
+                    .append("</red> · 공격력 <gold>").append(oneDecimal(unit.attackDamage() * stats.attackDamage()))
+                    .append("</gold>\n");
         }
         body.append("<white>라운드 인컴</white> <aqua>+").append(IncomeTowerService.incomeOf(game, tower)).append("</aqua>\n");
         body.append("<white>판매 시 환불</white> <green>").append(IncomeTowerBalance.sellRefund(tower.paidEmerald()))
@@ -1542,11 +1550,14 @@ public final class SemionDialogService {
         } else {
             long cost = IncomeTowerService.upgradeCost(game, tower);
             boolean affordable = semionPlayer.economy().emerald() >= cost;
+            String upgrade = guard ? "아군 호위 강화"
+                    : "파견 체력·공격력 " + percent(IncomeTowerBalance.enemyDispatchRatio(tower.level()))
+                            + " → " + percent(IncomeTowerBalance.enemyDispatchRatio(tower.level() + 1));
             actions.add(actionButton(
                     Component.literal("레벨업 → Lv." + (tower.level() + 1) + " (" + cost + "◆)")
                             .withStyle(affordable ? ChatFormatting.GREEN : ChatFormatting.RED),
                     "/semiontd income upgrade " + coordinates,
-                    Component.literal("보내는 유닛이 세지고 라운드 인컴이 +" + (unit == null ? 0 : unit.incomeGain()) + " 오릅니다."),
+                    Component.literal(upgrade + "\n라운드 인컴 +" + (unit == null ? 0 : unit.incomeGain())),
                     BUTTON_WIDTH));
         }
         actions.add(actionButton(Component.literal("판매").withStyle(ChatFormatting.RED), "/semiontd income sell " + coordinates,

@@ -63,6 +63,7 @@ import kim.biryeong.semiontd.tower.queen.QueenBalance;
 import kim.biryeong.semiontd.tower.queen.QueenTowers;
 import kim.biryeong.semiontd.tower.demonlord.DemonLordSkill;
 import kim.biryeong.semiontd.tower.demonlord.DemonLordTowers;
+import kim.biryeong.semiontd.tower.income.IncomeTowerBalance;
 import kim.biryeong.semiontd.tower.plant.PlantSoil;
 import kim.biryeong.semiontd.tower.plant.PlantTowers;
 import kim.biryeong.semiontd.tower.resonance.ResonanceAspect;
@@ -1514,8 +1515,8 @@ public record TowerBalanceConfig(
 
     /** 마왕 인컴 타워의 타워 수(인구). 비싼 유닛일수록 많이 차지합니다. */
     private static void putIncomeTowerAbilities(LinkedHashMap<String, Map<String, Double>> abilities) {
-        kim.biryeong.semiontd.tower.income.IncomeTowerBalance.DEFAULT_SLOT_COSTS.forEach((unit, slots) ->
-                putAbilities(abilities, kim.biryeong.semiontd.tower.income.IncomeTowerBalance.towerId(unit),
+        IncomeTowerBalance.DEFAULT_SLOT_COSTS.forEach((unit, slots) ->
+                putAbilities(abilities, IncomeTowerBalance.towerId(unit),
                         Map.of(TowerCapacity.CONFIG_KEY, (double) slots)));
     }
 
@@ -2328,12 +2329,13 @@ public record TowerBalanceConfig(
         String global = DemonLordTowers.GLOBAL_CONFIG_ID;
         validatePositive(global,
                 "baseMaxHealth", "experienceBase", "experienceGrowth", "bladeAttackIntervalTicks",
-                "healthBonusThreshold", "healthBonusScale", "damageBonusThreshold", "damageBonusScale");
+                "healthBonusThreshold", "healthBonusScale", "damageBonusThreshold", "damageBonusScale",
+                "enemyDispatchStatRatio");
         validateAtLeast(global, 0.0,
                 "maxHealthPerLevel", "experiencePerMaxHealth", "damagePerLevel", "bladeDamage");
         validateIntegral(global, false, "maxLevel", "bladeAttackIntervalTicks");
         validateAtLeast(global, 1.0, "experienceGrowth");
-        validateRange(global, "autoIncomeThreshold", 0.0, 1.0);
+        validateRatios(global, "autoIncomeThreshold", "enemyDispatchStatRatio", "enemyDispatchRatioPerLevel");
 
         for (DemonLordSkill skill : DemonLordSkill.values()) {
             for (int tier = 1; tier <= DemonLordSkill.MAX_TIER; tier++) {
@@ -2741,6 +2743,12 @@ public record TowerBalanceConfig(
         LinkedHashMap<String, Map<String, Double>> mergedAbilities = new LinkedHashMap<>();
         abilities.forEach((towerId, values) -> {
             LinkedHashMap<String, Double> mergedValues = new LinkedHashMap<>(values);
+            // 이전 버전이 기록한 고정 80%만 새 기본값으로 전환합니다. 강화율이 이미 있으면 설정을 유지합니다.
+            if (DemonLordTowers.GLOBAL_CONFIG_ID.equals(towerId)
+                    && !values.containsKey("enemyDispatchRatioPerLevel")
+                    && Double.valueOf(0.80).equals(values.get("enemyDispatchStatRatio"))) {
+                mergedValues.remove("enemyDispatchStatRatio");
+            }
             if (towerId.startsWith("gamble_spectator_")) {
                 if (!mergedValues.containsKey("jackpotDiamondReward") && mergedValues.containsKey("faceSixDiamondReward")) {
                     double minimum = mergedValues.getOrDefault("minimumRoll", 1.0);
@@ -5213,6 +5221,8 @@ public record TowerBalanceConfig(
         // 에메랄드가 라운드 한도의 이 비율 이상이면 인컴을 자동으로 보냅니다. 플레이어가 막대로
         // 따로 고르지 않았을 때의 기본값입니다.
         global.put("autoIncomeThreshold", 0.7);
+        global.put("enemyDispatchStatRatio", IncomeTowerBalance.DEFAULT_ENEMY_DISPATCH_STAT_RATIO);
+        global.put("enemyDispatchRatioPerLevel", IncomeTowerBalance.DEFAULT_ENEMY_DISPATCH_RATIO_PER_LEVEL);
         putAbilities(abilities, DemonLordTowers.GLOBAL_CONFIG_ID, global);
 
         // 8·9번 슬롯 패시브. 구매가(다이아)와 효과 수치입니다.

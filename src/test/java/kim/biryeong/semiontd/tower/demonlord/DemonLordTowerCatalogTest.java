@@ -79,7 +79,8 @@ final class DemonLordTowerCatalogTest {
                 .reduce("", String::concat);
         assertTrue(description.contains("[스킬 배정]") && description.contains("[스탯 배정]"),
                 "The job description must point at the two dialog buttons: " + description);
-        assertTrue(description.contains("자동"), "The job description must mention automatic income.");
+        assertTrue(description.contains("인컴 타워") && description.contains("자동 파견") && description.contains("침공군 호위"),
+                "The job description must explain automatic dispatch and its allied guard alternative.");
         assertFalse(job.includesTowerInCatalog(ProductionTowerCatalog.all().stream()
                 .map(ProductionTowerCatalog.CatalogEntry::type)
                 .filter(type -> !DemonLordTowers.isDemonLordTower(type))
@@ -567,6 +568,8 @@ final class DemonLordTowerCatalogTest {
         assertEquals(500.0, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "baseMaxHealth", -1), EPSILON);
         assertEquals(52.5, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "maxHealthPerLevel", -1), EPSILON);
         assertEquals(19.0, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "bladeDamage", -1), EPSILON);
+        assertEquals(0.40, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchStatRatio", -1), EPSILON);
+        assertEquals(0.05, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchRatioPerLevel", -1), EPSILON);
         assertEquals(34.0, merged.ability(DemonLordSkill.WAVE_OF_MALICE.towerId(1), "damage", -1), EPSILON);
     }
 
@@ -574,6 +577,9 @@ final class DemonLordTowerCatalogTest {
     void invalidDemonLordRatiosTicksAndRangesAreRejected() {
         assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "bladeAttackIntervalTicks", 1.5);
         assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "experienceGrowth", 0.99);
+        assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchStatRatio", 0.0);
+        assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchStatRatio", 1.01);
+        assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchRatioPerLevel", 1.01);
         assertInvalidAbility(DemonLordSkill.WAVE_OF_MALICE.towerId(1), "range", 0.0);
         assertInvalidAbility(DemonLordSkill.WAVE_OF_MALICE.towerId(1), "coneDegrees", 361.0);
         assertInvalidAbility(DemonLordTowers.GLOBAL_CONFIG_ID, "healthBonusThreshold", 0.0);

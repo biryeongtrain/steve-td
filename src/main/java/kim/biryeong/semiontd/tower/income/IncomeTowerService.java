@@ -19,6 +19,8 @@ import kim.biryeong.semiontd.tower.TowerCategory;
 import kim.biryeong.semiontd.tower.TowerPlacementPositions;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.demonlord.DemonLordIncome;
+import kim.biryeong.semiontd.tower.demonlord.DemonLordPassive;
+import kim.biryeong.semiontd.tower.demonlord.DemonLordStates;
 import net.minecraft.core.BlockPos;
 
 /**
@@ -192,6 +194,23 @@ public final class IncomeTowerService {
         return Result.SUCCESS;
     }
 
+    public static boolean guardsAllies(UUID owner) {
+        var state = DemonLordStates.get(owner);
+        return state != null && state.loadout().hasPassive(DemonLordPassive.INVASION_GUARD);
+    }
+
+    /** 상점과 관리 창에 표시할 이번 라운드 능력치 배율. 호위는 실제 배치 시 적용되는 패시브까지 반영합니다. */
+    public static IncomeTowerBalance.WaveScale previewScale(SemionGame game, int level, boolean guard) {
+        var wave = IncomeTowerBalance.waveScale(game.waveConfig(), game.currentRound());
+        var stats = IncomeTowerBalance.dispatchScale(wave, level, !guard);
+        if (!guard) {
+            return stats;
+        }
+        var passive = DemonLordPassive.INVASION_GUARD;
+        return new IncomeTowerBalance.WaveScale(stats.health() * passive.ability("healthRatio", 1.0),
+                stats.attackDamage() * passive.ability("damageRatio", 1.0));
+    }
+
     /**
      * 이 타워가 이번 라운드에 보낼 유닛 한 마리.
      *
@@ -211,8 +230,8 @@ public final class IncomeTowerService {
             return Optional.empty();
         }
         Monster monster = unit.createMonster(new SummonContext(game, owner), targetTeam, targetLaneId, 1);
-        double level = IncomeTowerBalance.statMultiplier(tower.level());
-        monster.applyAugmentBodyModifiers(level * scale.health(), level * scale.attackDamage());
+        var stats = IncomeTowerBalance.dispatchScale(scale, tower.level(), targetTeam != owner.teamId());
+        monster.applyAugmentBodyModifiers(stats.health(), stats.attackDamage());
         return Optional.of(monster);
     }
 

@@ -1523,9 +1523,7 @@ public final class SemionGame {
                     if (owner == null) {
                         continue;
                     }
-                    var demonLord = kim.biryeong.semiontd.tower.demonlord.DemonLordStates.get(owner.uuid());
-                    if (demonLord != null && demonLord.loadout().hasPassive(
-                            kim.biryeong.semiontd.tower.demonlord.DemonLordPassive.INVASION_GUARD)) {
+                    if (IncomeTowerService.guardsAllies(owner.uuid())) {
                         // 침공군 호위: 적 레인으로 보내는 대신 무작위 아군 라인을 이 웨이브 동안 지킵니다.
                         IncomeTowerService.createDispatch(this, owner, incomeTower, owner.teamId(), lane.laneId(), scale)
                                 .ifPresent(unit -> kim.biryeong.semiontd.tower.demonlord.DemonLordPassives.deployInvasionGuard(
