@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.ocean;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -138,8 +141,7 @@ public final class OceanTower extends EntityBackedTower {
         }
         boolean empowered = empoweredAbility();
         double effectMultiplier = empowered ? global("empoweredAbilityEffectMultiplier") : 1.0;
-        double cost = value("abilityWaterCost")
-                * (empowered ? global("empoweredAbilityWaterCostMultiplier") : 1.0);
+        double cost = abilityCost(empowered);
         if (water + EPSILON < cost) {
             return false;
         }
@@ -181,9 +183,11 @@ public final class OceanTower extends EntityBackedTower {
         if (!OceanTowers.isHunter(type()) || water <= 0.0) {
             return Optional.empty();
         }
-        return candidates.stream()
-                .filter(candidate -> candidate != null && candidate.runtimeMonster() != null)
-                .max(Comparator.comparingDouble(candidate -> candidate.runtimeMonster().maxHealth()));
+        var eligible = candidates.stream().filter(t -> t != null && t.runtimeMonster() != null).toList();
+        var priority = Comparator.comparingDouble((SemionMonsterEntity t) -> t.runtimeMonster().maxHealth());
+        return CombatRuntime.enabled()
+                ? CombatRuntime.targets().select(Policy.STRONGEST, towerEntity, eligible, () -> eligible.stream().max(priority))
+                : eligible.stream().max(priority);
     }
 
     @Override
@@ -202,7 +206,16 @@ public final class OceanTower extends EntityBackedTower {
         if (water > 0.0 || type().damage() <= 0.0) {
             return baseIntervalTicks;
         }
-        double remainingSpeed = Math.max(0.01, 1.0 - global("dehydratedAttackSpeedReduction"));
+        double slow = global("dehydratedAttackSpeedReduction");
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.OCEAN_PERIOD,
+                    () -> dryInterval(baseIntervalTicks, slow), baseIntervalTicks, slow);
+        }
+        return dryInterval(baseIntervalTicks, slow);
+    }
+
+    private static int dryInterval(int baseIntervalTicks, double slow) {
+        double remainingSpeed = Math.max(0.01, 1.0 - slow);
         return Math.max(1, (int) Math.ceil(baseIntervalTicks / remainingSpeed));
     }
 
@@ -211,7 +224,10 @@ public final class OceanTower extends EntityBackedTower {
         if (!OceanTowers.isTank(type()) || water <= 0.0) {
             return damageAmount;
         }
-        return damageAmount * Math.max(0.0, 1.0 - value("damageReduction"));
+        double reduction = value("damageReduction");
+        if (!CombatRuntime.enabled()) return damageAmount * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.OCEAN_REDUCTION, () -> damageAmount * Math.max(0.0, 1.0 - reduction),
+                damageAmount, reduction);
     }
 
     @Override
@@ -227,7 +243,8 @@ public final class OceanTower extends EntityBackedTower {
             return;
         }
         double received = Math.max(0.0, previousHealth - currentHealth);
-        double pool = Math.min(received, value("transferCap"));
+        double cap = value("transferCap");
+        double pool = Math.min(received, cap);
         if (pool <= 0.0) {
             return;
         }
@@ -238,7 +255,9 @@ public final class OceanTower extends EntityBackedTower {
         if (recipients.isEmpty() || !spendWater(value("transferWaterCost"))) {
             return;
         }
-        double share = pool / recipients.size();
+        double share = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.OCEAN_TRANSFER, () -> pool / recipients.size(), received, cap, recipients.size())
+                : pool / recipients.size();
         recipients.forEach(target -> target.addWater(share));
         transferCooldownTicks = Math.max(1, ticks("transferCooldownTicks"));
         OceanVfx.showWaterSupply(
@@ -357,8 +376,7 @@ public final class OceanTower extends EntityBackedTower {
         boolean empowered = empoweredAbility();
         double healAmount = value("healAmount")
                 * (empowered ? global("empoweredAbilityEffectMultiplier") : 1.0);
-        double cost = value("abilityWaterCost")
-                * (empowered ? global("empoweredAbilityWaterCostMultiplier") : 1.0);
+        double cost = abilityCost(empowered);
         if (water + EPSILON < cost) {
             return false;
         }
@@ -378,6 +396,13 @@ public final class OceanTower extends EntityBackedTower {
         return true;
     }
 
+    private double abilityCost(boolean empowered) {
+        double base = value("abilityWaterCost");
+        double scale = empowered ? global("empoweredAbilityWaterCostMultiplier") : 1.0;
+        if (!CombatRuntime.enabled()) return base * scale;
+        return CombatRuntime.decide(CombatRule.OCEAN_COST, () -> base * scale, base, empowered ? 1 : 0, scale);
+    }
+
     private boolean empoweredAbility() {
         return water + EPSILON >= global("empoweredAbilityWaterThreshold");
     }
@@ -392,7 +417,12 @@ public final class OceanTower extends EntityBackedTower {
             return;
         }
         dehydrationTicks = 0;
-        syncHealth(health() - currentMaxHealth() * global("dehydrationMaxHealthDamagePerSecond"));
+        double hp = health();
+        double max = currentMaxHealth();
+        double loss = global("dehydrationMaxHealthDamagePerSecond");
+        syncHealth(CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.OCEAN_LOSS, () -> hp - max * loss, hp, max, loss)
+                : hp - max * loss);
         towerEntity(this, lane).ifPresent(entity -> {
             OceanVfx.showDehydrated(
                     lane.arenaWorld(),
@@ -438,7 +468,10 @@ public final class OceanTower extends EntityBackedTower {
                     && augmentSnapshot().has("job_ocean_g2")) {
                 double threshold = augmentSnapshot().parameter("job_ocean_g2", "waterPerCharge", 30);
                 currentWaterSpent += spent;
-                int charges = (int) Math.floor((currentWaterSpent + EPSILON) / threshold);
+                int charges = CombatRuntime.enabled() && threshold > 0
+                        ? (int) CombatRuntime.decide(CombatRule.OCEAN_CHARGE,
+                                () -> Math.floor((currentWaterSpent + EPSILON) / threshold), currentWaterSpent, threshold)
+                        : (int) Math.floor((currentWaterSpent + EPSILON) / threshold);
                 currentCharges += charges;
                 currentWaterSpent = Math.max(0.0, currentWaterSpent - charges * threshold);
             }
@@ -456,8 +489,10 @@ public final class OceanTower extends EntityBackedTower {
     boolean tideActive() {
         int period = (int) augmentSnapshot().parameter("job_ocean_p", "periodTicks", 240);
         int duration = (int) augmentSnapshot().parameter("job_ocean_p", "durationTicks", 80);
-        return waveActive && augmentSnapshot().has("job_ocean_p")
-                && waveTicks >= period && waveTicks % period < duration;
+        if (!waveActive || !augmentSnapshot().has("job_ocean_p")) return false;
+        if (!CombatRuntime.enabled()) return waveTicks >= period && waveTicks % period < duration;
+        return CombatRuntime.decide(CombatRule.OCEAN_TIDE,
+                () -> waveTicks >= period && waveTicks % period < duration ? 1 : 0, waveTicks, period, duration) != 0;
     }
 
     private void maintainTideFloor() {
@@ -475,6 +510,18 @@ public final class OceanTower extends EntityBackedTower {
         return true;
     }
 
+    double currentWaterSpent() {
+        return currentWaterSpent;
+    }
+
+    int dehydrationTicks() {
+        return dehydrationTicks;
+    }
+
+    int transferCooldownTicks() {
+        return transferCooldownTicks;
+    }
+
     int currentCharges() {
         return currentCharges;
     }
@@ -484,19 +531,33 @@ public final class OceanTower extends EntityBackedTower {
     }
 
     private double normalWaterMultiplier() {
-        return 1.0 + value("waterDamageCoefficient") * waterRoot();
+        return waterMultiplier(1.0);
     }
 
     double incomeWaterMultiplier() {
-        return 1.0 + global("incomeCoefficientMultiplier") * value("waterDamageCoefficient") * waterRoot();
+        return waterMultiplier(global("incomeCoefficientMultiplier"));
+    }
+
+    private double waterMultiplier(double income) {
+        double coefficient = value("waterDamageCoefficient");
+        double root = waterRoot();
+        if (!CombatRuntime.enabled()) return 1.0 + income * coefficient * root;
+        return CombatRuntime.decide(CombatRule.OCEAN_DAMAGE, () -> 1.0 + income * coefficient * root,
+                coefficient, income, root);
     }
 
     private double waterRoot() {
         double softCap = Math.max(EPSILON, waterSoftCap());
+        double scale = Math.max(EPSILON, global("waterScale"));
+        if (!CombatRuntime.enabled()) return waterRoot(water, softCap, scale);
+        return CombatRuntime.decide(CombatRule.OCEAN_ROOT, () -> waterRoot(water, softCap, scale), water, softCap, scale);
+    }
+
+    private static double waterRoot(double water, double softCap, double scale) {
         double effectiveWater = water <= softCap
                 ? Math.max(0.0, water)
                 : softCap + softCap * Math.log1p((water - softCap) / softCap);
-        return Math.sqrt(effectiveWater / Math.max(EPSILON, global("waterScale")));
+        return Math.sqrt(effectiveWater / scale);
     }
 
     private boolean isIncomeTarget(SemionMonsterEntity target) {

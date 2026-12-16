@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.undead;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.LaneBatch;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -114,16 +117,16 @@ public final class UndeadAugments {
         if (!skeletonTarget(tower) || !AugmentCombat.allowsTriggers() || monster == null
                 || monster.targetLaneId() != tower.laneId()) {return;}
         if (atGrowthCap && tower.augmentSnapshot().has(BONES)) {
-            int kills = tower.getDataOrDefault(BONE_KILLS, 0) + 1;
-            int interval = Math.max(1, (int) value(tower, BONES, "deathsPerCharge", 5));
-            tower.setData(BONE_KILLS, kills % interval);
-            tower.setData(BONE_CHARGES, tower.getDataOrDefault(BONE_CHARGES, 0) + kills / interval);
+            var gain = CombatRuntime.deathCounter(tower.getDataOrDefault(BONE_KILLS, 0),
+                    (int) value(tower, BONES, "deathsPerCharge", 5));
+            tower.setData(BONE_KILLS, gain.remainder());
+            tower.setData(BONE_CHARGES, tower.getDataOrDefault(BONE_CHARGES, 0) + gain.earned());
         }
         if (king(tower)) {
-            int kills = tower.getDataOrDefault(KING_KILLS, 0) + 1;
-            int interval = Math.max(1, (int) value(tower, KING, "deathsPerSummon", 5));
-            tower.setData(KING_KILLS, kills % interval);
-            if (kills >= interval && lane != null && tower.health() > 0) {summonCopies(tower, lane);}
+            var gain = CombatRuntime.deathCounter(tower.getDataOrDefault(KING_KILLS, 0),
+                    (int) value(tower, KING, "deathsPerSummon", 5));
+            tower.setData(KING_KILLS, gain.remainder());
+            if (gain.earned() > 0 && lane != null && tower.health() > 0) {summonCopies(tower, lane);}
         }
     }
 
@@ -187,7 +190,54 @@ public final class UndeadAugments {
     }
 
     public static void tick(PlayerLane lane) {
-        for (Tower tower : lane.towers()) {tickRevival(lane, tower);}
+        if (!CombatRuntime.enabled()) {
+            for (Tower tower : lane.towers()) tickRevival(lane, tower);
+            return;
+        }
+        // Empty in almost every tick. Preserve the placement order of simultaneous respawns.
+        var towers = lane.towers();
+        int[] timers = null;
+        int pending = 0;
+        for (int i = 0; i < towers.size(); i++) {
+            int ticks = towers.get(i).getDataOrDefault(REVIVE_TICKS, 0);
+            if (ticks > 0) {
+                if (timers == null) timers = new int[towers.size()];
+                timers[i] = ticks;
+                pending++;
+            }
+        }
+        if (timers == null) return;
+        var results = advance(timers, pending);
+        int row = 0;
+        for (Tower tower : towers) {
+            int previous = timers[row];
+            int ticks = tower.getDataOrDefault(REVIVE_TICKS, 0);
+            if (ticks > 0) {
+                if (results != null && ticks == previous) {
+                    tower.setData(REVIVE_TICKS, results[row]);
+                    if (results[row] == 0) revive(lane, tower);
+                } else {
+                    tickRevival(lane, tower);
+                }
+            }
+            row++;
+        }
+    }
+
+    private static int[] advance(int[] timers, int pending) {
+        try (var batch = CombatRuntime.lane(LaneBatch.Task.REVIVAL, pending)) {
+            if (batch == null) return null;
+            for (int ticks : timers) if (ticks > 0) batch.add(ticks);
+            if (!batch.resolve()) return null;
+            int[] result = new int[timers.length];
+            int row = 0;
+            for (int i = 0; i < timers.length; i++) {
+                if (timers[i] <= 0) continue;
+                if (batch.compare() && !batch.verify(row, timers[i] - 1, timers[i] == 1 ? 1 : 0)) return null;
+                result[i] = (int) batch.value(row++, 0);
+            }
+            return batch.use(pending) ? result : null;
+        }
     }
 
     public static boolean hasPendingRevival(Tower tower) {
@@ -197,12 +247,18 @@ public final class UndeadAugments {
     static void tickRevival(PlayerLane lane, Tower tower) {
         int ticks = tower.getDataOrDefault(REVIVE_TICKS, 0);
         if (ticks <= 0) {return;}
-        tower.setData(REVIVE_TICKS, ticks - 1);
-        if (ticks > 1) {return;}
+        tower.setData(REVIVE_TICKS, CombatRuntime.countdown(ticks));
+        if (ticks == 1) revive(lane, tower);
+    }
+
+    private static void revive(PlayerLane lane, Tower tower) {
         tower.onRemoved(lane);
         tower.setData(REVIVED, true);
         tower.syncPosition(tower.getDataOrDefault(REVIVE_POSITION, tower.position()));
-        tower.syncHealth(tower.currentMaxHealth() * value(tower, SECOND_CHANCE, "reviveHealthRatio", .6));
+        double max = tower.currentMaxHealth();
+        double ratio = value(tower, SECOND_CHANCE, "reviveHealthRatio", .6);
+        tower.syncHealth(CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.REVIVE, () -> max * ratio, max, ratio) : max * ratio);
         tower.markRevived();
         tower.onPlaced(lane);
     }

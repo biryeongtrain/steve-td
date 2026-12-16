@@ -150,6 +150,15 @@ public final class PlantSoilStates {
         return count;
     }
 
+    public record Cell(int x, int z, PlantSoil soil) {}
+
+    public static java.util.List<Cell> snapshot(UUID owner) {
+        var cells = SOILS.get(owner);
+        if (cells == null) return java.util.List.of();
+        return cells.values().stream().map(tile ->
+                new Cell(tile.position().getX(), tile.position().getZ(), tile.soil())).toList();
+    }
+
     public static int totalCount(UUID owner) {
         Map<Long, SoilTile> tiles = SOILS.get(owner);
         return tiles == null ? 0 : tiles.size();

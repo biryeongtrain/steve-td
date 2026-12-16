@@ -23,6 +23,20 @@ class NetherAugmentsTest {
     }
 
     @Test
+    void combatCaptureRequiresFreshStateAndRespectsExplicitZeroOverride() {
+        var tower = tower(NetherTowers.T3_WITHER);
+        select(tower, NetherTower.BLOODLETTING);
+        var rows = tower.combatProfile();
+        assertEquals(22, rows.length);
+        assertEquals(.35, rows[0][2]);
+        assertEquals(0, rows[3][2]);
+        tower.recordNaturalHealthLoss(tower.currentMaxHealth() * .21);
+        assertThrows(IllegalStateException.class, tower::combatProfile);
+        tower.resetForRound(null);
+        assertArrayEquals(rows[0], tower.combatProfile()[0]);
+    }
+
+    @Test
     void bloodChargesPreserveOverflowUseOnePerBasicAttackAndReset() {
         NetherTower tower = tower(NetherTowers.T1_STRIDER);
         select(tower, NetherTower.BLOODLETTING);
@@ -87,10 +101,11 @@ class NetherAugmentsTest {
         select(tower, NetherTower.SECOND_PHASE);
         tower.onDamaged(null, null, 1000, 10, 0);
         tower.syncHealth(10);
-        assertEquals(9, tower.modifyIncomingDamage(null, null, 100));
-        assertEquals(9, tower.modifyIncomingDamageIgnoringReductions(null, null, 100));
-        for (int i = 0; i < 60; i++) {tower.tick(null);}
-        assertEquals(100, tower.modifyIncomingDamage(null, null, 100));
+        assertEquals(9, tower.limitHealthDamage(null, 100));
+        for (int i = 0; i < 59; i++) {tower.tick(null);}
+        assertEquals(Math.max(0, tower.health() - 1), tower.limitHealthDamage(null, 100));
+        tower.tick(null);
+        assertEquals(100, tower.limitHealthDamage(null, 100));
     }
 
     private static NetherTower tower(TowerType type) {

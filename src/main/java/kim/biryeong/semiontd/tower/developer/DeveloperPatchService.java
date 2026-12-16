@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.developer;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -170,13 +173,13 @@ public final class DeveloperPatchService {
     private static DeveloperBug applyCommittedPatch(PlayerLane lane, DeveloperTower tower,
                                                     DeveloperPatch patch, boolean hotfix, boolean superHotfix) {
         double step = patch.stepAmount(DeveloperTowerData.effectiveCount(tower, patch));
-        double amount = step * tower.patchEfficiency(lane);
-        if (hotfix) {
-            amount *= DeveloperBalance.hotfixScale(tower.type());
-            if (superHotfix) {
-                amount *= tower.augmentSnapshot().parameter(DeveloperAugments.SUPER_HOTFIX, "statMultiplier", 3);
-            }
-        }
+        double efficiency = tower.patchEfficiency(lane);
+        double hotfixScale = hotfix ? DeveloperBalance.hotfixScale(tower.type()) : 1.0;
+        double bonus = hotfix && superHotfix
+                ? tower.augmentSnapshot().parameter(DeveloperAugments.SUPER_HOTFIX, "statMultiplier", 3) : 1.0;
+        double amount = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DEV_PATCH,
+                () -> step * efficiency * hotfixScale * bonus, step, efficiency, hotfixScale, bonus)
+                : step * efficiency * hotfixScale * bonus;
 
         if (hotfix) {
             DeveloperTowerData.addActivePatch(tower, patch, amount);

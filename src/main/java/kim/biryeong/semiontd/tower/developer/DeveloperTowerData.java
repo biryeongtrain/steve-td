@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.developer;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -200,7 +203,11 @@ public final class DeveloperTowerData {
             tower.removeData(ACTIVE_COUNT.get(largest));
             return true;
         }
-        tower.setData(ACTIVE_AMOUNT.get(largest), Math.max(0.0, amount - amount / largestCount));
+        int count = largestCount;
+        double next = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DEV_DROP,
+                () -> Math.max(0.0, amount - amount / count), amount, count)
+                : Math.max(0.0, amount - amount / count);
+        tower.setData(ACTIVE_AMOUNT.get(largest), next);
         tower.setData(ACTIVE_COUNT.get(largest), largestCount - 1);
         return true;
     }

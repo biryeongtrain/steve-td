@@ -1,5 +1,317 @@
 {
   "towers": {
+    "adv_t1_pig_tower": {
+      "mineralCost": 40,
+      "maxHealth": 88.0,
+      "range": 2.0,
+      "damage": 6.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 65
+    },
+    "adv_t2_pig_tower": {
+      "mineralCost": 95,
+      "maxHealth": 165.0,
+      "range": 2.2,
+      "damage": 8.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 50
+    },
+    "adv_t3_pig_tower": {
+      "mineralCost": 150,
+      "maxHealth": 375.0,
+      "range": 2.5,
+      "damage": 17.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 45
+    },
+    "adv_t4_pig_leader_tower": {
+      "mineralCost": 350,
+      "maxHealth": 445.0,
+      "range": 2.5,
+      "damage": 21.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 35
+    },
+    "adv_t1_wolf_tower": {
+      "mineralCost": 50,
+      "maxHealth": 48.0,
+      "range": 4.0,
+      "damage": 7.0,
+      "attackIntervalTicks": 19,
+      "aggroPriority": 30
+    },
+    "adv_t2_wolf_dps_tower": {
+      "mineralCost": 90,
+      "maxHealth": 78.0,
+      "range": 5.0,
+      "damage": 13.0,
+      "attackIntervalTicks": 19,
+      "aggroPriority": 15
+    },
+    "adv_t3_wolf_dps_tower": {
+      "mineralCost": 180,
+      "maxHealth": 105.0,
+      "range": 6.0,
+      "damage": 22.0,
+      "attackIntervalTicks": 19,
+      "aggroPriority": 0
+    },
+    "adv_t4_wolf_leader_tower": {
+      "mineralCost": 400,
+      "maxHealth": 125.0,
+      "range": 6.5,
+      "damage": 26.0,
+      "attackIntervalTicks": 18,
+      "aggroPriority": -20
+    },
+    "adv_t1_rabbit_tower": {
+      "mineralCost": 50,
+      "maxHealth": 35.0,
+      "range": 5.0,
+      "damage": 7.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 15
+    },
+    "adv_t2_rabbit_tower": {
+      "mineralCost": 100,
+      "maxHealth": 62.0,
+      "range": 6.0,
+      "damage": 11.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 5
+    },
+    "adv_t3_rabbit_tower": {
+      "mineralCost": 200,
+      "maxHealth": 80.0,
+      "range": 7.0,
+      "damage": 15.0,
+      "attackIntervalTicks": 14,
+      "aggroPriority": -5
+    },
+    "adv_t4_rabbit_leader_tower": {
+      "mineralCost": 450,
+      "maxHealth": 100.0,
+      "range": 8.0,
+      "damage": 18.0,
+      "attackIntervalTicks": 13,
+      "aggroPriority": -20
+    },
+    "adv_t1_fox_tower": {
+      "mineralCost": 60,
+      "maxHealth": 48.0,
+      "range": 4.5,
+      "damage": 13.0,
+      "attackIntervalTicks": 19,
+      "aggroPriority": 25
+    },
+    "adv_t2_fox_tower": {
+      "mineralCost": 150,
+      "maxHealth": 70.0,
+      "range": 6.0,
+      "damage": 21.0,
+      "attackIntervalTicks": 16,
+      "aggroPriority": 10
+    },
+    "adv_t3_fox_tower": {
+      "mineralCost": 225,
+      "maxHealth": 92.0,
+      "range": 8.0,
+      "damage": 30.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 0
+    },
+    "adv_t4_fox_leader_tower": {
+      "mineralCost": 500,
+      "maxHealth": 115.0,
+      "range": 8.5,
+      "damage": 36.0,
+      "attackIntervalTicks": 11,
+      "aggroPriority": -20
+    },
+    "adv_t1_zombie_tower": {
+      "mineralCost": 40,
+      "maxHealth": 120.0,
+      "range": 2.5,
+      "damage": 7.0,
+      "attackIntervalTicks": 16,
+      "aggroPriority": 35
+    },
+    "adv_t2_zombie_tower": {
+      "mineralCost": 100,
+      "maxHealth": 260.0,
+      "range": 3.0,
+      "damage": 12.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 45
+    },
+    "adv_t3_zombie_tower": {
+      "mineralCost": 200,
+      "maxHealth": 400.0,
+      "range": 3.0,
+      "damage": 21.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 50
+    },
+    "adv_t1_skeleton_tower": {
+      "mineralCost": 40,
+      "maxHealth": 55.0,
+      "range": 4.0,
+      "damage": 6.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 10
+    },
+    "adv_t2_ranged_skeleton_tower": {
+      "mineralCost": 100,
+      "maxHealth": 65.0,
+      "range": 3.5,
+      "damage": 11.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 75
+    },
+    "adv_t2_melee_tower": {
+      "mineralCost": 110,
+      "maxHealth": 110.0,
+      "range": 2.0,
+      "damage": 12.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 90
+    },
+    "adv_t3_ranged_skeleton_tower": {
+      "mineralCost": 160,
+      "maxHealth": 105.0,
+      "range": 4.0,
+      "damage": 18.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 80
+    },
+    "adv_t3_melee_tower": {
+      "mineralCost": 180,
+      "maxHealth": 200.0,
+      "range": 2.5,
+      "damage": 18.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 100
+    },
+    "adv_t1_undead_animal_tower": {
+      "mineralCost": 80,
+      "maxHealth": 110.0,
+      "range": 3.0,
+      "damage": 10.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 5
+    },
+    "adv_t2_undead_animal_tower": {
+      "mineralCost": 150,
+      "maxHealth": 125.0,
+      "range": 4.0,
+      "damage": 18.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 5
+    },
+    "adv_queen": {
+      "mineralCost": 70,
+      "maxHealth": 78.0,
+      "range": 9.0,
+      "damage": 0.0,
+      "attackIntervalTicks": 110,
+      "aggroPriority": 1
+    },
+    "adv_queen_random_card_soldier": {
+      "mineralCost": 25,
+      "maxHealth": 50.0,
+      "range": 8.0,
+      "damage": 0.0,
+      "attackIntervalTicks": 10,
+      "aggroPriority": 0
+    },
+    "adv_queen_joker": {
+      "mineralCost": 0,
+      "maxHealth": 50.0,
+      "range": 7.0,
+      "damage": 0.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 0
+    },
+    "adv_insect_silverfish_t1": {
+      "mineralCost": 30,
+      "maxHealth": 100.0,
+      "range": 2.5,
+      "damage": 8.0,
+      "attackIntervalTicks": 15,
+      "aggroPriority": 40
+    },
+    "adv_insect_endermite_t2": {
+      "mineralCost": 75,
+      "maxHealth": 185.0,
+      "range": 2.7,
+      "damage": 15.0,
+      "attackIntervalTicks": 14,
+      "aggroPriority": 45
+    },
+    "adv_insect_endermite_t3": {
+      "mineralCost": 140,
+      "maxHealth": 280.0,
+      "range": 3.0,
+      "damage": 25.0,
+      "attackIntervalTicks": 12,
+      "aggroPriority": 50
+    },
+    "adv_insect_cave_spider_t1": {
+      "mineralCost": 40,
+      "maxHealth": 170.0,
+      "range": 2.4,
+      "damage": 5.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 85
+    },
+    "adv_insect_spider_t2": {
+      "mineralCost": 90,
+      "maxHealth": 310.0,
+      "range": 2.5,
+      "damage": 8.0,
+      "attackIntervalTicks": 19,
+      "aggroPriority": 105
+    },
+    "adv_insect_spider_t3": {
+      "mineralCost": 160,
+      "maxHealth": 500.0,
+      "range": 2.7,
+      "damage": 13.0,
+      "attackIntervalTicks": 17,
+      "aggroPriority": 120
+    },
+    "adv_insect_bee_t1": {
+      "mineralCost": 40,
+      "maxHealth": 60.0,
+      "range": 1.5,
+      "damage": 0.0,
+      "attackIntervalTicks": 16,
+      "aggroPriority": 0
+    },
+    "adv_insect_bee_t2": {
+      "mineralCost": 90,
+      "maxHealth": 100.0,
+      "range": 1.5,
+      "damage": 0.0,
+      "attackIntervalTicks": 13,
+      "aggroPriority": 0
+    },
+    "adv_insect_bee_t3": {
+      "mineralCost": 170,
+      "maxHealth": 145.0,
+      "range": 1.5,
+      "damage": 0.0,
+      "attackIntervalTicks": 10,
+      "aggroPriority": 0
+    },
+    "adv_insect_spawner": {
+      "mineralCost": 45,
+      "maxHealth": 320.0,
+      "range": 0.0,
+      "damage": 0.0,
+      "attackIntervalTicks": 20,
+      "aggroPriority": 10
+    },
     "augment_folding_barricade": {
       "mineralCost": 160,
       "maxHealth": 300.0,
@@ -4252,6 +4564,31 @@
     }
   },
   "upgradeCosts": {
+    "adv_t1_pig_tower->adv_t2_pig_tower": 95,
+    "adv_t2_pig_tower->adv_t3_pig_tower": 150,
+    "adv_t3_pig_tower->adv_t4_pig_leader_tower": 350,
+    "adv_t1_wolf_tower->adv_t2_wolf_dps_tower": 90,
+    "adv_t2_wolf_dps_tower->adv_t3_wolf_dps_tower": 180,
+    "adv_t3_wolf_dps_tower->adv_t4_wolf_leader_tower": 400,
+    "adv_t1_rabbit_tower->adv_t2_rabbit_tower": 100,
+    "adv_t2_rabbit_tower->adv_t3_rabbit_tower": 200,
+    "adv_t3_rabbit_tower->adv_t4_rabbit_leader_tower": 450,
+    "adv_t1_fox_tower->adv_t2_fox_tower": 150,
+    "adv_t2_fox_tower->adv_t3_fox_tower": 225,
+    "adv_t3_fox_tower->adv_t4_fox_leader_tower": 500,
+    "adv_t1_zombie_tower->adv_t2_zombie_tower": 100,
+    "adv_t2_zombie_tower->adv_t3_zombie_tower": 200,
+    "adv_t1_skeleton_tower->adv_t2_ranged_skeleton_tower": 100,
+    "adv_t1_skeleton_tower->adv_t2_melee_tower": 110,
+    "adv_t2_ranged_skeleton_tower->adv_t3_ranged_skeleton_tower": 160,
+    "adv_t2_melee_tower->adv_t3_melee_tower": 180,
+    "adv_t1_undead_animal_tower->adv_t2_undead_animal_tower": 150,
+    "adv_insect_silverfish_t1->adv_insect_endermite_t2": 75,
+    "adv_insect_endermite_t2->adv_insect_endermite_t3": 140,
+    "adv_insect_cave_spider_t1->adv_insect_spider_t2": 90,
+    "adv_insect_spider_t2->adv_insect_spider_t3": 160,
+    "adv_insect_bee_t1->adv_insect_bee_t2": 90,
+    "adv_insect_bee_t2->adv_insect_bee_t3": 170,
     "villager_splash_t1->villager_splash_t2": 80,
     "villager_splash_t2->villager_splash_t3": 150,
     "t1_golem_tower->t2_golem_tower": 100,
@@ -4724,6 +5061,298 @@
     "pirate_deep_anchor->pirate_ancient_anchor": 1200
   },
   "abilities": {
+    "adv_animal_global": {
+      "fullStackSurvivorMultiplier": 2.0
+    },
+    "adv_t1_pig_tower": {
+      "damagePerStack": 2.5,
+      "maxStacks": 2.0,
+      "healthPerStack": 12.0
+    },
+    "adv_t2_pig_tower": {
+      "damagePerStack": 5.0,
+      "healthPerStack": 25.0,
+      "maxStacks": 2.0,
+      "damageReduction": 0.1
+    },
+    "adv_t3_pig_tower": {
+      "damagePerStack": 12.0,
+      "splashRadius": 1.0,
+      "healthPerStack": 70.0,
+      "maxStacks": 2.0,
+      "damageReduction": 0.3,
+      "splashDamageRatio": 0.5
+    },
+    "adv_t4_pig_leader_tower": {
+      "maxStacks": 2.0,
+      "healthPerStack": 75.0,
+      "damagePerStack": 13.0,
+      "damageReduction": 0.3,
+      "splashRadius": 1.0,
+      "splashDamageRatio": 0.5,
+      "leaderMaxHealthBonus": 0.15,
+      "leaderDamageReductionBonus": 0.05
+    },
+    "adv_t1_wolf_tower": {
+      "intervalReductionPerStack": 1.25,
+      "damagePerStack": 2.0,
+      "maxStacks": 4.0
+    },
+    "adv_t2_wolf_dps_tower": {
+      "damagePerStack": 4.0,
+      "splashRadius": 1.25,
+      "intervalReductionPerStack": 1.25,
+      "maxStacks": 4.0,
+      "maxStackExtraIntervalReduction": 3.0,
+      "splashDamageRatio": 0.5
+    },
+    "adv_t3_wolf_dps_tower": {
+      "splashRadius": 2.0,
+      "maxStackDamageBonus": 5.0,
+      "maxStacks": 4.0,
+      "maxStackExtraIntervalReduction": 5.0,
+      "splashDamageRatio": 0.75,
+      "intervalReductionPerStack": 1.25,
+      "damagePerStack": 7.0
+    },
+    "adv_t4_wolf_leader_tower": {
+      "maxStacks": 4.0,
+      "damagePerStack": 8.0,
+      "intervalReductionPerStack": 1.25,
+      "splashRadius": 2.0,
+      "splashDamageRatio": 0.75,
+      "maxStackExtraIntervalReduction": 5.0,
+      "maxStackDamageBonus": 5.0,
+      "leaderAttackIntervalReductionTicks": 1.0,
+      "leaderSplashDamageRatioBonus": 0.1
+    },
+    "adv_t1_rabbit_tower": {
+      "maxStacks": 4.0,
+      "damagePerStack": 2.5
+    },
+    "adv_t2_rabbit_tower": {
+      "damagePerStack": 5.0,
+      "maxStacks": 4.0,
+      "maxStackExtraIntervalReduction": 5.0
+    },
+    "adv_t3_rabbit_tower": {
+      "maxStackExtraIntervalReduction": 5.0,
+      "damagePerStack": 8.0,
+      "maxStacks": 4.0,
+      "extraAttackDamageRatio": 1.5
+    },
+    "adv_t4_rabbit_leader_tower": {
+      "maxStacks": 4.0,
+      "damagePerStack": 9.0,
+      "maxStackExtraIntervalReduction": 5.0,
+      "extraAttackDamageRatio": 1.5,
+      "leaderDamageBonus": 0.08,
+      "leaderRangeBonus": 1.0
+    },
+    "adv_t1_fox_tower": {
+      "executeDamageBonusPerStack": 0.2,
+      "executeHealthThreshold": 0.3,
+      "maxStacks": 4.0,
+      "executeDamageBonusRatio": 0.5,
+      "executeThresholdPerStack": 0.02,
+      "maxExecuteHealthThreshold": 0.4,
+      "killBonusDamage": 0.1,
+      "killBonusDamageCap": 10.0
+    },
+    "adv_t2_fox_tower": {
+      "executeDamageBonusPerStack": 0.22,
+      "executeHealthThreshold": 0.35,
+      "maxStacks": 4.0,
+      "executeDamageBonusRatio": 0.5,
+      "executeThresholdPerStack": 0.025,
+      "maxExecuteHealthThreshold": 0.5,
+      "killBonusDamage": 0.2,
+      "killBonusDamageCap": 20.0
+    },
+    "adv_t3_fox_tower": {
+      "executeDamageBonusPerStack": 0.24,
+      "executeHealthThreshold": 0.4,
+      "maxStacks": 4.0,
+      "executeDamageBonusRatio": 0.75,
+      "executeThresholdPerStack": 0.04,
+      "maxExecuteHealthThreshold": 0.6,
+      "killBonusDamage": 0.4,
+      "killBonusDamageCap": 40.0
+    },
+    "adv_t4_fox_leader_tower": {
+      "maxStacks": 4.0,
+      "executeHealthThreshold": 0.4,
+      "executeThresholdPerStack": 0.04,
+      "maxExecuteHealthThreshold": 0.6,
+      "executeDamageBonusRatio": 0.75,
+      "executeDamageBonusPerStack": 0.25,
+      "killBonusDamage": 0.4,
+      "killBonusDamageCap": 40.0,
+      "leaderExecuteThresholdBonus": 0.05,
+      "leaderExecuteThresholdCap": 0.65,
+      "leaderExecuteDamageBonus": 0.25
+    },
+    "adv_t1_zombie_tower": {
+      "killDamageBoost": 2.0,
+      "damageBoostTicks": 100.0,
+      "lifeStealRatio": 0.2
+    },
+    "adv_t2_zombie_tower": {
+      "damageBoostTicks": 100.0,
+      "thornHealPerHit": 2.0,
+      "damageBoostOnHit": 2.5,
+      "thornRadius": 3.0,
+      "lifeStealRatio": 0.25,
+      "thornCooldownTicks": 80.0
+    },
+    "adv_t3_zombie_tower": {
+      "lifeStealRatio": 0.4,
+      "thornRadius": 4.0,
+      "thornCooldownTicks": 50.0,
+      "thornHealPerHit": 2.0,
+      "damageBoostOnHit": 8.0,
+      "damageBoostTicks": 100.0,
+      "lastStandTicks": 40.0
+    },
+    "adv_t2_ranged_skeleton_tower": {
+      "extraTargets": 1.0,
+      "lifeStealRatio": 0.1,
+      "extraTargetRangeBonus": 2.0,
+      "legacyRadius": 6.0,
+      "legacyBonus": 0.04,
+      "legacyHorseAttack": 5.25
+    },
+    "adv_t2_melee_tower": {
+      "splashRadius": 1.25,
+      "splashDamageRatio": 0.6,
+      "lifeStealRatio": 0.07,
+      "legacyRadius": 5.0,
+      "legacyBonus": 0.06,
+      "legacyDrownedHealth": 25.0
+    },
+    "adv_t3_ranged_skeleton_tower": {
+      "extraTargets": 2.0,
+      "lifeStealRatio": 0.2,
+      "extraTargetRangeBonus": 2.0,
+      "legacyRadius": 6.0,
+      "legacyBonus": 0.08,
+      "legacyHorseAttack": 10.5
+    },
+    "adv_t3_melee_tower": {
+      "splashRadius": 1.75,
+      "splashDamageRatio": 0.75,
+      "lifeStealRatio": 0.125,
+      "legacyRadius": 5.0,
+      "legacyBonus": 0.12,
+      "legacyDrownedHealth": 50.0
+    },
+    "adv_t1_undead_animal_tower": {
+      "radius": 4.0,
+      "debuffDurationTicks": 40.0,
+      "attackDamageReduction": 0.1,
+      "scanIntervalTicks": 100.0
+    },
+    "adv_t2_undead_animal_tower": {
+      "debuffDurationTicks": 40.0,
+      "radius": 4.0,
+      "scanIntervalTicks": 100.0,
+      "attackDamageReduction": 0.2,
+      "towerDamageTakenBonus": 0.1,
+      "legacySplashRadius": 2.5,
+      "legacySplashTargets": 2.0,
+      "legacySplashMaxRatio": 0.96
+    },
+    "adv_insect_cave_spider_t1": {
+      "damageReduction": 0.08
+    },
+    "adv_insect_spider_t2": {
+      "damageReduction": 0.16
+    },
+    "adv_insect_spider_t3": {
+      "damageReduction": 0.25
+    },
+    "adv_insect_spawner": {
+      "reviveRadius": 6.0
+    },
+    "adv_undead_global": {
+      "attackCap": 0.64,
+      "healthCap": 0.96,
+      "horseAttackCap": 84.0,
+      "drownedHealthCap": 400.0
+    },
+    "adv_insect_global": {
+      "reviveIncrementTicks": 40.0,
+      "reviveBaseTicks": 80.0,
+      "radiusVfxIntervalTicks": 80.0,
+      "beeReviveBaseTicks": 40.0,
+      "beeReviveIncrementTicks": 30.0,
+      "deathExplosionHealthRatio": 0.5,
+      "deathExplosionRadius": 3.0,
+      "tier1DeathExplosionHealthRatio": 0.25,
+      "tier2DeathExplosionHealthRatio": 0.4,
+      "tier1DeathExplosionRadius": 2.0,
+      "contactDetonationRange": 1.5,
+      "initialHealthRatio": 0.8,
+      "healthPerRevival": 0.3
+    },
+    "adv_queen_global": {
+      "shrinkFactorPerPoint": 0.98,
+      "minimumStatScale": 0.2,
+      "minimumVisualScale": 0.5,
+      "queenShrinkPoints": 7.0,
+      "cardShrinkPoints": 0.75,
+      "cardDeathShrinkPoints": 1.5,
+      "cardDeathRadius": 3.0,
+      "heartHealIntervalTicks": 60.0,
+      "heartHealAmount": 12.0,
+      "heartHealRadius": 5.0,
+      "clubDamageReduction": 0.15,
+      "pokerDamageReductionCap": 0.4,
+      "cardSplashRadius": 2.0,
+      "cardSplashExtraTargets": 5.0,
+      "spadeRadius": 2.5,
+      "spadeExtraTargets": 5.0,
+      "giantChargeTicks": 400.0,
+      "giantAccelerationRadius": 6.0,
+      "giantAccelerationMemoryTicks": 40.0,
+      "giantExecutionVisualShrink": 0.2,
+      "giantInitialExecutionHealth": 5.0,
+      "giantExecutionGrowthRatio": 0.05,
+      "giantGrowthTargetCapMultiplier": 2.0,
+      "queenMaxHealthPerRound": 8.0,
+      "queenPokerHealthBonusCap": 3.0,
+      "cardPokerFlatHealthBonusCap": 250.0,
+      "giantContactRadius": 4.0,
+      "giantSpeed": 0.65,
+      "giantSlow": 0.55,
+      "giantSlowTicks": 40.0,
+      "rangeVfxIntervalTicks": 80.0,
+      "card.heart.maxHealth": 70.0,
+      "card.heart.range": 6.0,
+      "card.heart.intervalTicks": 18.0,
+      "card.heart.aggro": 55.0,
+      "card.diamond.maxHealth": 50.0,
+      "card.diamond.range": 8.0,
+      "card.diamond.intervalTicks": 10.0,
+      "card.diamond.aggro": 45.0,
+      "card.club.maxHealth": 140.0,
+      "card.club.range": 2.5,
+      "card.club.intervalTicks": 24.0,
+      "card.club.aggro": 110.0,
+      "card.spade.maxHealth": 85.0,
+      "card.spade.range": 3.0,
+      "card.spade.intervalTicks": 17.0,
+      "card.spade.aggro": 80.0,
+      "jokerBonusCap": 0.4,
+      "low6": 1.0,
+      "low7": 0.65,
+      "low8": 0.4,
+      "low9": 0.25,
+      "low10": 0.15,
+      "low11": 0.1,
+      "low12": 0.05,
+      "low13": 0.05
+    },
     "pirate_admiral": { "spendThreshold": 200.0, "paybackLow": 50.0, "paybackHigh": 75.0, "maxHealthBonusLow": 2.0, "maxHealthBonusHigh": 4.0, "damageBonus": 0.5, "effectCount": 1.0 },
     "pirate_golden_admiral": { "effectCount": 2.0 },
     "pirate_deckhand": { "incomeMin": 1.0, "incomeMax": 3.0, "openingDamageBonus": 0.5, "openingDamageTicks": 120.0 },
@@ -7866,6 +8495,7 @@
     "builder_blueprint": {
       "priceScale": 16.5,
       "priceExponent": 1.6,
+      "baseDiscountRatio": 0.25,
       "earlyDiscountRatio": 0.3,
       "earlyDiscountFullPrice": 150.0,
       "earlyDiscountEndPrice": 350.0,

@@ -106,7 +106,7 @@ public final class OceanAugmentsGameTest {
         }
     }
 
-    private static PlayerLane lane(GameTestHelper context, UUID owner, String... cards) {
+    static PlayerLane lane(GameTestHelper context, UUID owner, String... cards) {
         BlockPos min = context.absolutePos(new BlockPos(0, 1, 0));
         BlockPos max = context.absolutePos(new BlockPos(7, 6, 7));
         LaneRegionLayout layout = new LaneRegionLayout(1, Vec3.atCenterOf(min), List.of(Vec3.atCenterOf(max)),
@@ -119,7 +119,7 @@ public final class OceanAugmentsGameTest {
         return lane;
     }
 
-    private static GridPosition position(GameTestHelper context, int x, int z) {
+    static GridPosition position(GameTestHelper context, int x, int z) {
         BlockPos block = context.absolutePos(new BlockPos(x, 2, z));
         context.getLevel().setBlock(block, Blocks.STONE.defaultBlockState(), 3);
         context.getLevel().setBlock(block.above(), Blocks.AIR.defaultBlockState(), 3);
@@ -128,8 +128,15 @@ public final class OceanAugmentsGameTest {
     }
 
     private static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position, int laneId) {
-        Monster runtime = new Monster("ocean-augment-target", TeamId.RED, laneId, Optional.empty(), Optional.empty(),
-                2000, 1, 0, AttackKind.MELEE, "minecraft:zombie", null, DamageType.PHYSICAL, 0,
+        return target(context, lane, position, laneId, 2000, false);
+    }
+
+    static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position, int laneId,
+                                      double hp, boolean income) {
+        Monster runtime = new Monster("ocean-augment-target", TeamId.RED, laneId,
+                income ? Optional.of(new UUID(27, 0)) : Optional.empty(),
+                income ? Optional.of(TeamId.BLUE) : Optional.empty(),
+                hp, 1, 0, AttackKind.MELEE, "minecraft:zombie", null, DamageType.PHYSICAL, 0,
                 null, List.of(), 1L);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(runtime, lane.laneLayout());

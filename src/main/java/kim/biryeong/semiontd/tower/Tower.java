@@ -1,5 +1,9 @@
 package kim.biryeong.semiontd.tower;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TowerActions;
+
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.augment.AugmentSnapshot;
@@ -186,7 +190,11 @@ public abstract class Tower {
     }
 
     public final double currentMaxHealth() {
-        return builderCurrentMaxHealth() * (1.0 + AugmentCombat.maxHealthBonus(this));
+        return applyAugmentMaxHealth(builderCurrentMaxHealth());
+    }
+
+    protected final double applyAugmentMaxHealth(double builderMaxHealth) {
+        return builderMaxHealth * (1.0 + AugmentCombat.maxHealthBonus(this));
     }
 
     protected double builderCurrentMaxHealth() {
@@ -675,6 +683,11 @@ public abstract class Tower {
         return false;
     }
 
+    /** Cap the final hit, including fixed damage, before HP loss and damage accounting. */
+    public double limitHealthDamage(SemionTowerEntity entity, double damage) {
+        return damage;
+    }
+
     /** Called after all damage reductions, immediately before health is lost. */
     public boolean preventLethalDamage(SemionTowerEntity source, DamageSource damageSource, double finalHealthDamage) {
         return false;
@@ -783,7 +796,10 @@ public abstract class Tower {
         boolean converted = source != null && source.convertsDamageToAttackSpeed();
         double globalBonus = converted ? 0.0 : AugmentCombat.damageBonus(this, source);
         double primaryBonus = converted ? 0.0 : AugmentCombat.primaryDamageBonus(this, target);
-        double outgoing = builderOutgoing * Math.max(0.0, 1.0 + globalBonus + primaryBonus);
+        double outgoing = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.AUGMENT, () -> builderOutgoing * Math.max(0.0, 1.0 + globalBonus + primaryBonus),
+                        builderOutgoing, globalBonus, primaryBonus)
+                : builderOutgoing * Math.max(0.0, 1.0 + globalBonus + primaryBonus);
         DamageResult result = damageResolvedBasicAttackTargetResult(source, target, outgoing);
         return new DamageResult(result.killed(), result.dealtDamage(), result.outgoingDamage(),
                 result.healthDamageAttempted(), result.healthBeforeHit(), builderOutgoing * Math.max(0.0, 1.0 + globalBonus));
@@ -1125,11 +1141,16 @@ public abstract class Tower {
     }
 
     public void tick(PlayerLane lane) {
-        if (health <= 0.0 || SuccubusDreams.isAsleep(this)) {
-            return;
-        }
-        if (cooldownTicks > 0) {
-            cooldownTicks--;
+        long action = CombatRuntime.enabled()
+                ? CombatRuntime.actions().take(this, lane, cooldownTicks) : TowerActions.FALLBACK;
+        if (action == TowerActions.FALLBACK) {
+            if (health <= 0.0 || SuccubusDreams.isAsleep(this)) return;
+            if (cooldownTicks > 0) {
+                cooldownTicks--;
+                return;
+            }
+        } else if (action >= 0) {
+            cooldownTicks = (int) action;
             return;
         }
 
@@ -1145,7 +1166,7 @@ public abstract class Tower {
         }
     }
 
-    protected final int cooldownTicksRemaining() {
+    public final int cooldownTicksRemaining() {
         return cooldownTicks;
     }
 

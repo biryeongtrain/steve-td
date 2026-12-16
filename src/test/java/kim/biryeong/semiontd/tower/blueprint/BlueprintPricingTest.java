@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.UUID;
 import java.util.Map;
+import kim.biryeong.semiontd.config.EconomyConfig;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.DamageType;
@@ -45,17 +46,30 @@ class BlueprintPricingTest {
     }
 
     @Test
+    void startingBudgetBuysThreeBasicDesignsAndTheDiscountIsConfigurable() {
+        BlueprintStats basic = new BlueprintDraft().stats();
+        assertEquals(50, BlueprintPricing.price(basic));
+        assertEquals(3, EconomyConfig.defaultConfig().startingDiamond() / BlueprintPricing.price(basic));
+        assertEquals(375, BlueprintPricing.discountedPrice(500));
+        TowerBalanceRuntime.apply(summonConfig(Map.of("baseDiscountRatio", 0.0)));
+        assertEquals(65, BlueprintPricing.price(basic));
+        assertEquals(500, BlueprintPricing.discountedPrice(500));
+        assertThrows(IllegalArgumentException.class, () ->
+                TowerBalanceRuntime.apply(summonConfig(Map.of("baseDiscountRatio", 1.1))));
+    }
+
+    @Test
     void earlyDesignsDiscountTheMedianBasedPrice() {
         // 기존 빌더 타워 가격대별 중앙값: 가격 50·130·260 → 체력 88·140·200, 초당 피해 8·16.7·26.7, 사거리 5.5·6.25·7.
-        assertEquals(30, BlueprintPricing.price(stats(88, 8.0, 5.5)));
-        assertEquals(95, BlueprintPricing.price(stats(140, 16.7, 6.25)));
-        assertEquals(270, BlueprintPricing.price(stats(200, 26.7, 7.0)));
+        assertEquals(25, BlueprintPricing.price(stats(88, 8.0, 5.5)));
+        assertEquals(70, BlueprintPricing.price(stats(140, 16.7, 6.25)));
+        assertEquals(205, BlueprintPricing.price(stats(200, 26.7, 7.0)));
     }
 
     @Test
     void discountTapersWithoutPriceInversionsAndPreservesRoundingAndMinimum() {
         long[] original = {10, 50, 95, 130, 150, 200, 250, 300, 350, 500};
-        long[] expected = {10, 35, 65, 90, 105, 155, 215, 280, 350, 500};
+        long[] expected = {10, 25, 50, 70, 80, 115, 160, 210, 265, 375};
         for (int i = 0; i < original.length; i++) {
             assertEquals(expected[i], BlueprintPricing.discountedPrice(original[i]));
         }
@@ -63,12 +77,12 @@ class BlueprintPricingTest {
         for (long price = 10; price <= 1000; price += 5) {
             long discounted = BlueprintPricing.discountedPrice(price);
             assertTrue(discounted >= previous && discounted >= 10 && discounted % 5 == 0);
-            if (price >= 350) assertEquals(price, discounted);
+            if (price >= 350) assertEquals(Math.round(price * .75 / 5) * 5, discounted);
             previous = discounted;
         }
-        assertEquals(65, BlueprintPricing.price(stats(150, 10, 6)));
+        assertEquals(50, BlueprintPricing.price(stats(150, 10, 6)));
         TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 0.0)));
-        assertEquals(95, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
+        assertEquals(70, BlueprintPricing.price(stats(150, 10, 6)), "Disabling the early discount retains the base discount.");
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 1.1))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountEndPrice", 150.0))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountFullPrice", 400.0))));
@@ -143,6 +157,27 @@ class BlueprintPricingTest {
         assertEquals(BlueprintStates.Result.INVALID_STATS, BlueprintStates.create(OWNER, "a", stats(120, 12.0, 30.0), visual).result());
         assertEquals(BlueprintStates.Result.UNKNOWN_VISUAL, BlueprintStates.create(OWNER, "a", stats(120, 12.0, 7.0), "no_such_tower").result());
         assertTrue(BlueprintVisuals.options().stream().noneMatch(option -> BlueprintTowers.isBlueprintId(option.sourceTowerId())));
+    }
+
+    @Test
+    void invisibleOverlaySourcesAreRejectedButSavedDesignsKeepTheirStatsAndPrice() {
+        String hidden = "ocean_water_t1";
+        var legacy = BlueprintDesign.of("물 타워", new BlueprintDraft().stats(), hidden);
+        assertTrue(BlueprintVisuals.options().stream().noneMatch(option -> option.sourceTowerId().equals(hidden)));
+        assertTrue(BlueprintVisuals.find(hidden).isEmpty());
+        assertTrue(BlueprintLibrary.check(OWNER, legacy).isPresent());
+        assertEquals(BlueprintStates.Result.UNKNOWN_VISUAL, BlueprintStates.create(OWNER, legacy.name(), legacy.stats(), hidden).result());
+        BlueprintLibrary.load(OWNER, java.util.List.of(legacy));
+        try {
+            assertTrue(BlueprintLibrary.installForMatch(OWNER).isEmpty());
+            var installed = BlueprintStates.of(OWNER).getFirst();
+            assertEquals(legacy.stats(), installed.stats());
+            assertEquals(50, installed.price());
+            assertEquals(BlueprintVisuals.find(installed.visualSourceId()).orElseThrow().visual(), installed.visual());
+            assertEquals(hidden, BlueprintLibrary.designs(OWNER).getFirst().visualSourceId());
+        } finally {
+            BlueprintLibrary.forget(OWNER);
+        }
     }
 
     @Test
@@ -285,8 +320,8 @@ class BlueprintPricingTest {
     @Test
     void summonsPayForBaseHealthAndDamageButNotInheritedModules() {
         BlueprintStats plain = stats(300, 0, 6);
-        assertEquals(80, BlueprintPricing.price(plain));
-        long[] expected = {145, 215, 240};
+        assertEquals(60, BlueprintPricing.price(plain));
+        long[] expected = {110, 160, 180};
         double[] powerRatios = {0.35, 0.60, 0.675};
         for (int level = 1; level <= 3; level++) {
             BlueprintStats summoned = plain.withModules(Map.of(BlueprintModule.SUMMON, level), BlueprintTargetPriority.FIRST);

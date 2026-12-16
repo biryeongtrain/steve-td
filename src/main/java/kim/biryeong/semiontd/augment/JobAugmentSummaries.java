@@ -140,6 +140,8 @@ final class JobAugmentSummaries {
                     "붉은 여왕 반경 {radius}블록 내 카드병정의 공격 속도 +{attackSpeedBonus:percent}";
             case "job_queen_towers_g2" ->
                     "무료 조커 {tickets}기 배치권. 최적 족보 적용, 같은 줄 카드병정 공격 속도 +{attackSpeedBonus:percent}";
+            case "job_queen_adv_towers_g1" ->
+                    "무료 조커 {tickets}기 배치권. 작은 패에 가장 유리한 수를 대신합니다.";
             case "job_queen_towers_p" ->
                     "자이언트가 경로 끝에서 돌아오며 적마다 다시 접촉해 처형 시도";
             case "job_atlantis_towers_s" ->

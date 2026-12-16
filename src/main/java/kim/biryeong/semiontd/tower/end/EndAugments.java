@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -148,6 +150,15 @@ final class EndAugments {
 
     static boolean inBreath(Vec3 origin, Vec3 direction, Vec3 target, double length, double width) {
         Vec3 offset = target.subtract(origin).multiply(1, 0, 1);
+        if (CombatRuntime.enabled() && direction.y == 0) {
+            return CombatRuntime.decide(CombatRule.END_BREATH,
+                    () -> inside(offset, direction, length, width) ? 1 : 0,
+                    offset.x, offset.z, direction.x, direction.z, length, width) != 0;
+        }
+        return inside(offset, direction, length, width);
+    }
+
+    private static boolean inside(Vec3 offset, Vec3 direction, double length, double width) {
         double forward = offset.dot(direction);
         double sideways = offset.x * direction.z - offset.z * direction.x;
         return direction.lengthSqr() > 0 && forward >= 0 && forward <= length && Math.abs(sideways) <= width / 2;

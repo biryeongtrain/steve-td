@@ -66,7 +66,8 @@ public final class BlueprintLibrary {
         BlueprintStates.clear(owner);
         List<String> skipped = new ArrayList<>();
         for (BlueprintDesign design : designs(owner)) {
-            BlueprintStates.Creation creation = BlueprintStates.create(owner, design.name(), design.stats(), design.visualSourceId());
+            BlueprintStates.Creation creation = BlueprintStates.create(owner, design.name(), design.stats(),
+                    BlueprintVisuals.savedSourceId(design.visualSourceId()));
             if (!creation.success()) {
                 skipped.add(design.name() + ": " + creation.message());
             }

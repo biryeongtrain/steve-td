@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.config;
 
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.gamble.GamblePoker;
 import static kim.biryeong.semiontd.tower.end.EndAbilityKey.*;
 
@@ -933,6 +934,13 @@ public record TowerBalanceConfig(
         putFrostAbilities(abilities);
         putPetAbilities(abilities);
         putPirateAbilities(abilities);
+        for (AdvTowers entry : AdvTowers.values()) {
+            addTower(towers, entry.type());
+            if (entry.previous() != null) {
+                putUpgrade(upgradeCosts, entry.previous().type(), entry.type().id(), entry.type().mineralCost());
+            }
+        }
+        AdvTowerBalance.addAbilities(abilities);
 
         TowerBalanceConfig fallback = new TowerBalanceConfig(
                 towers,
@@ -1528,6 +1536,7 @@ public record TowerBalanceConfig(
         putAbilities(abilities, kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID, Map.ofEntries(
                 Map.entry("priceScale", 16.5),
                 Map.entry("priceExponent", 1.6),
+                Map.entry("baseDiscountRatio", 0.25),
                 Map.entry("earlyDiscountRatio", 0.30),
                 Map.entry("earlyDiscountFullPrice", 150.0),
                 Map.entry("earlyDiscountEndPrice", 350.0),
@@ -2007,9 +2016,26 @@ public record TowerBalanceConfig(
         }
         validateMageBalance();
         validateEngineerBalance();
-        validateInsectBalance();
+        validateInsectBalance(false);
+        validateInsectBalance(true);
+        validateAtLeast("adv_animal_global", 2.0, "fullStackSurvivorMultiplier");
+        validateRatios("adv_undead_global", "attackCap", "healthCap");
+        for (AdvTowers unit : AdvTowers.values()) {
+            String id = unit.type().id();
+            if (unit.family() == AdvTowers.Family.ANIMAL) {
+                validateIntegral(id, false, "maxStacks");
+                validatePositive(id, "maxStacks");
+                validateRatios(id, "damageReduction", "leaderDamageReductionBonus", "executeHealthThreshold",
+                        "maxExecuteHealthThreshold", "leaderExecuteThresholdCap");
+            } else if (unit.family() == AdvTowers.Family.UNDEAD) {
+                validatePositive(id, "legacyRadius", "legacySplashRadius");
+                validateRatios(id, "legacyBonus", "legacySplashMaxRatio");
+                validateIntegral(id, false, "legacySplashTargets");
+            }
+        }
         validateFutureAgencyBalance();
-        validateQueenBalance();
+        validateQueenBalance(false);
+        validateQueenBalance(true);
         validateHeroPartyBalance();
         validateAtlantisAbilities();
         validatePlantAbilities();
@@ -2023,7 +2049,7 @@ public record TowerBalanceConfig(
         validateFrostAbilities();
         validatePetAbilities();
         String blueprint = kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID;
-        validateRatios(blueprint, "earlyDiscountRatio");
+        validateRatios(blueprint, "baseDiscountRatio", "earlyDiscountRatio");
         validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice");
         if (ability(blueprint, "earlyDiscountEndPrice", 350.0)
                 <= ability(blueprint, "earlyDiscountFullPrice", 150.0)) {
@@ -3852,8 +3878,8 @@ public record TowerBalanceConfig(
         putAbilities(abilities, QueenBalance.GLOBAL_ID, values);
     }
 
-    private void validateQueenBalance() {
-        Map<String, Double> values = abilities.get(QueenBalance.GLOBAL_ID);
+    private void validateQueenBalance(boolean advanced) {
+        Map<String, Double> values = abilities.get(advanced ? QueenBalance.ADV_ID : QueenBalance.GLOBAL_ID);
         if (values == null) return;
         values.forEach((key, value) -> {
             if (value == null || !Double.isFinite(value) || value < 0.0) {
@@ -3895,14 +3921,26 @@ public record TowerBalanceConfig(
                 throw new IllegalArgumentException("Queen value must be positive: " + key);
             }
         }
-        double previousHandBonus = -1.0;
-        for (PokerHand hand : PokerHand.values()) {
-            String key = "hand." + hand.name().toLowerCase();
-            double value = values.getOrDefault(key, -1.0);
-            if (value < 0.0 || value > 1.0 || value < previousHandBonus) {
-                throw new IllegalArgumentException("Queen poker bonuses must be ordered ratios: " + key);
+        if (advanced) {
+            validateRatios(QueenBalance.ADV_ID, "jokerBonusCap");
+            double previous = 1.0;
+            for (int rank = 6; rank <= 13; rank++) {
+                double bonus = values.getOrDefault("low" + rank, -1.0);
+                if (bonus < 0 || bonus > previous) {
+                    throw new IllegalArgumentException("Queen ADV low hand bonuses must decrease as ranks rise.");
+                }
+                previous = bonus;
             }
-            previousHandBonus = value;
+        } else {
+            double previousHandBonus = -1.0;
+            for (PokerHand hand : PokerHand.values()) {
+                String key = "hand." + hand.name().toLowerCase();
+                double value = values.getOrDefault(key, -1.0);
+                if (value < 0.0 || value > 1.0 || value < previousHandBonus) {
+                    throw new IllegalArgumentException("Queen poker bonuses must be ordered ratios: " + key);
+                }
+                previousHandBonus = value;
+            }
         }
         if (values.getOrDefault("spadeRadius", 0.0) < values.getOrDefault("cardSplashRadius", 0.0)
                 || values.getOrDefault("spadeExtraTargets", 0.0) < values.getOrDefault("cardSplashExtraTargets", 0.0)) {
@@ -4201,9 +4239,18 @@ public record TowerBalanceConfig(
         }
     }
 
-    private void validateInsectBalance() {
-        Map<String, Double> global = abilities.get(InsectBalance.GLOBAL_ID);
-        if (global != null) {
+    private void validateInsectBalance(boolean advanced) {
+        String globalId = advanced ? InsectBalance.ADV_ID : InsectBalance.GLOBAL_ID;
+        Map<String, Double> global = abilities.get(globalId);
+        if (advanced && global != null) {
+            validatePositive(globalId, "reviveBaseTicks", "reviveIncrementTicks", "beeReviveBaseTicks",
+                    "beeReviveIncrementTicks", "initialHealthRatio", "healthPerRevival", "contactDetonationRange",
+                    "radiusVfxIntervalTicks", "deathExplosionRadius", "tier1DeathExplosionRadius");
+            validateIntegral(globalId, false, "reviveBaseTicks", "reviveIncrementTicks", "beeReviveBaseTicks",
+                    "beeReviveIncrementTicks", "radiusVfxIntervalTicks");
+            validateRatios(globalId, "initialHealthRatio", "healthPerRevival", "deathExplosionHealthRatio",
+                    "tier1DeathExplosionHealthRatio", "tier2DeathExplosionHealthRatio");
+        } else if (global != null) {
             validateEngineerValues(InsectBalance.GLOBAL_ID, global);
             requireEngineerPositive(global,
                     "freshPowerMultiplier", "freshPowerScale", "reviveBaseTicks", "reviveIncrementTicks",
@@ -4223,14 +4270,16 @@ public record TowerBalanceConfig(
                 throw new IllegalArgumentException("Insect global multipliers are outside their supported range.");
             }
         }
-        Map<String, Double> spawner = abilities.get(InsectTowers.SPAWNER.id());
+        String spawnerId = (advanced ? AdvTowers.SPAWNER.type() : InsectTowers.SPAWNER).id();
+        Map<String, Double> spawner = abilities.get(spawnerId);
         if (spawner != null) {
-            validateEngineerValues(InsectTowers.SPAWNER.id(), spawner);
+            validateEngineerValues(spawnerId, spawner);
             requireEngineerPositive(spawner, "reviveRadius");
         }
         Double previousReduction = null;
         for (int tier = 1; tier <= 3; tier++) {
-            String id = InsectTowers.spider(tier).id();
+            TowerType spider = InsectTowers.spider(tier);
+            String id = (advanced ? AdvTowers.forRole(spider) : spider).id();
             Map<String, Double> values = abilities.get(id);
             if (values == null) {
                 continue;
@@ -4244,14 +4293,15 @@ public record TowerBalanceConfig(
             }
             previousReduction = reduction;
         }
-        validateInsectTierOrder(List.of(InsectTowers.SILVERFISH, InsectTowers.ENDERMITE, InsectTowers.ENHANCED_ENDERMITE));
-        validateInsectTierOrder(List.of(InsectTowers.CAVE_SPIDER, InsectTowers.SPIDER, InsectTowers.ENHANCED_SPIDER));
-        validateInsectTierOrder(List.of(InsectTowers.BEE, InsectTowers.ENHANCED_BEE, InsectTowers.QUEEN_BEE));
+        validateInsectTierOrder(advanced, List.of(InsectTowers.SILVERFISH, InsectTowers.ENDERMITE, InsectTowers.ENHANCED_ENDERMITE));
+        validateInsectTierOrder(advanced, List.of(InsectTowers.CAVE_SPIDER, InsectTowers.SPIDER, InsectTowers.ENHANCED_SPIDER));
+        validateInsectTierOrder(advanced, List.of(InsectTowers.BEE, InsectTowers.ENHANCED_BEE, InsectTowers.QUEEN_BEE));
     }
 
-    private void validateInsectTierOrder(List<TowerType> types) {
+    private void validateInsectTierOrder(boolean advanced, List<TowerType> types) {
         TowerStats previous = null;
-        for (TowerType type : types) {
+        for (TowerType role : types) {
+            TowerType type = advanced ? AdvTowers.forRole(role) : role;
             TowerStats current = towers.get(type.id());
             if (current != null && previous != null
                     && (current.maxHealth() < previous.maxHealth()

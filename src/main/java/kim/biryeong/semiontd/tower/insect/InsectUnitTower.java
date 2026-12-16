@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
@@ -26,6 +29,8 @@ import kim.biryeong.semiontd.tower.area.TowerAreaDamage;
 import net.minecraft.world.damagesource.DamageSource;
 
 public final class InsectUnitTower extends ProductionTower {
+    public static final String FIRST_UPGRADE_HINT = "첫 전투를 치른 뒤 준비 단계에서 업그레이드할 수 있습니다.";
+
     private int deathsThisRound;
     private int revivalsThisRound;
     private int reviveTicksRemaining = -1;
@@ -51,10 +56,10 @@ public final class InsectUnitTower extends ProductionTower {
 
     @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
-        if (!larva) InsectAugments.beginWave(ownerPlayer(), currentRound);
+        if (!larva && !advanced()) InsectAugments.beginWave(ownerPlayer(), currentRound);
         waveActive = true;
         permanentDeath = false;
-        freshPowerActive = !larva && InsectTowers.tier(type()) == 1 && placedRound() == currentRound;
+        freshPowerActive = !advanced() && !larva && InsectTowers.tier(type()) == 1 && placedRound() == currentRound;
         shellReady = false;
         syncMaxHealth(effectBaseMaxHealth(), true);
         syncHealth(currentMaxHealth());
@@ -64,6 +69,7 @@ public final class InsectUnitTower extends ProductionTower {
     @Override
     public EntityVisual visual() {
         EntityVisual visual = super.visual();
+        if (advanced()) return visual.withScale(visual.scale() * Math.cbrt(healthRetention()));
         return freshPowerActive ? visual.withScale(visual.scale() * InsectBalance.freshPowerScale()) : visual;
     }
 
@@ -79,12 +85,16 @@ public final class InsectUnitTower extends ProductionTower {
         markTemporaryCopy(source.logicalId());
     }
 
-    boolean isLarva() {return larva;}
+    public boolean isLarva() {return larva;}
 
     @Override
     protected double builderCurrentMaxHealth() {
-        return Math.max(1.0, super.builderCurrentMaxHealth() * healthRetention()
-                * (freshPowerActive ? InsectBalance.freshPowerMultiplier() : 1.0));
+        double base = super.builderCurrentMaxHealth();
+        double retention = healthRetention();
+        double fresh = freshPowerActive ? InsectBalance.freshPowerMultiplier() : 1.0;
+        if (!CombatRuntime.enabled()) return Math.max(1.0, base * retention * fresh);
+        return CombatRuntime.decide(CombatRule.INSECT_HP, () -> Math.max(1.0, base * retention * fresh),
+                base, retention, fresh);
     }
 
     public boolean usesContactDetonation() {
@@ -92,7 +102,7 @@ public final class InsectUnitTower extends ProductionTower {
     }
 
     public void detonateOnContact(SemionTowerEntity source, SemionMonsterEntity target) {
-        double range = InsectBalance.contactDetonationRange();
+        double range = InsectBalance.contactDetonationRange(type());
         if (!usesContactDetonation() || !waveActive || !source.isAlive()
                 || !source.isValidAttackTarget(target) || source.distanceToSqr(target) > range * range) {
             return;
@@ -103,18 +113,31 @@ public final class InsectUnitTower extends ProductionTower {
         isDestroyed(lastLaneForDetails);
     }
 
+    private boolean advanced() {
+        return InsectBalance.advanced(type());
+    }
+
     private double healthRetention() {
+        if (advanced()) return InsectBalance.moltingMultiplier(type(), revivalsThisRound);
         return Math.pow(1.0 - InsectBalance.reviveHealthLossRatio(), revivalsThisRound);
     }
 
     private double incomingDamageMultiplier() {
-        return (freshPowerActive ? InsectBalance.freshDamageTakenMultiplier() : 1.0)
-                * (1.0 + revivalsThisRound * InsectBalance.deathDamageTakenPerStack())
-                * (1.0 + (larva ? larvaIncomingDamageBonus : InsectAugments.evolutionBonus(this, "incomingDamageBonus")));
+        if (advanced()) return 1.0;
+        double fresh = freshPowerActive ? InsectBalance.freshDamageTakenMultiplier() : 1.0;
+        double penalty = InsectBalance.deathDamageTakenPerStack();
+        double evolution = larva ? larvaIncomingDamageBonus : InsectAugments.evolutionBonus(this, "incomingDamageBonus");
+        if (!CombatRuntime.enabled()) return fresh * (1.0 + revivalsThisRound * penalty) * (1.0 + evolution);
+        return CombatRuntime.decide(CombatRule.INSECT_TAKEN,
+                () -> fresh * (1.0 + revivalsThisRound * penalty) * (1.0 + evolution),
+                fresh, revivalsThisRound, penalty, evolution);
     }
 
     double deathExplosionDamage() {
-        return currentMaxHealth() * InsectBalance.deathExplosionHealthRatio(type());
+        double hp = currentMaxHealth();
+        double ratio = InsectBalance.deathExplosionHealthRatio(type());
+        if (!CombatRuntime.enabled()) return hp * ratio;
+        return CombatRuntime.decide(CombatRule.INSECT_BURST, () -> hp * ratio, hp, ratio);
     }
 
     @Override
@@ -125,10 +148,12 @@ public final class InsectUnitTower extends ProductionTower {
     ) {
         if (blockFirstRevivedHit(damageAmount)) return 0;
         double reduction = InsectTowers.line(type()) == InsectTowers.UnitLine.SPIDER
-                ? InsectBalance.spiderDamageReduction(InsectTowers.tier(type()))
+                ? TowerBalanceRuntime.ability(type().id(), "damageReduction")
                 : 0.0;
-        return damageAmount * (1.0 - reduction)
-                * incomingDamageMultiplier();
+        double multiplier = incomingDamageMultiplier();
+        if (!CombatRuntime.enabled()) return damageAmount * (1.0 - reduction) * multiplier;
+        return CombatRuntime.decide(CombatRule.INSECT_HIT,
+                () -> damageAmount * (1.0 - reduction) * multiplier, damageAmount, reduction, multiplier);
     }
 
     @Override
@@ -170,13 +195,14 @@ public final class InsectUnitTower extends ProductionTower {
         } else {
             revivePosition = deathPosition;
             reviveSpawnerKeys = spawners.stream().map(Tower::originalPosition).distinct().toList();
-            reviveTicksRemaining = (int) Math.min(Integer.MAX_VALUE,
-                    (long) InsectBalance.reviveBaseTicks(type())
-                            + (long) revivalsThisRound * InsectBalance.reviveIncrementTicks(type()));
-            if (fastHatch(revivalsThisRound)) {
-                reviveTicksRemaining = Math.max(1, (int) Math.ceil(reviveTicksRemaining
-                        * (1 - augmentSnapshot().parameter(InsectAugments.HATCH, "waitReduction", .5))));
-            }
+            int base = InsectBalance.reviveBaseTicks(type());
+            int step = InsectBalance.reviveIncrementTicks(type());
+            boolean fast = fastHatch(revivalsThisRound);
+            double discount = fast ? augmentSnapshot().parameter(InsectAugments.HATCH, "waitReduction", .5) : 0;
+            reviveTicksRemaining = CombatRuntime.enabled()
+                    ? (int) CombatRuntime.decide(CombatRule.INSECT_WAIT,
+                            () -> revivalWait(base, step, fast, discount), base, step, revivalsThisRound, fast ? 1 : 0, discount)
+                    : revivalWait(base, step, fast, discount);
         }
         if (waveActive) {
             deathsThisRound++;
@@ -259,7 +285,18 @@ public final class InsectUnitTower extends ProductionTower {
         String freshStatus = freshPowerActive
                 ? "<green>활성</green>"
                 : freshPowerPending() ? "<yellow>첫 웨이브 대기</yellow>" : "<gray>종료</gray>";
-        lines.add("<gold>첫 배치 강화</gold> " + freshStatus);
+        if (advanced()) {
+            int limit = InsectTowers.tier(type());
+            lines.add("<gold>탈피</gold> " + Math.min(limit, revivalsThisRound) + "/" + limit);
+            if (reviveTicksRemaining >= 0) {
+                double next = currentMaxHealth() / healthRetention()
+                        * InsectBalance.moltingMultiplier(type(), revivalsThisRound + 1);
+                lines.add("부활 후 최대 체력 " + oneDecimal(next) + " · 다음 폭발 "
+                        + oneDecimal(next * InsectBalance.deathExplosionHealthRatio(type())));
+            }
+        } else {
+            lines.add("<gold>첫 배치 강화</gold> " + freshStatus);
+        }
         lines.add("<red>이번 라운드 사망</red> <white>" + deathsThisRound + "회</white>");
         if (shellReady) lines.add("<aqua>알껍질 방패</aqua> <white>다음 피해 1회 차단</white>");
         if (augmentSnapshot().has(InsectAugments.MARCH)) {
@@ -268,7 +305,8 @@ public final class InsectUnitTower extends ProductionTower {
         }
         lines.add("<light_purple>폭발 기본 마법 피해</light_purple> <white>" + oneDecimal(deathExplosionDamage())
                 + "</white> · 반경 " + oneDecimal(InsectBalance.deathExplosionRadius(type())) + "칸");
-        lines.add("<green>부활 후 체력 유지율</green> <white>" + percent(healthRetention()) + "</white>");
+        String label = advanced() ? "기본 체력 대비 최대 체력" : "부활 후 체력 유지율";
+        lines.add("<green>" + label + "</green> <white>" + percent(healthRetention()) + "</white>");
         lines.add("<red>현재 받는 피해</red> <white>"
                 + oneDecimal(modifyIncomingDamage(null, null, 1.0)) + "배</white>");
         if (reviveTicksRemaining >= 0) {
@@ -288,7 +326,8 @@ public final class InsectUnitTower extends ProductionTower {
     @Override
     public void onPlaced(PlayerLane lane) {
         lastLaneForDetails = lane;
-        if (!larva && !waveActive && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement()) {
+        if (advanced() && !waveActive) syncHealth(currentMaxHealth());
+        if (!advanced() && !waveActive && awaitingFirstWave()) {
             freshPowerActive = true;
             syncMaxHealth(effectBaseMaxHealth(), true);
             syncHealth(currentMaxHealth());
@@ -312,12 +351,16 @@ public final class InsectUnitTower extends ProductionTower {
         return reviveTicksRemaining;
     }
 
-    boolean freshPowerActive() {
+    public boolean freshPowerActive() {
         return freshPowerActive;
     }
 
+    public boolean awaitingFirstWave() {
+        return !larva && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement();
+    }
+
     boolean freshPowerPending() {
-        return !freshPowerActive && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement();
+        return !advanced() && !freshPowerActive && awaitingFirstWave();
     }
 
     public boolean showDebugRevivalVfx(PlayerLane lane) {
@@ -360,8 +403,20 @@ public final class InsectUnitTower extends ProductionTower {
                     .filter(other -> distanceSquared(position(), other.revivePosition) <= radius * radius)
                     .sorted(Comparator.comparingDouble(other -> distanceSquared(position(), other.revivePosition)))
                     .limit((int) augmentSnapshot().parameter(InsectAugments.HATCH, "maxNeighbors", 2))
-                    .forEach(other -> other.reviveTicksRemaining = Math.max(0, other.reviveTicksRemaining - reduction));
+                    .forEach(other -> other.shortenRevival(reduction));
         }
+    }
+
+    private int revivalWait(int base, int step, boolean fast, double discount) {
+        int delay = (int) Math.min(Integer.MAX_VALUE, (long) base + (long) revivalsThisRound * step);
+        return fast ? Math.max(1, (int) Math.ceil(delay * (1 - discount))) : delay;
+    }
+
+    private void shortenRevival(int reduction) {
+        int wait = reviveTicksRemaining;
+        reviveTicksRemaining = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.INSECT_HATCH, () -> Math.max(0, wait - reduction), wait, reduction)
+                : Math.max(0, wait - reduction);
     }
 
     private boolean fastHatch(int completedRevivals) {
@@ -379,7 +434,7 @@ public final class InsectUnitTower extends ProductionTower {
         if (lane == null || center == null) {
             return List.of();
         }
-        double radiusSquared = InsectBalance.spawnerRadius() * InsectBalance.spawnerRadius();
+        double radiusSquared = InsectBalance.spawnerRadius(type()) * InsectBalance.spawnerRadius(type());
         return lane.towers().stream()
                 .filter(tower -> ownerPlayer().equals(tower.ownerPlayer()))
                 .filter(tower -> isLivingAnchor(lane, tower))
@@ -396,11 +451,12 @@ public final class InsectUnitTower extends ProductionTower {
                 .filter(tower -> isLivingAnchor(lane, tower))
                 .filter(tower -> InsectTowers.isSpawner(tower.type())
                         ? reviveSpawnerKeys.contains(tower.originalPosition())
-                        : distanceSquared(revivePosition, tower.position()) <= InsectBalance.spawnerRadius() * InsectBalance.spawnerRadius())
+                        : distanceSquared(revivePosition, tower.position()) <= InsectBalance.spawnerRadius(type()) * InsectBalance.spawnerRadius(type()))
                 .toList();
     }
 
     private boolean isLivingAnchor(PlayerLane lane, Tower tower) {
+        if (advanced() != InsectBalance.advanced(tower.type())) return false;
         if (InsectTowers.isSpawner(tower.type())) return !tower.isDestroyed(lane);
         return !larva && tower != this && augmentSnapshot().has(InsectAugments.COLONY)
                 && tower instanceof InsectUnitTower unit && !unit.larva

@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.game.RoundPhase;
 import kim.biryeong.semiontd.game.SemionGame;
 import kim.biryeong.semiontd.game.SemionPlayer;
@@ -34,14 +35,14 @@ public final class QueenBossBarService {
             ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             boolean queenInstalled = game.playerLane(playerId).stream()
                     .flatMap(lane -> lane.towers().stream())
-                    .anyMatch(tower -> tower.type().id().equals(QueenTowers.QUEEN.id()));
+                    .anyMatch(tower -> AdvTowers.roleOf(tower.type()).id().equals(QueenTowers.QUEEN.id()));
             if (player == null || !isQueen(semionPlayer) || !queenInstalled) {
                 removePlayer(playerId);
                 continue;
             }
             visible.add(playerId);
             QueenStates.PlayerState state = QueenStates.state(playerId);
-            update(player, state.charge(), QueenBalance.giantChargeTicks(), state.executionHealth());
+            update(player, state.charge(), state.rules().giantChargeTicks(), state.executionHealth());
         }
         for (UUID playerId : Set.copyOf(bossBars.keySet())) {
             if (!visible.contains(playerId)) removePlayer(playerId);
@@ -98,6 +99,6 @@ public final class QueenBossBarService {
     }
 
     private static boolean isQueen(SemionPlayer player) {
-        return player.job().filter(job -> QueenTowerJob.ID.equals(job.id())).isPresent();
+        return player.job().filter(job -> QueenTowerJob.isQueenBuilder(job.id())).isPresent();
     }
 }

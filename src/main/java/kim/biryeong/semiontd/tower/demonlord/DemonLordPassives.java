@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.tower.demonlord;
 
+import kim.biryeong.semiontd.combat.SeededOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -250,10 +251,9 @@ public final class DemonLordPassives {
         if (pool.isEmpty()) {
             return 0;
         }
-        Random random = new Random(lane.arenaWorld().getGameTime() ^ (lane.ownerPlayer() == null ? 0 : lane.ownerPlayer().hashCode()));
-        Collections.shuffle(pool, random);
+        long seed = lane.arenaWorld().getGameTime() ^ (lane.ownerPlayer() == null ? 0 : lane.ownerPlayer().hashCode());
         List<GridPosition> free = freePositions(lane);
-        Collections.shuffle(free, random);
+        SeededOrder.shuffle(seed, pool, free);
         int placed = 0;
         for (Tower original : pool) {
             if (placed >= copies || placed >= free.size()) {

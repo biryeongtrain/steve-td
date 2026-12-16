@@ -15,6 +15,8 @@ import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaTargetMode;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.entity.monster.DamageType;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
@@ -99,7 +101,11 @@ public final class SuccubusDreams {
         if (state.asleep || state.immunityTicks > 0) return false;
         if (state.stacks == 0) state.sourceOwner = source.ownerPlayer();
         int previous = state.stacks;
-        state.stacks = Math.min(SuccubusBalance.maxStacks(), state.stacks + amount);
+        int maximum = SuccubusBalance.maxStacks();
+        state.stacks = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.DREAM_STACK, () -> Math.min(maximum, previous + amount),
+                        previous, amount, maximum)
+                : Math.min(maximum, previous + amount);
         state.remainingTicks = SuccubusBalance.stackDurationTicks();
         state.lastSource = source;
         state.lane = lane;
@@ -153,8 +159,8 @@ public final class SuccubusDreams {
             clearMonster(target);
             return;
         }
-        if (state.sleepLostHealth + 1.0e-9 >= target.runtimeMonster().maxHealth()
-                * SuccubusBalance.monsterWakeDamageThreshold()) {
+        if (wakeThreshold(state.sleepLostHealth, target.runtimeMonster().maxHealth(),
+                SuccubusBalance.monsterWakeDamageThreshold())) {
             wakeMonster(target, state);
         }
     }
@@ -171,8 +177,8 @@ public final class SuccubusDreams {
             clearTower(target.runtimeTower(), state.lane);
             return;
         }
-        if (state.sleepLostHealth + 1.0e-9 >= target.runtimeTower().currentMaxHealth()
-                * SuccubusBalance.towerWakeDamageThreshold()) {
+        if (wakeThreshold(state.sleepLostHealth, target.runtimeTower().currentMaxHealth(),
+                SuccubusBalance.towerWakeDamageThreshold())) {
             wakeTower(target.runtimeTower(), target, state);
         }
     }
@@ -272,10 +278,27 @@ public final class SuccubusDreams {
         else if (state.stacks > 0) state.remainingTicks--;
     }
 
+    private static boolean wakeThreshold(double lost, double health, double threshold) {
+        if (!CombatRuntime.enabled()) return lost + 1.0e-9 >= health * threshold;
+        return CombatRuntime.decide(CombatRule.DREAM_WAKE, () -> lost + 1.0e-9 >= health * threshold ? 1 : 0,
+                lost, health, threshold) != 0;
+    }
+
+    private static double bonusDamage(double lost, double ratio) {
+        if (!CombatRuntime.enabled()) return lost * ratio;
+        return CombatRuntime.decide(CombatRule.DREAM_BONUS, () -> lost * ratio, lost, ratio);
+    }
+
+    private static double effect(int stacks, double amount, double multiplier) {
+        if (!CombatRuntime.enabled()) return stacks * amount * multiplier;
+        return CombatRuntime.decide(CombatRule.DREAM_EFFECT, () -> stacks * amount * multiplier,
+                stacks, amount, multiplier);
+    }
+
     private static void wakeMonster(SemionMonsterEntity monster, DreamState state) {
         PlayerLane lane = state.lane;
         Tower source = state.lastSource;
-        double bonus = state.sleepLostHealth * SuccubusBalance.monsterWakeBonusDamage();
+        double bonus = bonusDamage(state.sleepLostHealth, SuccubusBalance.monsterWakeBonusDamage());
         clearStacksForWake(state);
         SemionTowerEntity sourceEntity = sourceEntity(lane, source, state.sourceOwner);
         if (bonus > 0.0 && source != null && sourceEntity != null && monster.isAlive()) {
@@ -286,7 +309,7 @@ public final class SuccubusDreams {
 
     private static void wakeTower(Tower tower, SemionTowerEntity entity, DreamState state) {
         PlayerLane lane = state.lane;
-        double bonus = state.sleepLostHealth * SuccubusBalance.towerWakeBonusDamage();
+        double bonus = bonusDamage(state.sleepLostHealth, SuccubusBalance.towerWakeBonusDamage());
         clearStacksForWake(state);
         if (bonus > 0.0 && entity.isAlive()) {
             entity.hurt(entity.damageSources().magic(), (float) bonus);
@@ -299,8 +322,11 @@ public final class SuccubusDreams {
         SuccubusTower source = livingSuccubus(state.lane, state.sourceOwner);
         SemionTowerEntity entity = source == null ? null : source.entity(state.lane);
         if (source != null && entity != null && target.runtimeMonster() != null) {
-            Tower.DamageResult result = source.damageResolvedTargetResult(entity, target,
-                    target.runtimeMonster().maxHealth() * 1000.0, DamageType.TRUE);
+            double hp = target.runtimeMonster().maxHealth();
+            double execution = CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.DREAM_EXECUTE, () -> hp * 1000.0, hp)
+                    : hp * 1000.0;
+            Tower.DamageResult result = source.damageResolvedTargetResult(entity, target, execution, DamageType.TRUE);
             if (result.killed()) SuccubusAbsorption.absorb(source, entity, target, state.lane);
         }
         clearMonster(target);
@@ -345,17 +371,17 @@ public final class SuccubusDreams {
             multiplier *= 1.0 + tower.augmentSnapshot().parameter(LUCID, "dreamBonus", .50);
         }
         entity.setPersistentEffect(TimedEffectType.TOWER_DAMAGE_BONUS, EFFECT_SOURCE,
-                state.stacks * SuccubusBalance.allyDamagePerStack() * multiplier);
+                effect(state.stacks, SuccubusBalance.allyDamagePerStack(), multiplier));
         entity.setPersistentEffect(TimedEffectType.TOWER_ATTACK_SPEED_BONUS, EFFECT_SOURCE,
-                state.stacks * SuccubusBalance.allyAttackSpeedPerStack() * multiplier);
+                effect(state.stacks, SuccubusBalance.allyAttackSpeedPerStack(), multiplier));
     }
 
     private static void syncMonsterEffects(SemionMonsterEntity entity, DreamState state) {
         double multiplier = hasLivingSuccubus(state.lane, state.sourceOwner) ? 1.0 + SuccubusBalance.amplification() : 1.0;
         entity.setPersistentEffect(TimedEffectType.MONSTER_ATTACK_SPEED_REDUCTION, EFFECT_SOURCE,
-                state.stacks * SuccubusBalance.enemyAttackSpeedPerStack() * multiplier);
+                effect(state.stacks, SuccubusBalance.enemyAttackSpeedPerStack(), multiplier));
         entity.setPersistentEffect(TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION, EFFECT_SOURCE,
-                state.stacks * SuccubusBalance.enemyMoveSpeedPerStack() * multiplier);
+                effect(state.stacks, SuccubusBalance.enemyMoveSpeedPerStack(), multiplier));
     }
 
     private static void clearStacks(DreamState state) {
@@ -551,6 +577,22 @@ public final class SuccubusDreams {
 
     private record TowerKey(UUID owner, GridPosition originalPosition) {
         private static TowerKey of(Tower tower) {return new TowerKey(tower.ownerPlayer(), tower.originalPosition());}
+    }
+
+    record Counters(long stacks, long left, long sleep, long immunity, long times, double lost, long depth, long progress) {}
+
+    static Counters counters(Tower tower) {
+        return counters(TOWERS.get(TowerKey.of(tower)));
+    }
+
+    static Counters counters(SemionMonsterEntity monster) {
+        return counters(MONSTERS.get(monster.getUUID()));
+    }
+
+    private static Counters counters(DreamState state) {
+        if (state == null) return new Counters(0, 0, 0, 0, 0, 0, 0, 0);
+        return new Counters(state.stacks, state.remainingTicks, state.asleepTicks, state.immunityTicks,
+                state.sleepCount, state.sleepLostHealth, state.contagionDepth, state.sleepAttackTicks);
     }
 
     private static final class DreamState {

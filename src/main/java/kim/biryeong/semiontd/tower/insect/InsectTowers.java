@@ -1,6 +1,7 @@
 package kim.biryeong.semiontd.tower.insect;
 
 import java.util.List;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.entity.visual.BlockDisplayVisual;
 import kim.biryeong.semiontd.entity.visual.EntityVisual;
 import kim.biryeong.semiontd.tower.TowerType;
@@ -74,7 +75,7 @@ public final class InsectTowers {
     }
 
     public static boolean isSpawner(TowerType type) {
-        return type != null && SPAWNER.id().equals(type.id());
+        return type != null && SPAWNER.id().equals(AdvTowers.roleOf(type).id());
     }
 
     public static boolean isCombatUnit(TowerType type) {
@@ -82,6 +83,10 @@ public final class InsectTowers {
     }
 
     public static int tier(TowerType type) {
+        AdvTowers entry = AdvTowers.find(type);
+        if (entry != null) {
+            return entry.family() == AdvTowers.Family.INSECT && entry != AdvTowers.SPAWNER ? entry.tier() : 0;
+        }
         if (type == null) {
             return 0;
         }
@@ -95,6 +100,10 @@ public final class InsectTowers {
     }
 
     public static UnitLine line(TowerType type) {
+        return roleLine(AdvTowers.roleOf(type));
+    }
+
+    private static UnitLine roleLine(TowerType type) {
         if (type == null) {
             return null;
         }

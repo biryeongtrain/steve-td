@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.frost;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.entity.monster.Monster;
@@ -42,7 +44,10 @@ public final class FrostMonsterStates {
         }
 
         double threshold = Math.max(0.000001, FrostBalance.chillThreshold());
-        double current = Math.min(threshold, previous + Math.max(0.0, amount));
+        double current = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.CHILL, () -> Math.min(threshold, previous + Math.max(0.0, amount)),
+                        previous, amount, threshold)
+                : Math.min(threshold, previous + Math.max(0.0, amount));
         monster.setData(CHILL, current);
         boolean becameRefrigerated = current >= threshold;
         if (becameRefrigerated) {
@@ -82,7 +87,11 @@ public final class FrostMonsterStates {
             return ThawResult.NONE;
         }
         Monster monster = target.runtimeMonster();
-        double damage = Math.max(0.0, monster.maxHealth() * FrostBalance.thawMaxHealthDamage());
+        double maximum = monster.maxHealth();
+        double ratio = FrostBalance.thawMaxHealthDamage();
+        double damage = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.THAW, () -> Math.max(0.0, maximum * ratio), maximum, ratio)
+                : Math.max(0.0, maximum * ratio);
         FrostAugments.removeRefrigerant(monster);
         monster.removeData(CHILL);
         monster.removeData(REFRIGERATED);

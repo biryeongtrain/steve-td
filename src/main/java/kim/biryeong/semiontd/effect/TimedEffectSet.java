@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.effect;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -39,6 +40,12 @@ public final class TimedEffectSet {
         }
 
         ActiveTimedEffect active = effects.get(type);
+        if (CombatRuntime.enabled() && Double.isFinite(sanitizedMagnitude)) {
+            var effect = CombatRuntime.effect(active == null ? 0 : active.magnitude,
+                    active == null ? 0 : active.remainingTicks, sanitizedMagnitude, durationTicks);
+            effects.put(type, new ActiveTimedEffect(effect.magnitude(), effect.remaining()));
+            return;
+        }
         if (active == null || sanitizedMagnitude > active.magnitude) {
             effects.put(type, new ActiveTimedEffect(sanitizedMagnitude, durationTicks));
             return;

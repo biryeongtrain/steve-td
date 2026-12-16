@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import kim.biryeong.semiontd.tower.TowerType;
@@ -51,12 +53,14 @@ public final class GambleSupportRolls {
     ) {
         RollPlan plan = plan(face);
         List<GambleSupportStat> order = normalizedOrder(randomizedStats);
+        double faceMultiplier = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.GAMBLE_DIE, plan::faceMultiplier, face) : plan.faceMultiplier();
         double tierMultiplier = plan.positive() ? Math.max(0.0, powerMultiplier) : 1.0;
         ArrayList<GambleSupportEffect> effects = new ArrayList<>(plan.statCount());
         for (int index = 0; index < plan.statCount(); index++) {
             GambleSupportStat stat = order.get(index);
             double magnitude = GambleBalance.supportUnit(stat, plan.positive())
-                    * plan.faceMultiplier() * tierMultiplier;
+                    * faceMultiplier * tierMultiplier;
             effects.add(new GambleSupportEffect(stat, plan.positive(), magnitude));
         }
         return List.copyOf(effects);

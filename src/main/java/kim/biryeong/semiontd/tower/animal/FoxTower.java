@@ -1,5 +1,9 @@
 package kim.biryeong.semiontd.tower.animal;
 
+import kim.biryeong.semiontd.combat.DeathGrowth;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,7 +18,7 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.world.phys.Vec3;
 
-public class FoxTower extends AnimalStackTower {
+public class FoxTower extends AnimalStackTower implements DeathGrowth.Listener {
     private double killBonusDamage;
 
     public FoxTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -38,6 +42,17 @@ public class FoxTower extends AnimalStackTower {
             return Optional.empty();
         }
         double attackRangeSqr = towerEntity.attackRange() * towerEntity.attackRange();
+        double threshold = effectiveExecuteThreshold();
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.FOX, towerEntity, candidates, threshold,
+                    target -> towerEntity.distanceToSqr(target) <= attackRangeSqr ? 1 : 0, null,
+                    () -> chooseFox(towerEntity, candidates, attackRangeSqr, threshold));
+        }
+        return chooseFox(towerEntity, candidates, attackRangeSqr, threshold);
+    }
+
+    private Optional<SemionMonsterEntity> chooseFox(SemionTowerEntity towerEntity, List<SemionMonsterEntity> candidates,
+                                                     double attackRangeSqr, double threshold) {
         List<FoxTargetCandidate> foxCandidates = candidates.stream()
                 .map(candidate -> new FoxTargetCandidate(
                         candidate,
@@ -47,7 +62,7 @@ public class FoxTower extends AnimalStackTower {
                         towerEntity.distanceToSqr(candidate) <= attackRangeSqr
                 ))
                 .toList();
-        return FoxTargetingPolicy.select(foxCandidates, effectiveExecuteThreshold())
+        return FoxTargetingPolicy.select(foxCandidates, threshold)
                 .map(FoxTargetCandidate::monster);
     }
 
@@ -57,9 +72,36 @@ public class FoxTower extends AnimalStackTower {
         if (target == null || target.getMaxHealth() <= 0.0F || target.getHealth() / target.getMaxHealth() > effectiveExecuteThreshold()) {
             return super.modifyAttackDamage(towerEntity, target, adjustedDamage);
         }
-        double bonusRatio = value("executeDamageBonusRatio") + currentStacks() * value("executeDamageBonusPerStack");
+        if (CombatRuntime.enabled()) {
+            double base = value("executeDamageBonusRatio");
+            double stacks = powerStacks();
+            double perStack = value("executeDamageBonusPerStack");
+            double aura = auraValue(AnimalTowers.T4_FOX_LEADER_TOWER, "leaderExecuteDamageBonus");
+            double boosted = CombatRuntime.decide(CombatRule.FOX_EXECUTE,
+                    () -> adjustedDamage * (1.0 + Math.max(0.0, base + stacks * perStack + aura)),
+                    target.getMaxHealth(), target.getHealth(), effectiveExecuteThreshold(), damageAmount,
+                    killBonusDamage, base, stacks, perStack, aura);
+            return super.modifyAttackDamage(towerEntity, target, boosted);
+        }
+        double bonusRatio = value("executeDamageBonusRatio") + powerStacks() * value("executeDamageBonusPerStack");
         bonusRatio += auraValue(AnimalTowers.T4_FOX_LEADER_TOWER, "leaderExecuteDamageBonus");
         return super.modifyAttackDamage(towerEntity, target, adjustedDamage * (1.0 + Math.max(0.0, bonusRatio)));
+    }
+
+    @Override
+    public DeathGrowth.Stack deathStack() {
+        if (getClass() != FoxTower.class) return null;
+        return new DeathGrowth.Stack(position(), type().range(), true, killBonusDamage, killBonusDamageStep(), killBonusDamageCap());
+    }
+
+    @Override
+    public boolean acceptsDeathAt(Vec3 position) {
+        return isWithinDeathStackRange(position);
+    }
+
+    @Override
+    public void applyDeathStack(PlayerLane lane, Monster monster, double next) {
+        killBonusDamage = next;
     }
 
     @Override
@@ -67,12 +109,16 @@ public class FoxTower extends AnimalStackTower {
         if (monster == null || !isWithinDeathStackRange(deathPosition)) {
             return;
         }
-        killBonusDamage = Math.min(killBonusDamageCap(), killBonusDamage + killBonusDamageStep());
+        killBonusDamage = CombatRuntime.cappedStack(killBonusDamage, killBonusDamageStep(), killBonusDamageCap());
     }
 
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
+        if (advanced()) {
+            lines.add("무리 효과 · 약한 적에게 주는 피해 +" + percent(powerStacks() * value("executeDamageBonusPerStack"))
+                    + " · 현재 발동 기준 " + percent(effectiveExecuteThreshold()));
+        }
         double step = killBonusDamageStep();
         int stacks = step <= 0.0 ? 0 : (int) Math.round(killBonusDamage / step);
         int maxStacks = step <= 0.0 ? 0 : (int) Math.round(killBonusDamageCap() / step);
@@ -93,12 +139,7 @@ public class FoxTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_FOX_LEADER_TOWER.id())
-        );
+        return tower instanceof FoxTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -108,12 +149,12 @@ public class FoxTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_FOX_TOWER;
+        return variant(AnimalTowers.T3_FOX_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_FOX_LEADER_TOWER;
+        return variant(AnimalTowers.T4_FOX_LEADER_TOWER);
     }
 
     private double effectiveExecuteThreshold() {

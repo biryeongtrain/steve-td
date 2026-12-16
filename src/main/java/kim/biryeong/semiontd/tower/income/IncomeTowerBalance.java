@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.income;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -84,6 +86,10 @@ public final class IncomeTowerBalance {
     }
 
     public static double statMultiplier(int level) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.DISPATCH, () -> 1.0 + STAT_BONUS_PER_LEVEL * (Math.max(1, level) - 1),
+                    level, 0, 0, 0, STAT_BONUS_PER_LEVEL, MAX_LEVEL);
+        }
         return 1.0 + STAT_BONUS_PER_LEVEL * (Math.max(1, level) - 1);
     }
 
@@ -93,6 +99,11 @@ public final class IncomeTowerBalance {
                 "enemyDispatchStatRatio", DEFAULT_ENEMY_DISPATCH_STAT_RATIO);
         double perLevel = TowerBalanceRuntime.ability(DemonLordTowers.GLOBAL_CONFIG_ID,
                 "enemyDispatchRatioPerLevel", DEFAULT_ENEMY_DISPATCH_RATIO_PER_LEVEL);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.DISPATCH,
+                    () -> base + perLevel * (Math.clamp(level, 1, MAX_LEVEL) - 1),
+                    level, 1, base, perLevel, STAT_BONUS_PER_LEVEL, MAX_LEVEL);
+        }
         return base + perLevel * (Math.clamp(level, 1, MAX_LEVEL) - 1);
     }
 

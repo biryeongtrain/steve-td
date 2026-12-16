@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.demonlord;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
@@ -120,8 +122,14 @@ public final class DemonLordState {
                 global("healthBonusThreshold", 500.0),
                 global("healthBonusScale", 500.0)
         );
-        return Math.max(1.0, (base + scaledLevelBonus + allocated) * (1.0 + augments.maxHealthBonus(augmentSnapshot))
-                * pact("healthMultiplier", 2.5));
+        double bonus = augments.maxHealthBonus(augmentSnapshot);
+        double multiplier = pact("healthMultiplier", 2.5);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_HEALTH,
+                    () -> Math.max(1.0, (base + scaledLevelBonus + allocated) * (1.0 + bonus) * multiplier),
+                    base, scaledLevelBonus, allocated, bonus, multiplier);
+        }
+        return Math.max(1.0, (base + scaledLevelBonus + allocated) * (1.0 + bonus) * multiplier);
     }
 
     // ------------------------------------------------------------------ 스탯
@@ -158,8 +166,11 @@ public final class DemonLordState {
     public double damageReduction() {
         double perPoint = global("statDefensePerPoint", 0.02);
         double cap = Math.min(0.9, Math.max(0.0, global("statDefenseCap", 0.6)));
-        double reduction = Math.max(0.0, Math.min(cap, points(DemonLordStat.DEFENSE) * perPoint));
-        return pactActive() ? Math.min(0.9, reduction + DemonLordPassive.DOOM_PACT.ability("defenseBonus", 0.3)) : reduction;
+        int invested = points(DemonLordStat.DEFENSE);
+        double pact = pactActive() ? DemonLordPassive.DOOM_PACT.ability("defenseBonus", 0.3) : 0;
+        return CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.LORD_DEFENSE,
+                () -> Math.min(.9, Math.max(0, Math.min(cap, invested * perPoint)) + pact), invested, perPoint, cap, pact)
+                : Math.min(.9, Math.max(0, Math.min(cap, invested * perPoint)) + pact);
     }
 
     /**
@@ -175,15 +186,23 @@ public final class DemonLordState {
 
     /** 스킬 사거리·반경 배율입니다. */
     public double skillRangeMultiplier() {
-        return (1.0 + points(DemonLordStat.SKILL_RANGE) * global("statSkillRangePerPoint", 0.03)) * pact("rangeMultiplier", 1.3);
+        int invested = points(DemonLordStat.SKILL_RANGE);
+        double perPoint = global("statSkillRangePerPoint", 0.03);
+        double multiplier = pact("rangeMultiplier", 1.3);
+        return CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.LORD_RANGE,
+                () -> (1.0 + invested * perPoint) * multiplier, invested, perPoint, multiplier)
+                : (1.0 + invested * perPoint) * multiplier;
     }
 
     /** 이동 속도 증가율입니다. */
     public double moveSpeedBonus() {
         double perPoint = global("statMoveSpeedPerPoint", 0.03);
         double cap = Math.max(0.0, global("statMoveSpeedCap", 0.5));
-        double bonus = Math.max(0.0, Math.min(cap, points(DemonLordStat.MOVE_SPEED) * perPoint));
-        return pactActive() ? bonus + DemonLordPassive.DOOM_PACT.ability("moveSpeedBonus", 0.25) : bonus;
+        int invested = points(DemonLordStat.MOVE_SPEED);
+        double pact = pactActive() ? DemonLordPassive.DOOM_PACT.ability("moveSpeedBonus", 0.25) : 0;
+        return CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.LORD_SPEED,
+                () -> Math.max(0, Math.min(cap, invested * perPoint)) + pact, invested, perPoint, cap, pact)
+                : Math.max(0, Math.min(cap, invested * perPoint)) + pact;
     }
 
     public double shield() {
@@ -212,17 +231,22 @@ public final class DemonLordState {
         if (amount <= 0.0 || !inCombat) {
             return false;
         }
-        double remaining = amount * (1.0 - damageReduction()) * (1.0 - augments.damageReduction(snapshot));
-        if (shield > 0.0) {
-            double absorbed = Math.min(shield, remaining);
-            shield -= absorbed;
-            remaining -= absorbed;
-        }
-        if (remaining <= 0.0) {
-            return false;
-        }
         double before = health;
-        health = Math.max(0.0, health - remaining);
+        if (CombatRuntime.enabled() && Double.isFinite(amount)) {
+            var hit = CombatRuntime.lordHit(health, shield, amount, damageReduction(), augments.damageReduction(snapshot));
+            shield = hit.shield();
+            if (hit.remaining() <= 0) return false;
+            health = hit.health();
+        } else {
+            double remaining = amount * (1.0 - damageReduction()) * (1.0 - augments.damageReduction(snapshot));
+            if (shield > 0.0) {
+                double absorbed = Math.min(shield, remaining);
+                shield -= absorbed;
+                remaining -= absorbed;
+            }
+            if (remaining <= 0.0) return false;
+            health = Math.max(0.0, health - remaining);
+        }
         if (enemyDamage) augments.recordEnemyDamage(before - health);
         if (roundMetricsTracker != null) {
             roundMetricsTracker.recordDamageTaken(before - health);
@@ -239,7 +263,9 @@ public final class DemonLordState {
             return;
         }
         double before = health;
-        health = Math.min(maxHealth(), health + amount);
+        double cap = maxHealth();
+        health = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.HEAL,
+                () -> Math.min(cap, before + amount), cap, before, amount) : Math.min(cap, before + amount);
         if (roundMetricsTracker != null) {
             roundMetricsTracker.recordHealingDone(health - before);
         }
@@ -247,15 +273,26 @@ public final class DemonLordState {
 
     /** Barriers do not stack; recasting refreshes to the larger of the two shields. */
     public void grantShield(double amount, long expiryTick) {
-        if (amount >= shield) {
+        if (CombatRuntime.enabled() && exactTick(shieldExpiryTick) && exactTick(expiryTick)) {
+            var barrier = CombatRuntime.barrier(shield, shieldExpiryTick, amount, expiryTick);
+            shield = barrier.amount();
+            shieldExpiryTick = barrier.expiry();
+        } else if (amount >= shield) {
             shield = amount;
             shieldExpiryTick = expiryTick;
         }
     }
 
+    private static boolean exactTick(long tick) {
+        return tick >= -(1L << 53) && tick <= (1L << 53);
+    }
+
     /** Drops an expired barrier. Called once per tick before damage is applied. */
     public void expireShieldIfNeeded(long gameTime) {
-        if (shield > 0.0 && gameTime >= shieldExpiryTick) {
+        if (shield > 0 && CombatRuntime.enabled() && exactTick(gameTime) && exactTick(shieldExpiryTick)) {
+            shield = CombatRuntime.decide(CombatRule.BARRIER_EXPIRY,
+                    () -> gameTime >= shieldExpiryTick ? 0 : shield, shield, gameTime, shieldExpiryTick);
+        } else if (shield > 0.0 && gameTime >= shieldExpiryTick) {
             shield = 0.0;
         }
     }
@@ -355,7 +392,12 @@ public final class DemonLordState {
                 global("damageBonusScale", 0.5)
         );
         double allocated = points(DemonLordStat.ATTACK) * global("statAttackPerPoint", 0.04);
-        return (1.0 + scaledLevelBonus + allocated) * pact("damageMultiplier", 2.5);
+        double multiplier = pact("damageMultiplier", 2.5);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_DAMAGE, () -> (1.0 + scaledLevelBonus + allocated) * multiplier,
+                    1, scaledLevelBonus, allocated, multiplier);
+        }
+        return (1.0 + scaledLevelBonus + allocated) * multiplier;
     }
 
     // ------------------------------------------------------------ 파멸의 계약
@@ -504,8 +546,12 @@ public final class DemonLordState {
             return 1.0;
         }
         double elapsed = gameTime - lastBladeAttackTick;
-        double interval = Math.max(1, Math.ceil(intervalTicks / (1.0
-                + kim.biryeong.semiontd.augment.AugmentCombat.beneficialBonus(augmentSnapshot, "attackSpeedBonus"))));
+        double bonus = kim.biryeong.semiontd.augment.AugmentCombat.beneficialBonus(augmentSnapshot, "attackSpeedBonus");
+        double interval = Math.max(1, Math.ceil(intervalTicks / (1.0 + bonus)));
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_CHARGE,
+                    () -> Math.max(0.0, Math.min(1.0, elapsed / interval)), elapsed, intervalTicks, bonus);
+        }
         return Math.max(0.0, Math.min(1.0, elapsed / interval));
     }
 

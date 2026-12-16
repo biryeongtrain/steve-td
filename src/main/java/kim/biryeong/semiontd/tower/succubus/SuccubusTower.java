@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.succubus;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -101,18 +104,28 @@ public final class SuccubusTower extends ProductionTower {
                     .thenComparingDouble(source::distanceToSqr)
                 : Comparator.comparingInt((SemionMonsterEntity monster) -> SuccubusDreams.stacks(monster)).reversed()
                     .thenComparingDouble(source::distanceToSqr);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.DREAM, source, candidates, 0,
+                    role() == SuccubusRole.SUCCUBUS ? SuccubusDreams::sleepCount : null, SuccubusDreams::stacks,
+                    () -> candidates.stream().min(comparator));
+        }
         return candidates.stream().min(comparator);
     }
 
     @Override
     public double modifyResolvedAttackDamage(SemionTowerEntity source, SemionMonsterEntity target, double damage) {
         if (role() != SuccubusRole.NIGHTMARE || !SuccubusDreams.isAsleep(target)) return damage;
-        return damage * (1.0 + SuccubusBalance.ability(type().id(), "sleepingDamageBonus", 0.0));
+        double bonus = SuccubusBalance.ability(type().id(), "sleepingDamageBonus", 0.0);
+        if (!CombatRuntime.enabled()) return damage * (1.0 + bonus);
+        return CombatRuntime.decide(CombatRule.DREAM_POWER, () -> damage * (1.0 + bonus), damage, bonus);
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity source, SemionMonsterEntity target, double damage) {
-        return role() == SuccubusRole.SUCCUBUS ? damage + SuccubusAbsorption.attack(ownerPlayer()) : damage;
+        if (role() != SuccubusRole.SUCCUBUS) return damage;
+        double extra = SuccubusAbsorption.attack(ownerPlayer());
+        if (!CombatRuntime.enabled()) return damage + extra;
+        return CombatRuntime.decide(CombatRule.DREAM_ATTACK, () -> damage + extra, damage, extra);
     }
 
     @Override
@@ -129,7 +142,11 @@ public final class SuccubusTower extends ProductionTower {
         switch (role()) {
             case DREAM_DUST -> {
                 int every = Math.max(1, SuccubusBalance.abilityInt(type().id(), "stackEvery", 3));
-                if (++attackCount % every == 0) SuccubusDreams.add(target, lane, this, 1);
+                int count = ++attackCount;
+                boolean due = CombatRuntime.enabled()
+                        ? CombatRuntime.decide(CombatRule.DREAM_COUNT, () -> count % every == 0 ? 1 : 0, count, every) != 0
+                        : count % every == 0;
+                if (due) SuccubusDreams.add(target, lane, this, 1);
             }
             case NIGHTMARE -> {
                 int minimum = SuccubusBalance.abilityInt(type().id(), "minimumStacks", 5);
@@ -149,7 +166,9 @@ public final class SuccubusTower extends ProductionTower {
         if (role() != SuccubusRole.SLEEPWALKER || !(source.getEntity() instanceof SemionMonsterEntity monster)
                 || SuccubusDreams.stacks(monster) <= 0) return damage;
         double reduction = SuccubusBalance.ability(type().id(), "dreamDamageReduction", 0.0);
-        return damage * (1.0 - Math.max(0.0, Math.min(0.95, reduction)));
+        if (!CombatRuntime.enabled()) return damage * (1.0 - Math.max(0.0, Math.min(0.95, reduction)));
+        return CombatRuntime.decide(CombatRule.DREAM_GUARD,
+                () -> damage * (1.0 - Math.max(0.0, Math.min(0.95, reduction))), damage, reduction);
     }
 
     @Override
@@ -248,6 +267,75 @@ public final class SuccubusTower extends ProductionTower {
             lines.add("흡수 최대 체력: +" + oneDecimal(SuccubusAbsorption.health(ownerPlayer())));
         }
         return List.copyOf(lines);
+    }
+
+    /** Initial owner totals and dream settings for controls 398–413. */
+    public double[][] combatProfile(int owner) {
+        var cards = augmentSnapshot();
+        String id = type().id();
+        boolean sleep = cards.has(SuccubusDreams.SLEEP_ATTACK);
+        boolean lucid = cards.has(SuccubusDreams.LUCID);
+        boolean infection = cards.has(SuccubusDreams.CONTAGION);
+        boolean walk = cards.has(SuccubusDreams.SLEEPWALK);
+        int legacy = Math.max(1, SuccubusBalance.abilityInt(id, "maxTargets", 2));
+        return new double[][]{
+                {role().ordinal() + 1,
+                        owner,
+                        isTemporaryCopy() ? 1 : 0},
+                {health(),
+                        maxHealth(),
+                        SuccubusBalance.maxStacks()},
+                {SuccubusBalance.stackDurationTicks(),
+                        SuccubusBalance.sleepDurationTicks(),
+                        SuccubusBalance.towerSleepDurationTicks()},
+                {SuccubusBalance.awakenedImmunityTicks(),
+                        SuccubusBalance.spreadStacks(),
+                        SuccubusBalance.spreadRadius()},
+                {SuccubusBalance.allyDamagePerStack(),
+                        SuccubusBalance.allyAttackSpeedPerStack(),
+                        SuccubusBalance.enemyMoveSpeedPerStack()},
+                {SuccubusBalance.enemyAttackSpeedPerStack(),
+                        SuccubusBalance.amplification(),
+                        SuccubusBalance.monsterWakeDamageThreshold()},
+                {SuccubusBalance.monsterWakeBonusDamage(),
+                        SuccubusBalance.towerWakeDamageThreshold(),
+                        SuccubusBalance.towerWakeBonusDamage()},
+                {SuccubusBalance.executionSleepCount(),
+                        SuccubusBalance.absorbAttackRatio(),
+                        SuccubusBalance.absorbMaxHealthRatio()},
+                {Math.max(1, SuccubusBalance.abilityInt(id, "stackEvery", 3)),
+                        SuccubusBalance.abilityInt(id, "minimumStacks", 5),
+                        SuccubusBalance.ability(id, "sleepingDamageBonus", 0)},
+                {SuccubusBalance.ability(id, "dreamDamageReduction", 0),
+                        Math.max(1, SuccubusBalance.abilityInt(id, "counterStacks", 1)),
+                        Math.max(1, SuccubusBalance.abilityInt(id, "counterCooldownTicks", 60))},
+                {Math.max(1, SuccubusBalance.abilityInt(id, "pulseIntervalTicks", type().attackIntervalTicks())),
+                        SuccubusBalance.ability(id, "radius", 4.5),
+                        Math.max(1, SuccubusBalance.abilityInt(id, "allyMaxTargets", legacy))},
+                {Math.max(1, SuccubusBalance.abilityInt(id, "enemyMaxTargets", legacy)),
+                        sleep ? (int) cards.parameter("job_succubus_s", "intervalTicks", 40) : 0,
+                        sleep ? cards.parameter("job_succubus_s", "damageRatio", .6) : 0},
+                {cards.has(SuccubusDreams.LUCID) ? 1 : 0,
+                        lucid ? cards.parameter("job_succubus_g1", "dreamBonus", .5) : 0,
+                        infection ? (int) cards.parameter("job_succubus_g2", "maxDepth", 2) : 0},
+                {infection ? (int) cards.parameter("job_succubus_g2", "maxTargets", 2) : 0,
+                        infection ? (int) cards.parameter("job_succubus_g2", "durationTicks", 40) : 0,
+                        infection ? cards.parameter("job_succubus_g2", "radius", 3) : 0},
+                {walk ? (int) cards.parameter("job_succubus_p", "intervalTicks", 20) : 0,
+                        walk ? (int) cards.parameter("job_succubus_p", "maxTargets", 3) : 0,
+                        walk ? cards.parameter("job_succubus_p", "damageRatio", 1.5) : 0},
+                {SuccubusAbsorption.kills(ownerPlayer()),
+                        SuccubusAbsorption.attack(ownerPlayer()),
+                        SuccubusAbsorption.health(ownerPlayer())}
+        };
+    }
+
+    int attackCount() {
+        return attackCount;
+    }
+
+    double damageTowardSelfDream() {
+        return damageTowardSelfDream;
     }
 
     private SuccubusRole role() {return SuccubusTowers.roleOf(type());}

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.thunder;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.LaneBatch;
 import java.util.UUID;
 import kim.biryeong.semiontd.game.PlayerLane;
 import kim.biryeong.semiontd.tower.Tower;
@@ -28,6 +30,13 @@ public final class ThunderPower {
      * @param loadFactor  consumption divided by generation
      */
     public record Snapshot(double generation, double consumption, double loadFactor) {
+        CombatRuntime.Power factors() {
+            return CombatRuntime.power(() -> new CombatRuntime.Power(damageMultiplier(), attackSpeedMultiplier(), headroom()),
+                    loadFactor, generation, ThunderBalance.surplusFloor(), ThunderBalance.surplusDamageBonus(),
+                    ThunderBalance.shortageCeiling(), ThunderBalance.shortageDamagePenalty(),
+                    ThunderBalance.shortageAttackSpeedPenalty());
+        }
+
         /** Headroom as a 0..1 fraction, where 1.0 means nothing is drawing power. */
         public double headroom() {
             if (generation <= 0.0) {
@@ -93,6 +102,11 @@ public final class ThunderPower {
         if (playerId == null || lane == null) {
             return empty();
         }
+        if (CombatRuntime.enabled() && !lane.towers().isEmpty() && lane.towers().size() < 4096) {
+            try (var batch = CombatRuntime.lane(LaneBatch.Task.POWER, 1 + lane.towers().size())) {
+                if (batch != null) return scan(playerId, lane, batch);
+            }
+        }
         double generation = ThunderBalance.basePower();
         double consumption = 0.0;
 
@@ -116,6 +130,63 @@ public final class ThunderPower {
 
         double loadFactor = generation <= 0.0 ? Double.MAX_VALUE : consumption / generation;
         return new Snapshot(generation, consumption, loadFactor);
+    }
+
+    /** Destruction checks synchronize entity HP. Read each one exactly once, even on fallback. */
+    private static Snapshot scan(UUID owner, PlayerLane lane, LaneBatch batch) {
+        double generation = ThunderBalance.basePower();
+        double consumption = 0;
+        batch.add(generation, ThunderStates.stormRoll(owner));
+        boolean[] alive = new boolean[lane.towers().size()];
+        int index = 0;
+        for (Tower tower : lane.towers()) {
+            var type = tower.type();
+            if (!owner.equals(tower.ownerPlayer()) || !ThunderTowers.isThunderTower(type)) {
+                batch.add();
+                index++;
+                continue;
+            }
+            boolean present = alive[index++] = !tower.isDestroyed(lane);
+            boolean rod = ThunderTowers.isRod(type);
+            boolean permanent = rod && tower.augmentSnapshot().has("job_thunder_g1");
+            double multiplier = permanent
+                    ? 1.0 + tower.augmentSnapshot().parameter("job_thunder_g1", "generationBonus", 1.0) : 1.0;
+            String id = type.id();
+            double min = 0;
+            double max = 0;
+            if (rod && ThunderBalance.isStormRod(id)) {
+                double[] range = ThunderBalance.stormRange(id);
+                min = range[0];
+                max = range[1];
+            } else if (rod) {
+                min = max = ThunderBalance.powerOutput(id);
+            }
+            batch.add(min, max, multiplier, permanent ? 1 : 0,
+                    ThunderTowers.isInsulated(type) ? ThunderBalance.healthToPower(id) : 0,
+                    ThunderBalance.powerDraw(id), tower.health(), tower.maxHealth(), present ? 1 : 0);
+        }
+        boolean resolved = batch.resolve();
+        if (!resolved || batch.compare()) {
+            index = 0;
+            for (Tower tower : lane.towers()) {
+                boolean present = alive[index++];
+                var type = tower.type();
+                double output = 0;
+                if (owner.equals(tower.ownerPlayer()) && ThunderTowers.isThunderTower(type)) {
+                    if (present || ThunderTowers.isRod(type) && tower.augmentSnapshot().has("job_thunder_g1")) {
+                        output = generationOf(owner, tower);
+                        generation += output;
+                    }
+                    if (present) consumption += ThunderBalance.powerDraw(type.id());
+                }
+                if (resolved) resolved = batch.verify(index, output, generation, consumption);
+            }
+        }
+        double load = generation <= 0 ? Double.MAX_VALUE : consumption / generation;
+        if (resolved && batch.verify(0, generation, consumption, load) && batch.use(index + 1)) {
+            return new Snapshot(batch.value(0, 0), batch.value(0, 1), batch.value(0, 2));
+        }
+        return new Snapshot(generation, consumption, load);
     }
 
     /** What a single tower contributes to supply. */

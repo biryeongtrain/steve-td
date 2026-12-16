@@ -1,5 +1,9 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.DeathGrowth;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -17,7 +21,7 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.world.phys.Vec3;
 
-public class AntiTankerCatTower extends EntityBackedTower {
+public class AntiTankerCatTower extends EntityBackedTower implements DeathGrowth.Listener {
     private double killStackDamage;
 
     public AntiTankerCatTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -36,6 +40,14 @@ public class AntiTankerCatTower extends EntityBackedTower {
         if (candidates == null) {
             return Optional.empty();
         }
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.STRONGEST, towerEntity,
+                    candidates.stream().filter(t -> t != null && t.isAlive()).toList(), () -> strongest(candidates));
+        }
+        return strongest(candidates);
+    }
+
+    private Optional<SemionMonsterEntity> strongest(List<SemionMonsterEntity> candidates) {
         return candidates.stream()
                 .filter(candidate -> candidate != null && candidate.isAlive())
                 .max(Comparator.comparingDouble(candidate -> {
@@ -46,19 +58,33 @@ public class AntiTankerCatTower extends EntityBackedTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double adjustedDamage = damageAmount + killStackDamage;
-        Monster runtimeMonster = target == null ? null : target.runtimeMonster();
-        if (runtimeMonster == null || runtimeMonster.senderTeam().isEmpty()) {
-            return adjustedDamage;
-        }
-        if (runtimeMonster.summonRoles().contains(SummonRole.TANK)) {
-            return adjustedDamage * (1.0 + value("tankBonus"));
-        }
-        return adjustedDamage * (1.0 + value("nonWaveBonus"));
+        Monster monster = target == null ? null : target.runtimeMonster();
+        double bonus = monster == null || monster.senderTeam().isEmpty() ? 0
+                : value(monster.summonRoles().contains(SummonRole.TANK) ? "tankBonus" : "nonWaveBonus");
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.VILLAGE_CAT, () -> (damageAmount + killStackDamage) * (1 + bonus),
+                        damageAmount, killStackDamage, bonus)
+                : (damageAmount + killStackDamage) * (1 + bonus);
     }
 
     @Override
     public void onKill(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
+    }
+
+    @Override
+    public DeathGrowth.Stack deathStack() {
+        if (getClass() != AntiTankerCatTower.class) return null;
+        return new DeathGrowth.Stack(position(), type().range(), false, killStackDamage, stackDamageStep(), stackDamageCap());
+    }
+
+    @Override
+    public boolean acceptsDeathAt(Vec3 position) {
+        return isWithinDeathStackRange(position);
+    }
+
+    @Override
+    public void applyDeathStack(PlayerLane lane, Monster monster, double next) {
+        killStackDamage = next;
     }
 
     @Override

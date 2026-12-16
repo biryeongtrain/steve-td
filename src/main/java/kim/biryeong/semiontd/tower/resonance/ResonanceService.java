@@ -13,6 +13,8 @@ import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerLane;
@@ -36,7 +38,10 @@ public final class ResonanceService {
 
     public static void tickAugments(PlayerLane lane) {
         if (lane == null || lane.arenaWorld() == null || !lane.augmentSnapshot().has(ResonanceTower.CYCLE)) return;
-        long now = lane.arenaWorld().getGameTime();
+        tickAugments(lane, lane.arenaWorld().getGameTime());
+    }
+
+    static void tickAugments(PlayerLane lane, long now) {
         List<ResonanceTower> towers = lane.towers().stream().filter(ResonanceTower.class::isInstance)
                 .map(ResonanceTower.class::cast).filter(tower -> tower.health() > 0)
                 .sorted(Comparator.comparingInt(ResonanceTower::resonanceLevel).reversed()
@@ -154,15 +159,20 @@ public final class ResonanceService {
     }
 
     private static int resonanceLevel(ResonanceTower tower, int linkedTowers, int maxLevel) {
-        if (maxLevel >= 3 && linkedTowers >= abilityInt(tower, "level3RequiredLinks")) {
-            return 3;
+        int first = abilityInt(tower, "level1RequiredLinks");
+        int second = abilityInt(tower, "level2RequiredLinks");
+        int third = abilityInt(tower, "level3RequiredLinks");
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.RESONANCE_LEVEL,
+                    () -> level(linkedTowers, maxLevel, first, second, third), linkedTowers, maxLevel, first, second, third);
         }
-        if (maxLevel >= 2 && linkedTowers >= abilityInt(tower, "level2RequiredLinks")) {
-            return 2;
-        }
-        if (maxLevel >= 1 && linkedTowers >= abilityInt(tower, "level1RequiredLinks")) {
-            return 1;
-        }
+        return level(linkedTowers, maxLevel, first, second, third);
+    }
+
+    private static int level(int links, int cap, int first, int second, int third) {
+        if (cap >= 3 && links >= third) return 3;
+        if (cap >= 2 && links >= second) return 2;
+        if (cap >= 1 && links >= first) return 1;
         return 0;
     }
 

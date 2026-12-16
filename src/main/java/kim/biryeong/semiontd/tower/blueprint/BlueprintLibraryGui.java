@@ -40,10 +40,11 @@ public final class BlueprintLibraryGui extends SimpleGui {
             int index = i;
             BlueprintDesign design = designs.get(i);
             BlueprintStats stats = design.stats();
+            String sourceId = BlueprintVisuals.savedSourceId(design.visualSourceId());
+            var visual = BlueprintVisuals.find(sourceId);
             Optional<String> invalid = BlueprintPricing.validate(stats)
-                    .or(() -> BlueprintVisuals.find(design.visualSourceId()).isEmpty()
-                            ? Optional.of("고를 수 없는 겉모습") : Optional.empty());
-            GuiElementBuilder builder = GuiElementBuilder.from(BlueprintVisuals.find(design.visualSourceId())
+                    .or(() -> visual.isEmpty() ? Optional.of("고를 수 없는 겉모습") : Optional.empty());
+            GuiElementBuilder builder = GuiElementBuilder.from(visual
                             .map(option -> BlueprintVisuals.icon(option.visual()))
                             .orElse(new net.minecraft.world.item.ItemStack(Items.PAPER)))
                     .setName(text((i + 1) + ". " + design.name(), invalid.isEmpty() ? ChatFormatting.AQUA : ChatFormatting.RED))
@@ -51,6 +52,9 @@ public final class BlueprintLibraryGui extends SimpleGui {
                             .flatMap(game -> game.playerLane(player.getUUID())).orElse(null)), ChatFormatting.GREEN))
                     .addLoreLineRaw(text(BlueprintTexts.basicDps(stats) + " · 체력 "
                             + BlueprintTexts.num(stats.maxHealth()) + " · 사거리 " + BlueprintTexts.num(stats.range()), ChatFormatting.WHITE));
+            if (!sourceId.equals(design.visualSourceId())) {
+                visual.ifPresent(option -> builder.addLoreLineRaw(text("대체 외형 · " + option.sourceName(), ChatFormatting.YELLOW)));
+            }
             if (stats.targetPriority() != BlueprintTargetPriority.FIRST) {
                 builder.addLoreLineRaw(text("대상 우선도: " + stats.targetPriority().displayName(), ChatFormatting.YELLOW));
             }

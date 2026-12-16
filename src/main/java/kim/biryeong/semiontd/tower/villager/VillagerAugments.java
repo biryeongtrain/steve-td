@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Comparator;
 import java.util.UUID;
 import kim.biryeong.semiontd.augment.AugmentCombat;
@@ -67,15 +69,21 @@ public final class VillagerAugments {
         if (lane == null || !dead.augmentSnapshot().has(INHERITANCE)
                 || dead.getDataOrDefault(INHERITANCE_USED, false)) {return;}
         lane.towers().stream().filter(VillagerAugments::grows).forEach(t -> t.setData(INHERITANCE_USED, true));
-        int amount = (int) Math.floor(permanentStacks(dead)
-                * dead.augmentSnapshot().parameter(INHERITANCE, "inheritRatio", .5));
+        int stacks = permanentStacks(dead);
+        double ratio = dead.augmentSnapshot().parameter(INHERITANCE, "inheritRatio", .5);
+        int amount = (int) Math.floor(stacks * ratio);
         lane.towers().stream().filter(t -> t != dead && t.health() > 0 && sameFamily(dead, t))
                 .min(Comparator.<Tower>comparingDouble(t -> distanceSquared(dead, t)).thenComparing(Tower::logicalId))
                 .ifPresent(target -> {
                     int cap = TowerBalanceRuntime.abilityInt(target.type().id(), "maxSurvivalStacks")
                             * (int) dead.augmentSnapshot().parameter(INHERITANCE, "capMultiplier", 3);
                     double healthRatio = target.health() / Math.max(1, target.currentMaxHealth());
-                    target.setData(INHERITED, Math.min(Math.max(0, cap - permanentStacks(target)), amount));
+                    int current = permanentStacks(target);
+                    int inherited = CombatRuntime.enabled()
+                            ? (int) CombatRuntime.decide(CombatRule.VILLAGE_INHERIT,
+                                    () -> Math.min(Math.max(0, cap - current), amount), stacks, ratio, cap, current)
+                            : Math.min(Math.max(0, cap - current), amount);
+                    target.setData(INHERITED, inherited);
                     target.syncHealth(target.currentMaxHealth() * healthRatio);
                     target.onStateChanged(lane);
                 });
@@ -108,7 +116,7 @@ public final class VillagerAugments {
         return tower != null && VillagerTowers.matches(tower.type(), VillagerTowers.T3_GOLEM_TOWER);
     }
 
-    static boolean isGiant(Tower tower) {
+    public static boolean isGiant(Tower tower) {
         UUID target = tower.augmentSnapshot().choice(GIANT).primaryTargetId();
         return tower.augmentSnapshot().has(GIANT) && tower.logicalId().equals(target) && giantTarget(tower);
     }

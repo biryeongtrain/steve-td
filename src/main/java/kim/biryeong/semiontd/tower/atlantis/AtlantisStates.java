@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.atlantis;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.LaneBatch;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -122,48 +124,76 @@ public final class AtlantisStates {
             return;
         }
 
-        double anchor = finalDefense
-                ? Monster.FINAL_DEFENSE_PROGRESS
-                : rearmostProgress(lane, turtles);
-        if (anchor < 0.0) {
-            ZONES.remove(playerId);
-            return;
-        }
-
-        // Monsters walk from progress 0 towards 1, so the ground they have yet to cross is the
-        // lower side. Zones laid towards 1 sit behind the wave and never get used.
         double step = spacingProgress(pathLane);
-        Tower anchorTower = anchorTurtle(lane, turtles, finalDefense);
-        List<GridPosition> owners = new ArrayList<>();
-        List<Tower> orderedTurtles = new ArrayList<>(turtles);
-        orderedTurtles.remove(anchorTower);
-        orderedTurtles.addFirst(anchorTower);
-        for (Tower turtle : orderedTurtles) {
-            for (int slot = 0; slot < zoneCapacity(turtle.type()); slot++) owners.add(turtle.originalPosition());
+        var plan = plan(lane, turtles, finalDefense, step, budget);
+        var deployed = new ArrayList<PressureZone>(plan.size());
+        for (var placement : plan) {
+            var owner = turtles.get(placement.index).originalPosition();
+            deployed.add(new PressureZone(owner, pathLane.laneLayout().positionAt(placement.progress),
+                    placement.radius, placement.reduction));
         }
+        if (deployed.isEmpty()) ZONES.remove(playerId);
+        else ZONES.put(playerId, List.copyOf(deployed));
+    }
+
+    private record Placement(int index, double progress, double radius, double reduction) {}
+
+    private static List<Placement> plan(PlayerLane lane, List<Tower> turtles, boolean last, double step, int budget) {
+        int rows = Math.max(budget, turtles.size());
+        try (var batch = CombatRuntime.lane(LaneBatch.Task.PRESSURE_WALL, 1 + rows)) {
+            if (batch != null) {
+                batch.add(turtles.size(), budget, step, last ? Monster.FINAL_DEFENSE_PROGRESS : -1);
+                for (Tower turtle : turtles) {
+                    String id = turtle.type().id();
+                    batch.add(last ? 0 : turtleProgress(lane, turtle), zoneCapacity(turtle.type()),
+                            TowerBalanceRuntime.ability(id, "zoneRadius", 2.5),
+                            TowerBalanceRuntime.ability(id, "zoneAllyDamageReduction", .05));
+                }
+                for (int i = turtles.size(); i < rows; i++) batch.add();
+                if (batch.resolve()) {
+                    var reference = batch.compare() ? original(lane, turtles, last, step, budget) : null;
+                    if (reference != null) {
+                        if (!batch.verify(0, reference.size())) return reference;
+                        for (int i = 0; i < reference.size(); i++) {
+                            var p = reference.get(i);
+                            if (!batch.verify(i + 1, p.index, p.progress, p.radius, p.reduction)) return reference;
+                        }
+                    }
+                    if (batch.use(rows)) {
+                        var result = new ArrayList<Placement>();
+                        int size = (int) batch.value(0, 0);
+                        for (int i = 1; i <= size; i++) {
+                            result.add(new Placement((int) batch.value(i, 0), batch.value(i, 1),
+                                    batch.value(i, 2), batch.value(i, 3)));
+                        }
+                        return result;
+                    }
+                    if (reference != null) return reference;
+                }
+            }
+        }
+        return original(lane, turtles, last, step, budget);
+    }
+
+    private static List<Placement> original(PlayerLane lane, List<Tower> turtles, boolean last, double step, int budget) {
+        double anchor = last ? Monster.FINAL_DEFENSE_PROGRESS : rearmostProgress(lane, turtles);
+        if (anchor < 0.0) return List.of();
+        Tower anchorTower = anchorTurtle(lane, turtles, last);
+        List<Tower> ordered = new ArrayList<>(turtles);
+        ordered.remove(anchorTower);
+        ordered.addFirst(anchorTower);
         double radius = strongest(turtles, "zoneRadius", 2.5);
         double reduction = strongest(turtles, "zoneAllyDamageReduction", 0.05);
-
-        List<PressureZone> deployed = new ArrayList<>();
-        for (int index = 0; index < budget; index++) {
-            double progress = anchor - step * index;
-            if (progress <= 0.0) {
-                // Ran out of approach to cover: stop rather than clamping onto the spawn.
-                break;
+        List<Placement> result = new ArrayList<>();
+        for (Tower turtle : ordered) {
+            int index = turtles.indexOf(turtle);
+            for (int slot = 0; slot < zoneCapacity(turtle.type()); slot++) {
+                double progress = anchor - step * result.size();
+                if (result.size() == budget || progress <= 0.0) return result;
+                result.add(new Placement(index, progress, radius, reduction));
             }
-            deployed.add(new PressureZone(
-                    owners.get(index),
-                    pathLane.laneLayout().positionAt(progress),
-                    radius,
-                    reduction
-            ));
         }
-
-        if (deployed.isEmpty()) {
-            ZONES.remove(playerId);
-        } else {
-            ZONES.put(playerId, List.copyOf(deployed));
-        }
+        return result;
     }
 
     private static int totalCapacity(List<Tower> turtles) {

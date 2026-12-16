@@ -31,11 +31,14 @@ public final class PlantSoilEnvironment {
         if (lane == null || lane.arenaWorld() == null) {
             return;
         }
+        tick(lane, lane.arenaWorld().getGameTime());
+    }
+
+    static void tick(PlayerLane lane, long gameTime) {
         UUID owner = lane.ownerPlayer();
         if (owner == null) {
             return;
         }
-        long gameTime = lane.arenaWorld().getGameTime();
         if (PlantSoilStates.totalCount(owner) == 0) {
             return;
         }
@@ -169,7 +172,7 @@ public final class PlantSoilEnvironment {
      */
     private static void burn(PlantTerraformTower source, SemionTowerEntity sourceEntity, Monster monster,
             SemionMonsterEntity entity, double ratioPerSecond, int intervalTicks) {
-        double damage = monster.maxHealth() * ratioPerSecond * (intervalTicks / 20.0);
+        double damage = PlantCombat.burn(monster.maxHealth(), ratioPerSecond, intervalTicks);
         if (damage <= 0.0) {
             return;
         }
@@ -190,8 +193,7 @@ public final class PlantSoilEnvironment {
         }
         double perTile = soilValue(PlantSoil.DESERT, "maxHealthDamagePerSecondPerTile");
         double cap = soilValue(PlantSoil.DESERT, "maxHealthDamagePerSecondCap");
-        double burn = tiles * perTile;
-        return cap > 0.0 ? Math.min(cap, burn) : burn;
+        return PlantCombat.field(tiles, perTile, cap);
     }
 
     /** 사암 도트를 떠맡을 살아 있는 사암 테라포머. 없으면 도트도 없습니다(주인 없는 지형은 피해를 주지 않습니다). */
@@ -216,8 +218,7 @@ public final class PlantSoilEnvironment {
         }
         double perTile = soilValue(PlantSoil.MYCELIUM, "damageTakenBonusPerTile");
         double cap = soilValue(PlantSoil.MYCELIUM, "damageTakenBonusCap");
-        double bonus = tiles * perTile;
-        return cap > 0.0 ? Math.min(cap, bonus) : bonus;
+        return PlantCombat.field(tiles, perTile, cap);
     }
 
     private static PlantTerraformTower terrainSource(PlayerLane lane, UUID owner, SemionMonsterEntity monster) {

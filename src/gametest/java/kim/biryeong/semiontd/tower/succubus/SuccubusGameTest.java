@@ -350,7 +350,7 @@ public final class SuccubusGameTest {
         }
     }
 
-    @GameTest
+    @GameTest(structure = "semion-td-gametest:combat_arena")
     public void lullabyUsesSeparateAllyAndEnemyTargetCaps(GameTestHelper context) {
         TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
         PlayerLane lane = testLane(context);

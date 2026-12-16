@@ -98,29 +98,19 @@ public final class EngineerBalance {
     }
 
     public static double dispenserDamageMultiplier(int plateDistance) {
-        return 1.0 + Math.min(Math.max(0, plateDistance), dispenserMaxPlateDistance())
-                * TowerBalanceRuntime.ability(
-                        GLOBAL_ID,
-                        "dispenserDamagePerPlateBlock",
-                        DISPENSER_DAMAGE_PER_PLATE_BLOCK
-                );
+        return EngineerCombat.boost(plateDistance, dispenserMaxPlateDistance(), TowerBalanceRuntime.ability(
+                GLOBAL_ID, "dispenserDamagePerPlateBlock", DISPENSER_DAMAGE_PER_PLATE_BLOCK));
     }
 
     public static double plateDamageMultiplier(EngineerTowers.PlateKind kind) {
-        return 1.0 + (kind == null ? 0 : kind.ordinal()) * TowerBalanceRuntime.ability(
-                GLOBAL_ID,
-                "plateDamageBonusPerTier",
-                PLATE_DAMAGE_BONUS_PER_TIER
-        );
+        return EngineerCombat.tier(kind == null ? 0 : kind.ordinal(), TowerBalanceRuntime.ability(
+                GLOBAL_ID, "plateDamageBonusPerTier", PLATE_DAMAGE_BONUS_PER_TIER));
     }
 
     public static double dispenserPressDamageMultiplier(int presses) {
-        double bonus = Math.max(0, presses) * TowerBalanceRuntime.ability(
-                GLOBAL_ID,
-                "dispenserDamageBonusPerGolemPress",
-                DISPENSER_DAMAGE_BONUS_PER_GOLEM_PRESS
-        );
-        return 1.0 + Math.min(bonus, dispenserDamageBonusCap());
+        return EngineerCombat.shot(presses, TowerBalanceRuntime.ability(GLOBAL_ID,
+                "dispenserDamageBonusPerGolemPress", DISPENSER_DAMAGE_BONUS_PER_GOLEM_PRESS),
+                dispenserDamageBonusCap());
     }
 
     public static double dispenserDamageBonusCap() {
@@ -129,12 +119,9 @@ public final class EngineerBalance {
     }
 
     public static double doorDamageReduction(int presses) {
-        double reduction = Math.max(0, presses) * TowerBalanceRuntime.ability(
-                GLOBAL_ID,
-                "doorDamageReductionPerGolemPress",
-                DOOR_DAMAGE_REDUCTION_PER_GOLEM_PRESS
-        );
-        return Math.min(reduction, doorDamageReductionCap());
+        return EngineerCombat.door(presses, TowerBalanceRuntime.ability(
+                GLOBAL_ID, "doorDamageReductionPerGolemPress", DOOR_DAMAGE_REDUCTION_PER_GOLEM_PRESS),
+                doorDamageReductionCap());
     }
 
     public static double doorDamageReductionCap() {
@@ -159,12 +146,8 @@ public final class EngineerBalance {
     }
 
     public static double slimeSlow(double baseSlow, int presses) {
-        double slow = Math.max(0.0, baseSlow) + Math.max(0, presses) * TowerBalanceRuntime.ability(
-                GLOBAL_ID,
-                "slimeSlowPerGolemPress",
-                SLIME_SLOW_PER_GOLEM_PRESS
-        );
-        return Math.min(slow, slimeSlowCap());
+        return EngineerCombat.slow(baseSlow, presses, TowerBalanceRuntime.ability(
+                GLOBAL_ID, "slimeSlowPerGolemPress", SLIME_SLOW_PER_GOLEM_PRESS), slimeSlowCap());
     }
 
     public static double slimeSlowCap() {
@@ -178,6 +161,6 @@ public final class EngineerBalance {
                 GOLEM_PRESSES_PER_EXTRA_TARGET
         ));
         int cap = TowerBalanceRuntime.abilityInt(GLOBAL_ID, capKey, fallbackCap);
-        return Math.min(Math.max(0, presses) / perTarget, cap);
+        return EngineerCombat.extra(presses, perTarget, cap);
     }
 }

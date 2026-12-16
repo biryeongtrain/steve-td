@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.game;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -207,6 +209,14 @@ public final class EconomyService {
                 && player.laneId() != monster.targetLaneId();
         boolean eligibleMonster = monster.origin() == MonsterOrigin.NATURAL_WAVE || killReward.applyToIncomeUnits();
         boolean nearFinalDefense = monster.laneProgress() >= killReward.finalDefenseProgressThreshold();
+        double multiplier = killReward.crossLaneFinalDefenseWaveMultiplier();
+        if (CombatRuntime.enabled() && boundedReward < (1L << 53) && boundedReward * multiplier < (1L << 53)) {
+            return (long) CombatRuntime.decide(CombatRule.REWARD,
+                    () -> sameTeamCrossLaneKill && eligibleMonster && nearFinalDefense
+                            ? Math.max(1, Math.round(boundedReward * multiplier)) : boundedReward,
+                    1, sameTeamCrossLaneKill ? 1 : 0, eligibleMonster ? 1 : 0, monster.laneProgress(),
+                    killReward.finalDefenseProgressThreshold(), boundedReward, multiplier);
+        }
         if (sameTeamCrossLaneKill && eligibleMonster && nearFinalDefense) {
             return Math.max(1, Math.round(boundedReward * killReward.crossLaneFinalDefenseWaveMultiplier()));
         }

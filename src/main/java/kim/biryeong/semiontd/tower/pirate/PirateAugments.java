@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.pirate;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -61,8 +64,20 @@ public final class PirateAugments {
     }
 
     static long maturityReward(Tower chest, long reward) {
-        return chest.augmentSnapshot().has(LOCKSMITH)
-                ? (long) Math.floor(reward * (1 + chest.augmentSnapshot().parameter(LOCKSMITH, "rewardBonus", .5))) : reward;
+        if (!chest.augmentSnapshot().has(LOCKSMITH)) return reward;
+        double bonus = chest.augmentSnapshot().parameter(LOCKSMITH, "rewardBonus", .5);
+        if (!CombatRuntime.enabled()) return (long) Math.floor(reward * (1 + bonus));
+        return (long) CombatRuntime.decide(CombatRule.PIRATE_REWARD,
+                () -> Math.floor(reward * (1 + bonus)), reward, bonus);
+    }
+
+    static int opened(UUID owner) {
+        State state = STATES.get(owner);
+        return state == null ? 0 : state.opened;
+    }
+
+    static int fleetLeft(Tower tower) {
+        return tower.getData(OPENING).orElse(0);
     }
 
     static void onMatured(PlayerLane lane, PirateTower chest, int round) {
@@ -108,13 +123,18 @@ public final class PirateAugments {
         State state = state(tower.attachedLane());
         int spacing = (int) tower.augmentSnapshot().parameter(FLEET, "shotSpacingTicks", 4);
         for (int shot = 1; shot <= (int) tower.augmentSnapshot().parameter(FLEET, "extraShots", 2); shot++) {
-            state.shells.add(new Shell(tower, target, source.level().getGameTime() + (long) shot * spacing));
+            int sequence = shot;
+            long delay = CombatRuntime.enabled() ? (long) CombatRuntime.decide(CombatRule.PIRATE_DELAY,
+                    () -> (long) sequence * spacing, sequence, spacing) : (long) sequence * spacing;
+            long now = state.replayTime == null ? source.level().getGameTime() : state.replayTime;
+            state.shells.add(new Shell(tower, target, now + delay));
         }
     }
 
     public static void beginWave(PlayerLane lane) {
         if (lane == null) return;
         State state = state(lane);
+        state.replayTime = null;
         state.shells.clear();
         state.bombardmentSource = null;
         state.shots = 0;
@@ -135,6 +155,7 @@ public final class PirateAugments {
         if (lane == null) return;
         State state = STATES.get(lane.ownerPlayer());
         if (state != null) {
+            state.replayTime = null;
             state.shells.clear();
             state.shots = 0;
             state.bombardmentSource = null;
@@ -145,6 +166,12 @@ public final class PirateAugments {
 
     public static void tick(PlayerLane lane) {
         if (lane != null && lane.arenaWorld() != null) tick(lane, now(lane));
+    }
+
+    /** Advance a synchronous replay without advancing the Minecraft world. */
+    static void replayTick(PlayerLane lane, long time) {
+        state(lane).replayTime = time;
+        tick(lane, time);
     }
 
     static void tick(PlayerLane lane, long time) {
@@ -196,9 +223,11 @@ public final class PirateAugments {
         double ratio = tower.augmentSnapshot().parameter(FLEET, "damageRatio", .8);
         double damage = source.attackDamageAmount(primary) * ratio;
         int cap = (int) tower.augmentSnapshot().parameter(FLEET, "maxTargets", 12);
+        int remaining = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.PIRATE_LEFT,
+                () -> Math.max(1, cap - 1), cap, 1) : Math.max(1, cap - 1);
         var request = MonsterAreaEffectRequest.aroundTarget(AreaEffectIds.tower(tower, "augment_shell"), source, primary,
                 tower.augmentSnapshot().parameter(FLEET, "radius", 2.5), AreaVfxSpec.onTrigger(AreaVfxStyles.SPLASH))
-                .nearestTargets(Math.max(1, cap - 1));
+                .nearestTargets(remaining);
         AugmentCombat.runWithoutTriggers(() -> {
             AugmentCombat.additionalAttack(source, primary, ratio);
             if (cap > 1) TowerAreaDamage.apply(tower, source, request, ignored -> damage, true,
@@ -237,5 +266,6 @@ public final class PirateAugments {
         private double bombardmentDamage;
         private int shots;
         private long nextShot;
+        private Long replayTime;
     }
 }

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.frost;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.tower.TowerType;
 
@@ -268,7 +270,7 @@ public final class FrostBalance {
                 ownLane ? "eruptionOwnDamageReductionPerStack" : "eruptionAllyDamageReductionPerStack",
                 ownLane ? ERUPTION_OWN_DAMAGE_REDUCTION_PER_STACK : ERUPTION_ALLY_DAMAGE_REDUCTION_PER_STACK
         );
-        return clampRatio(clampEruptionStacks(stacks) * perStack);
+        return eruptionReduction(stacks, perStack);
     }
 
     public static double eruptionAttackSpeedReduction(int stacks, boolean ownLane) {
@@ -279,7 +281,14 @@ public final class FrostBalance {
                 ownLane ? ERUPTION_OWN_ATTACK_SPEED_REDUCTION_PER_STACK
                         : ERUPTION_ALLY_ATTACK_SPEED_REDUCTION_PER_STACK
         );
-        return clampRatio(clampEruptionStacks(stacks) * perStack);
+        return eruptionReduction(stacks, perStack);
+    }
+
+    private static double eruptionReduction(int stacks, double perStack) {
+        if (!CombatRuntime.enabled()) return clampRatio(clampEruptionStacks(stacks) * perStack);
+        int cap = eruptionMaxStacks();
+        return CombatRuntime.decide(CombatRule.FROST_AURA,
+                () -> clampRatio(Math.max(0, Math.min(cap, stacks)) * perStack), stacks, cap, perStack);
     }
 
     public static int eruptionAuraRefreshTicks() {

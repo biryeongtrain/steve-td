@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.legion;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -91,6 +94,35 @@ public final class LegionAugments {
         if (wave.finalDefense) moveToFinalDefense(lane);
     }
 
+    record Counters(int materials, int generation, boolean empowered) {}
+
+    static Counters counters(Tower tower) {
+        Clone clone = tower.getData(CLONE).orElse(null);
+        if (clone == null) return new Counters(0, 0, false);
+        return new Counters(clone.materials.size(),
+                clone.materials.stream().mapToInt(m -> m.generation).max().orElse(0), clone.empowered);
+    }
+
+    static boolean factorySource(Tower tower) {
+        Wave wave = WAVES.get(tower.attachedLane());
+        return wave != null && tower.logicalId().equals(wave.factorySource);
+    }
+
+    static double scale(double amount, double ratio) {
+        if (!CombatRuntime.enabled()) return amount * ratio;
+        return CombatRuntime.decide(CombatRule.LEGION_SCALE, () -> amount * ratio, amount, ratio);
+    }
+
+    private static double proportion(double current, double remaining, double total) {
+        if (!CombatRuntime.enabled()) return current * remaining / total;
+        return CombatRuntime.decide(CombatRule.LEGION_MERGE, () -> current * remaining / total, current, remaining, total);
+    }
+
+    private static double factor(double amount, double actual) {
+        if (!CombatRuntime.enabled()) return amount / actual;
+        return CombatRuntime.decide(CombatRule.LEGION_NORM, () -> amount / actual, amount, actual);
+    }
+
     public static boolean sameType(Tower first, Tower second) {
         return first != null && second != null && first.ownerPlayer().equals(second.ownerPlayer())
                 && first.type().id().replace("#illusion", "").equals(second.type().id().replace("#illusion", ""));
@@ -99,9 +131,12 @@ public final class LegionAugments {
     public static double attackDamage(Tower tower, double damage) {
         Clone clone = tower == null ? null : tower.getData(CLONE).orElse(null);
         if (clone == null) return damage;
-        damage *= clone.damageScale;
-        return clone.empowered && AugmentCombat.allowsTriggers()
-                ? damage * tower.augmentSnapshot().parameter(CHARISMA, "damageRatio", 3.0) : damage;
+        double amount = clone.damageScale;
+        double bonus = clone.empowered && AugmentCombat.allowsTriggers()
+                ? tower.augmentSnapshot().parameter(CHARISMA, "damageRatio", 3.0) : 1.0;
+        if (!CombatRuntime.enabled()) return damage * amount * bonus;
+        return CombatRuntime.decide(CombatRule.LEGION_OUTGOING,
+                () -> damage * amount * bonus, damage, amount, bonus);
     }
 
     public static void onAttack(Tower tower, SemionTowerEntity entity, SemionMonsterEntity target,
@@ -168,8 +203,11 @@ public final class LegionAugments {
         wave.clones.remove(own);
         tower.setData(SAVED, true);
         double previous = entity.getHealth();
-        tower.syncHealth(Math.min(tower.currentMaxHealth(), previous
-                + tower.currentMaxHealth() * tower.augmentSnapshot().parameter(TRICK, "healRatio", .30)));
+        double max = tower.currentMaxHealth();
+        double ratio = tower.augmentSnapshot().parameter(TRICK, "healRatio", .30);
+        tower.syncHealth(CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.LEGION_SAVE,
+                () -> Math.min(max, previous + max * ratio), previous, max, ratio)
+                : Math.min(max, previous + max * ratio));
         entity.setHealth((float) tower.health());
         tower.recordHealingDone(tower.health() - previous);
         return true;
@@ -194,7 +232,7 @@ public final class LegionAugments {
             }
             if (expired) {
                 double remainingMax = clone.materials.stream().mapToDouble(material -> material.maxHealth).sum();
-                rebuild(clone, lane, clone.entity.getHealth() * remainingMax / previousMax);
+                rebuild(clone, lane, proportion(clone.entity.getHealth(), remainingMax, previousMax));
             }
             Tower runtime = clone.entity.runtimeTower();
             runtime.syncHealth(clone.entity.getHealth());
@@ -216,7 +254,7 @@ public final class LegionAugments {
                 wave.clones.remove(clone);
             } else {
                 double remainingMax = clone.materials.stream().mapToDouble(material -> material.maxHealth).sum();
-                rebuild(clone, lane, clone.entity.getHealth() * remainingMax / previousMax);
+                rebuild(clone, lane, proportion(clone.entity.getHealth(), remainingMax, previousMax));
             }
         }
     }
@@ -316,8 +354,13 @@ public final class LegionAugments {
                 + clone.entity.activeEffectMagnitude(TimedEffectType.TOWER_FLAT_MAX_HEALTH_REDUCTION))
                 / (1 + clone.entity.activeEffectMagnitude(TimedEffectType.TOWER_MAX_HEALTH_BONUS));
         boolean merged = lane.augmentSnapshot().has(MERGE);
-        EntityVisual visual = clone.visual.withScale(clone.visual.scale()
-                * (merged ? 1 + clone.materials.size() * lane.augmentSnapshot().parameter(MERGE, "scalePerClone", .05) : 1));
+        double scale = clone.visual.scale();
+        int count = clone.materials.size();
+        double per = merged ? lane.augmentSnapshot().parameter(MERGE, "scalePerClone", .05) : 0;
+        EntityVisual visual = clone.visual.withScale(CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.LEGION_VISUAL,
+                        () -> scale * (1 + count * per), scale, count, per)
+                : scale * (1 + count * per));
         runtime.refreshType(new TowerType(type.id(), type.displayName(), type.category(), 0, Math.max(.01, baseHealth), type.range(), damage,
                 type.attackIntervalTicks(), type.aggroPriority(), type.description(), visual, List.of(), type.primaryDamageType()), lane);
         clone.entity.refreshMaxHealthEffects(false);
@@ -326,7 +369,7 @@ public final class LegionAugments {
         clone.damageScale = 1;
         double[] actualDamage = {0};
         AugmentCombat.runWithoutTriggers(() -> actualDamage[0] = clone.entity.attackDamageAmount(null));
-        if (actualDamage[0] > 0) clone.damageScale = damage / actualDamage[0];
+        if (actualDamage[0] > 0) clone.damageScale = factor(damage, actualDamage[0]);
         if (merged) clone.entity.useAttackTargetFrom(null);
     }
 

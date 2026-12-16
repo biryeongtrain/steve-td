@@ -163,7 +163,7 @@ public class PlantMineTower extends PlantCombatTower {
         if (radius <= 0.0) {
             return false;
         }
-        double radiusSqr = radius * radius;
+        double radiusSqr = PlantCombat.square(radius);
         double x = position().x() + 0.5;
         double z = position().z() + 0.5;
         for (Monster monster : List.copyOf(lane.activeMonsters())) {
@@ -223,9 +223,8 @@ public class PlantMineTower extends PlantCombatTower {
      * 미리 두들겨 맞아 체력이 깎이면 그만큼 약해집니다.
      */
     public double explosionDamage() {
-        double base = type().damage() * (1.0 + PlantAugments.worldTreeBonus(this)) * ability("explosionDamageMultiplier")
-                + health() * ability("explosionHealthRatio");
-        return base * (1.0 + bloomBonus());
+        return PlantCombat.blast(type().damage(), PlantAugments.worldTreeBonus(this),
+                ability("explosionDamageMultiplier"), health(), ability("explosionHealthRatio"), bloomBonus());
     }
 
     @Override

@@ -35,9 +35,9 @@ import xyz.nucleoid.map_templates.BlockBounds;
 
 public final class AugmentTowerGameTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000005309");
-    private static final TowerType NORMAL_A = TowerType.builder("augment_test_normal_a", "검사 타워 A")
+    static final TowerType NORMAL_A = TowerType.builder("augment_test_normal_a", "검사 타워 A")
             .mineralCost(10).maxHealth(200).range(8).damage(20).attackIntervalTicks(20).build();
-    private static final TowerType NORMAL_B = TowerType.builder("augment_test_normal_b", "검사 타워 B")
+    static final TowerType NORMAL_B = TowerType.builder("augment_test_normal_b", "검사 타워 B")
             .mineralCost(10).maxHealth(200).range(8).damage(40).attackIntervalTicks(20).build();
 
     @GameTest public void roundGrowthRefreshesAllNineBodiesAndSurvivesEntityRestoration(GameTestHelper context) {
@@ -347,7 +347,7 @@ public final class AugmentTowerGameTest {
         } finally { cleanup(lane); }
     }
 
-    private static PlayerLane lane(GameTestHelper context) {
+    static PlayerLane lane(GameTestHelper context) {
         ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
         ProductionTowerCatalog.registerStarter(NORMAL_A);
         ProductionTowerCatalog.registerStarter(NORMAL_B);
@@ -361,20 +361,24 @@ public final class AugmentTowerGameTest {
         return lane;
     }
 
-    private static AugmentTower augment(PlayerLane lane, TowerType type, GridPosition position) {
+    static AugmentTower augment(PlayerLane lane, TowerType type, GridPosition position) {
         AugmentTower tower = (AugmentTower) ProductionTowerCatalog.entry(type).orElseThrow().create(OWNER, TeamId.RED, 1, position);
         lane.addTower(tower); tower.runtimeEntity(lane).ifPresent(entity -> entity.setNoAi(true)); return tower;
     }
-    private static Tower ordinary(PlayerLane lane, TowerType type, GridPosition position) {
+    static Tower ordinary(PlayerLane lane, TowerType type, GridPosition position) {
         Tower tower = new ProductionTower(type, OWNER, TeamId.RED, 1, position);
         lane.addTower(tower); ((EntityBackedTower) tower).runtimeEntity(lane).ifPresent(entity -> entity.setNoAi(true)); return tower;
     }
-    private static void health(PlayerLane lane, Tower tower, double health) {
+    static void health(PlayerLane lane, Tower tower, double health) {
         tower.syncHealth(health); ((EntityBackedTower) tower).runtimeEntity(lane).orElseThrow().setHealth((float) health);
     }
-    private static SemionMonsterEntity monster(GameTestHelper context, PlayerLane lane, Vec3 position) {
-        Monster monster = new Monster("augment_test_enemy", TeamId.RED, 1, Optional.empty(), Optional.empty(),
-                1000, 0, 1, AttackKind.MELEE, "minecraft:zombie", 0);
+    static SemionMonsterEntity monster(GameTestHelper context, PlayerLane lane, Vec3 position) {
+        return monster(context, lane, position, "augment_test_enemy", 1000);
+    }
+
+    static SemionMonsterEntity monster(GameTestHelper context, PlayerLane lane, Vec3 position, String id, double hp) {
+        Monster monster = new Monster(id, TeamId.RED, 1, Optional.empty(), Optional.empty(),
+                hp, 0, 1, AttackKind.MELEE, "minecraft:zombie", 0);
         monster.setOrigin(MonsterOrigin.NATURAL_WAVE);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(monster, lane.laneLayout()); entity.setNoAi(true); entity.setPos(position);
@@ -382,8 +386,8 @@ public final class AugmentTowerGameTest {
         monster.markMinecraftEntitySpawned(entity.getId(), position.x, position.y, position.z);
         lane.activeMonsters().add(monster); return entity;
     }
-    private static GridPosition pos(GameTestHelper context, int x, int y, int z) { return GridPosition.from(context.absolutePos(new BlockPos(x, y, z))); }
-    private static void cleanup(PlayerLane lane) {
+    static GridPosition pos(GameTestHelper context, int x, int y, int z) { return GridPosition.from(context.absolutePos(new BlockPos(x, y, z))); }
+    static void cleanup(PlayerLane lane) {
         lane.disableMonsters();
         lane.clearTowers();
         AreaEffectLaneIndex.unregister(lane);

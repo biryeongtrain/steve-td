@@ -26,15 +26,50 @@ import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalogs;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.area.AreaEffectLaneIndex;
+import kim.biryeong.semiontd.tower.hero.FakePlayerTowerVisuals;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import xyz.nucleoid.map_templates.BlockBounds;
 
 public final class PetGameTest {
     private static final UUID OWNER = UUID.nameUUIDFromBytes("pet-gametest".getBytes(StandardCharsets.UTF_8));
+
+    @GameTest
+    public void ownerMannequinsHaveOnlyAnInvisibleProxy(GameTestHelper context) {
+        reloadBalance();
+        PlayerLane lane = testLane(context);
+        try {
+            for (var type : List.of(PetTowers.KEEPER_T1, PetTowers.KEEPER_T2, PetTowers.BUTLER_T1,
+                    PetTowers.BUTLER_T2, PetTowers.TRAINER_T1, PetTowers.TRAINER_T2)) {
+                PetTower owner = tower(type, position(context, 3, 2, 4));
+                lane.addTower(owner);
+                var anchor = owner.runtimeEntity(lane).orElseThrow();
+                require(FakePlayerTowerVisuals.visualEntity(owner).isPresent(), "The owner's player visual must be attached.");
+                require(anchor.getPolymerEntityType(null) == EntityTypes.ARMOR_STAND && !anchor.acceptsYsmModel(),
+                        type.id() + " must not send a villager or an additional tower model.");
+                for (boolean initial : List.of(true, false)) {
+                    List<SynchedEntityData.DataValue<?>> data = new ArrayList<>();
+                    anchor.modifyRawTrackedData(data, null, initial);
+                    require(data.stream().anyMatch(value -> value.id() == 0 && value.value() instanceof Byte flags && (flags & 0x20) != 0),
+                            "Owner proxy must remain invisible on spawn and metadata updates.");
+                }
+                lane.removeTower(owner);
+                require(FakePlayerTowerVisuals.visualEntity(owner).isEmpty(), "Removal must release the player visual.");
+            }
+            PetTower dog = tower(PetTowers.DOG_T1, position(context, 4, 2, 4));
+            lane.addTower(dog);
+            require(dog.runtimeEntity(lane).orElseThrow().getPolymerEntityType(null) == EntityTypes.WOLF,
+                    "Companions must keep their animal visual.");
+            context.succeed();
+        } finally {
+            lane.clearTowers();
+        }
+    }
 
     @GameTest
     public void designatedLeaderRalliesOneOfEachOtherSpeciesAndAdditionalAttacksDoNotCharge(GameTestHelper context) {
@@ -269,7 +304,8 @@ public final class PetGameTest {
         context.succeed();
     }
 
-    @GameTest
+    // The third group spawns at z=11, outside Fabric's default 8x8 test structure.
+    @GameTest(structure = "semion-td-gametest:combat_arena")
     public void adultCatsSplashAtTheirTierRadiusAndTargetCap(GameTestHelper context) {
         reloadBalance();
         PlayerLane lane = testLane(context);
@@ -282,6 +318,13 @@ public final class PetGameTest {
         } finally {
             lane.clearTowers();
             AreaEffectLaneIndex.unregister(lane);
+            for (Monster monster : List.copyOf(lane.activeMonsters())) {
+                if (monster.hasMinecraftEntity()
+                        && context.getLevel().getEntity(monster.minecraftEntityId()) instanceof SemionMonsterEntity entity) {
+                    entity.discard();
+                }
+            }
+            lane.activeMonsters().clear();
         }
     }
 
@@ -291,7 +334,7 @@ public final class PetGameTest {
         ProductionTowerCatalogs.reloadBuiltIns(config);
     }
 
-    private static PetTower tower(TowerType type, GridPosition position) {
+    static PetTower tower(TowerType type, GridPosition position) {
         return new PetTower(TowerBalanceRuntime.resolve(type), OWNER, TeamId.RED, 1, position, position);
     }
 
@@ -317,6 +360,12 @@ public final class PetGameTest {
         SemionMonsterEntity outside = spawnMonster(
                 context, lane, type.id() + "-outside", center.add(radius + 0.5, 0.0, 0.0));
 
+        var visible = context.getLevel().getEntities(source, primary.getBoundingBox().inflate(radius + 1.0),
+                entity -> entity instanceof SemionMonsterEntity);
+        require(visible.contains(primary) && visible.containsAll(nearby) && visible.contains(outside),
+                type.id() + " test monsters must be queryable before the attack at " + center
+                        + ", visible=" + visible.size());
+
         if (!cat.isAdult()) {
             cat.onAttackResolved(source, primary, 100.0, 100.0, 100.0, false);
             require(nearby.stream().allMatch(target -> Math.abs(target.runtimeMonster().health() - 1_000.0) < 1.0E-6),
@@ -332,6 +381,8 @@ public final class PetGameTest {
                 .toList();
         require(damaged.size() == maxTargets,
                 type.id() + " must splash exactly " + maxTargets + " additional targets, got " + damaged.size());
+        require(damaged.equals(nearby.subList(0, maxTargets)),
+                type.id() + " must select the nearest additional targets.");
         for (SemionMonsterEntity target : damaged) {
             requireClose(970.0, target.runtimeMonster().health(), type.id() + " splash damage");
         }
@@ -345,8 +396,14 @@ public final class PetGameTest {
             String id,
             Vec3 position
     ) {
+        return spawnMonster(context, lane, id, position, 1_000.0);
+    }
+
+    static SemionMonsterEntity spawnMonster(
+            GameTestHelper context, PlayerLane lane, String id, Vec3 position, double hp
+    ) {
         Monster monster = new Monster(id, TeamId.RED, 1, Optional.empty(), Optional.empty(),
-                1_000.0, 0.0, 10.0, AttackKind.MELEE, "minecraft:zombie", 0L);
+                hp, 0.0, 10.0, AttackKind.MELEE, "minecraft:zombie", 0L);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(monster, lane.laneLayout());
         entity.setNoAi(true);
@@ -358,7 +415,7 @@ public final class PetGameTest {
         return entity;
     }
 
-    private static PlayerLane testLane(GameTestHelper context) {
+    static PlayerLane testLane(GameTestHelper context) {
         BlockPos min = context.absolutePos(new BlockPos(0, 1, 0));
         BlockPos max = context.absolutePos(new BlockPos(10, 5, 14));
         Vec3 spawn = Vec3.atCenterOf(context.absolutePos(new BlockPos(1, 2, 1)));
@@ -369,7 +426,7 @@ public final class PetGameTest {
         return new PlayerLane(TeamId.RED, 1, OWNER, context.getLevel(), layout);
     }
 
-    private static GridPosition position(GameTestHelper context, int x, int y, int z) {
+    static GridPosition position(GameTestHelper context, int x, int y, int z) {
         return GridPosition.from(context.absolutePos(new BlockPos(x, y, z)));
     }
 

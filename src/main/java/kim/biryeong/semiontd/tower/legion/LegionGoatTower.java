@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.legion;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -145,7 +148,9 @@ public class LegionGoatTower extends SupportTower {
         double dx = targetPosition.x() - position().x();
         double dy = targetPosition.y() - position().y();
         double dz = targetPosition.z() - position().z();
-        return dx * dx + dy * dy + dz * dz <= radius * radius;
+        if (!CombatRuntime.enabled()) return dx * dx + dy * dy + dz * dz <= radius * radius;
+        return CombatRuntime.decide(CombatRule.LEGION_RADIUS,
+                () -> dx * dx + dy * dy + dz * dz <= radius * radius ? 1 : 0, dx, dy, dz, radius) != 0;
     }
 
     private boolean applyEffect(SemionTowerEntity entity, TimedEffectType type, Identifier source, double magnitude) {

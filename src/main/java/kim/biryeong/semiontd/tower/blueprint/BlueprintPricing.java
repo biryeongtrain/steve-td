@@ -17,7 +17,8 @@ import kim.biryeong.semiontd.entity.monster.DamageType;
  *   가격  = priceScale × P^priceExponent   (priceStep 단위로 반올림, 최소 minimumPrice)
  * </pre>
  * 기본 계수는 기존 빌더 타워의 가격대별 중앙값(가격 50·130·260 → 초당 피해 8·16.7·26.7, 체력 88·140·200)에
- * 맞췄습니다. 저가 설계도는 최대 30% 할인하고, 기존 가격 150~350 구간에서 할인율을 선형으로 줄입니다.
+ * 맞췄습니다. 기본 25% 할인에 저가 설계도 추가 할인(최대 30%)을 곱합니다.
+ * 추가 할인은 할인 전 가격 150~350 구간에서 선형으로 줄어듭니다.
  * 지수가 1보다 커서 세게 만들수록 값이 가파르게 오릅니다.
  * 계수는 모두 {@link BlueprintTowers#CONFIG_ID} 아래 능력 값이라 설정에서 바꿀 수 있습니다.
  */
@@ -47,7 +48,8 @@ public final class BlueprintPricing {
         double full = value("earlyDiscountFullPrice");
         double end = value("earlyDiscountEndPrice");
         double weight = Math.clamp((end - price) / (end - full), 0.0, 1.0);
-        return roundPrice(price * (1.0 - value("earlyDiscountRatio") * weight));
+        double basePrice = price * (1.0 - value("baseDiscountRatio"));
+        return roundPrice(basePrice * (1.0 - value("earlyDiscountRatio") * weight));
     }
 
     private static long roundPrice(double raw) {

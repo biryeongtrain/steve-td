@@ -69,5 +69,17 @@ public final class PirateStates {
                                 : PirateTowers.matches(tower.type(), PirateTowers.VETERAN_FERRYMAN) ? 3 : 2))
                 .sum()).orElse(0L);
     }
-    private static final class State { private final SemionGame game; private final SemionPlayer player; private long diamondSpent; private long emeraldSpent; private long admiralRemainder; private State(SemionGame game, SemionPlayer player) { this.game = game; this.player = player; } }
+    static void replaySeed(UUID owner, int seed) {
+        java.util.Objects.requireNonNull(STATES.get(owner)).replay = new java.util.Random(seed);
+    }
+
+    static int draw(UUID owner, int bound) {
+        State state = STATES.get(owner);
+        if (state != null && state.replay != null) return state.replay.nextInt(bound);
+        return java.util.concurrent.ThreadLocalRandom.current().nextInt(bound);
+    }
+
+    private static final class State {
+        private java.util.Random replay;
+        private final SemionGame game; private final SemionPlayer player; private long diamondSpent; private long emeraldSpent; private long admiralRemainder; private State(SemionGame game, SemionPlayer player) { this.game = game; this.player = player; } }
 }

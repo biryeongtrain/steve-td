@@ -24,6 +24,7 @@ import kim.biryeong.semiontd.entity.tower.vfx.TowerVfxService;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerLane;
 import kim.biryeong.semiontd.game.TeamId;
+import kim.biryeong.semiontd.summon.SummonRole;
 import kim.biryeong.semiontd.tower.ProductionTower;
 import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
@@ -117,27 +118,28 @@ public class BlueprintTower extends ProductionTower {
 
     @Override
     public double modifyOutgoingDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double damage = damageAmount;
-        if (level(BlueprintModule.EXECUTE) > 0 && target != null && target.runtimeMonster() != null) {
-            Monster monster = target.runtimeMonster();
-            if (monster.maxHealth() > 0.0 && monster.health() / monster.maxHealth() <= value(BlueprintModule.EXECUTE, "threshold")) {
-                damage *= 1.0 + value(BlueprintModule.EXECUTE, "damageBonus");
-            }
-        }
-        if (level(BlueprintModule.BOSS_SLAYER) > 0 && target != null && target.runtimeMonster() != null) {
-            Monster monster = target.runtimeMonster();
-            double bonus = value(BlueprintModule.BOSS_SLAYER, "bossBonus");
+        Monster monster = target == null ? null : target.runtimeMonster();
+        boolean execute = monster != null && level(BlueprintModule.EXECUTE) > 0;
+        boolean slayer = monster != null && level(BlueprintModule.BOSS_SLAYER) > 0;
+        boolean crit = towerEntity != null && level(BlueprintModule.CRIT) > 0;
+        if (!execute && !slayer && !crit) return damageAmount;
+
+        var kind = BlueprintCombat.SlayerTarget.NONE;
+        if (slayer) {
             if (monster.id().toLowerCase(java.util.Locale.ROOT).contains("boss")) {
-                damage *= 1.0 + bonus;
-            } else if (monster.summonRoles().contains(kim.biryeong.semiontd.summon.SummonRole.TANK)) {
-                damage *= 1.0 + bonus * value(BlueprintModule.BOSS_SLAYER, "tankRatio");
+                kind = BlueprintCombat.SlayerTarget.BOSS;
+            } else if (monster.summonRoles().contains(SummonRole.TANK)) {
+                kind = BlueprintCombat.SlayerTarget.TANK;
             }
         }
-        if (level(BlueprintModule.CRIT) > 0 && towerEntity != null
-                && towerEntity.getRandom().nextDouble() < value(BlueprintModule.CRIT, "chance")) {
-            damage *= value(BlueprintModule.CRIT, "multiplier");
-        }
-        return damage;
+        // A zero maximum disables execute. Only an enabled crit module consumes a draw.
+        return BlueprintCombat.hit(damageAmount, execute ? monster.health() : 0, execute ? monster.maxHealth() : 0,
+                execute ? value(BlueprintModule.EXECUTE, "threshold") : 0,
+                execute ? value(BlueprintModule.EXECUTE, "damageBonus") : 0,
+                kind, slayer ? value(BlueprintModule.BOSS_SLAYER, "bossBonus") : 0,
+                kind == BlueprintCombat.SlayerTarget.TANK ? value(BlueprintModule.BOSS_SLAYER, "tankRatio") : 0,
+                crit ? towerEntity.getRandom().nextDouble() : 0, crit ? value(BlueprintModule.CRIT, "chance") : 0,
+                crit ? value(BlueprintModule.CRIT, "multiplier") : 1);
     }
 
     /** 집중 사격: 같은 적을 이어 때린 횟수만큼 기본 공격 피해가 오릅니다. */
@@ -145,7 +147,7 @@ public class BlueprintTower extends ProductionTower {
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
         double damage = super.modifyAttackDamage(towerEntity, target, damageAmount);
         if (level(BlueprintModule.FOCUS) > 0 && target != null && target.getUUID().equals(focusTarget)) {
-            damage *= 1.0 + focusStacks * value(BlueprintModule.FOCUS, "perStack");
+            return BlueprintCombat.focus(damage, focusStacks, value(BlueprintModule.FOCUS, "perStack"));
         }
         return damage;
     }
@@ -157,7 +159,7 @@ public class BlueprintTower extends ProductionTower {
         if (level(BlueprintModule.FRENZY) <= 0 || frenzyStacks <= 0) {
             return base;
         }
-        return Math.max(1, (int) Math.round(base / (1.0 + frenzyStacks * value(BlueprintModule.FRENZY, "perStack"))));
+        return BlueprintCombat.frenzy(base, frenzyStacks, value(BlueprintModule.FRENZY, "perStack"));
     }
 
     /** 도발: 몹이 더 먼저 노립니다. */
@@ -190,7 +192,7 @@ public class BlueprintTower extends ProductionTower {
         if (AugmentCombat.allowsTriggers() && dealtDamage > 0 && !isTemporaryCopy()
                 && augmentSnapshot().has(BlueprintAugments.MINIMALISM)
                 && blueprintStats().modules().size() <= augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "maxModuleKinds", 2)
-                && ++minimalismHits >= augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "everyAttacks", 3)) {
+                && BlueprintCombat.repeat(++minimalismHits, augmentSnapshot().parameter(BlueprintAugments.MINIMALISM, "everyAttacks", 3))) {
             minimalismHits = 0;
             repeatAttack(towerEntity, target);
         }
@@ -225,7 +227,7 @@ public class BlueprintTower extends ProductionTower {
         if (isTemporaryCopy() || !lane.towers().contains(this) || !augmentSnapshot().has(BlueprintAugments.FUSION)) return;
         double radius = augmentSnapshot().parameter(BlueprintAugments.FUSION, "radius", 4);
         int bestLevel = 0;
-        double bestDistance = Double.POSITIVE_INFINITY;
+        double bestDistance = Double.MAX_VALUE;
         // Lane insertion order breaks distance ties; read original designs, never another copied module.
         for (Tower tower : lane.towers()) {
             if (!(tower instanceof BlueprintTower donor) || donor == this || donor.isTemporaryCopy()
@@ -236,7 +238,7 @@ public class BlueprintTower extends ProductionTower {
             if (distance > radius * radius) continue;
             for (var module : donor.blueprintStats().modules().entrySet()) {
                 if (!COPYABLE_MODULES.contains(module.getKey()) || blueprintStats().level(module.getKey()) > 0) continue;
-                if (module.getValue() > bestLevel || module.getValue() == bestLevel && distance < bestDistance) {
+                if (BlueprintCombat.prefer(module.getValue(), distance, bestLevel, bestDistance)) {
                     bestLevel = module.getValue();
                     bestDistance = distance;
                     copiedModule = module.getKey();
@@ -258,14 +260,14 @@ public class BlueprintTower extends ProductionTower {
     private void stackOnPrimaryHit(SemionMonsterEntity target) {
         if (level(BlueprintModule.FOCUS) > 0) {
             if (target.getUUID().equals(focusTarget)) {
-                focusStacks = Math.min((int) value(BlueprintModule.FOCUS, "maxStacks"), focusStacks + 1);
+                focusStacks = BlueprintCombat.stack(focusStacks, (int) value(BlueprintModule.FOCUS, "maxStacks"));
             } else {
                 focusTarget = target.getUUID();
                 focusStacks = 0;
             }
         }
         if (level(BlueprintModule.FRENZY) > 0) {
-            frenzyStacks = Math.min((int) value(BlueprintModule.FRENZY, "maxStacks"), frenzyStacks + 1);
+            frenzyStacks = BlueprintCombat.stack(frenzyStacks, (int) value(BlueprintModule.FRENZY, "maxStacks"));
         }
     }
 
@@ -288,7 +290,7 @@ public class BlueprintTower extends ProductionTower {
             chain(towerEntity, target, outgoingDamage);
         }
         if (level(BlueprintModule.LIFESTEAL) > 0 && dealtDamage > 0.0) {
-            healTarget(towerEntity, dealtDamage * value(BlueprintModule.LIFESTEAL, "ratio"));
+            healTarget(towerEntity, BlueprintCombat.scale(dealtDamage, value(BlueprintModule.LIFESTEAL, "ratio")));
         }
     }
 
@@ -297,14 +299,14 @@ public class BlueprintTower extends ProductionTower {
     public void onKill(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
         super.onKill(towerEntity, target, damageAmount);
         if (level(BlueprintModule.PLUNDER) > 0 && towerEntity != null
-                && towerEntity.getRandom().nextDouble() < value(BlueprintModule.PLUNDER, "chance")) {
+                && BlueprintCombat.roll(towerEntity.getRandom().nextDouble(), value(BlueprintModule.PLUNDER, "chance"))) {
             long diamonds = Math.round(value(BlueprintModule.PLUNDER, "diamonds"));
             BlueprintStates.player(ownerPlayer()).ifPresent(player -> player.economy().addDiamond(diamonds));
         }
         if (level(BlueprintModule.KILL_EXPLOSION) <= 0 || towerEntity == null || target == null || damageAmount <= 0.0) {
             return;
         }
-        double explosionDamage = damageAmount * value(BlueprintModule.KILL_EXPLOSION, "damageRatio");
+        double explosionDamage = BlueprintCombat.scale(damageAmount, value(BlueprintModule.KILL_EXPLOSION, "damageRatio"));
         MonsterAreaEffectRequest request = new MonsterAreaEffectRequest(
                 AreaEffectIds.tower(this, "kill_explosion"), towerEntity, target.position(),
                 value(BlueprintModule.KILL_EXPLOSION, "radius"), Set.of(target.getUUID()), null,
@@ -327,15 +329,14 @@ public class BlueprintTower extends ProductionTower {
         if (level(BlueprintModule.POISON) > 0 && dealtDamage > 0.0) {
             int duration = Math.max(1, (int) value(BlueprintModule.POISON, "durationTicks"));
             int interval = Math.max(1, (int) value(BlueprintModule.POISON, "tickIntervalTicks"));
-            double total = dealtDamage * value(BlueprintModule.POISON, "damageRatio");
-            double perTick = total / Math.max(1, duration / interval);
+            double perTick = BlueprintCombat.poison(dealtDamage, value(BlueprintModule.POISON, "damageRatio"), duration, interval);
             target.applyBeePoison(ownerPlayer(), this, perTick, Math.max(1, (int) value(BlueprintModule.POISON, "maxStacks")),
                     duration, interval);
         }
-        if (level(BlueprintModule.KNOCKBACK) > 0 && towerEntity.getRandom().nextDouble() < value(BlueprintModule.KNOCKBACK, "chance")) {
+        if (level(BlueprintModule.KNOCKBACK) > 0 && BlueprintCombat.roll(towerEntity.getRandom().nextDouble(), value(BlueprintModule.KNOCKBACK, "chance"))) {
             knockBack(towerEntity, target);
         }
-        if (level(BlueprintModule.STUN) > 0 && towerEntity.getRandom().nextDouble() < value(BlueprintModule.STUN, "chance")
+        if (level(BlueprintModule.STUN) > 0 && BlueprintCombat.roll(towerEntity.getRandom().nextDouble(), value(BlueprintModule.STUN, "chance"))
                 && target.applyTimedEffect(TimedEffectType.MONSTER_STUN_IMMUNITY, source("stun_immunity"), 1.0,
                 (int) value(BlueprintModule.STUN, "immunityTicks"))) {
             target.applyTimedEffect(TimedEffectType.MONSTER_STUN, 1.0, (int) value(BlueprintModule.STUN, "durationTicks"));
@@ -364,7 +365,7 @@ public class BlueprintTower extends ProductionTower {
             return;
         }
         double progress = layout.progressAt(target.position());
-        double pushed = Math.max(0.0, progress - value(BlueprintModule.KNOCKBACK, "distance") / length);
+        double pushed = BlueprintCombat.push(progress, value(BlueprintModule.KNOCKBACK, "distance"), length);
         net.minecraft.world.phys.Vec3 destination = layout.positionAt(pushed);
         monster.setData(KNOCKBACK_IMMUNE_UNTIL, now + (long) value(BlueprintModule.KNOCKBACK, "immunityTicks"));
         monster.syncLaneProgress(pushed);
@@ -389,7 +390,7 @@ public class BlueprintTower extends ProductionTower {
                         && towerEntity.defendsLane(monster.runtimeMonster().targetLaneId())
                         && towerEntity.distanceToSqr(monster) <= range * range));
         candidates.sort(Comparator.comparingDouble(primary::distanceToSqr));
-        double shotDamage = baseDamage * ratio;
+        double shotDamage = BlueprintCombat.scale(baseDamage, ratio);
         for (SemionMonsterEntity extra : candidates.subList(0, Math.min(count, candidates.size()))) {
             Tower.DamageResult result = towerEntity.damageBasicAttackSecondaryTargetResult(extra, shotDamage);
             TowerVfxService.showSecondaryAttack(towerEntity, extra);
@@ -403,7 +404,7 @@ public class BlueprintTower extends ProductionTower {
 
     private void splash(SemionTowerEntity towerEntity, SemionMonsterEntity target, double baseDamage) {
         double radius = value(BlueprintModule.SPLASH, "radius");
-        double splashDamage = baseDamage * value(BlueprintModule.SPLASH, "damageRatio");
+        double splashDamage = BlueprintCombat.scale(baseDamage, value(BlueprintModule.SPLASH, "damageRatio"));
         if (radius <= 0.0 || splashDamage <= 0.0) {
             return;
         }
@@ -427,7 +428,7 @@ public class BlueprintTower extends ProductionTower {
      * 걸리고 처치 폭발이 나지만, 광역·연쇄·직선을 다시 일으키지는 않습니다.
      */
     private void line(SemionTowerEntity towerEntity, SemionMonsterEntity target, double baseDamage) {
-        double lineDamage = baseDamage * value(BlueprintModule.LINE, "damageRatio");
+        double lineDamage = BlueprintCombat.scale(baseDamage, value(BlueprintModule.LINE, "damageRatio"));
         double width = value(BlueprintModule.LINE, "width");
         if (lineDamage <= 0.0 || width <= 0.0) {
             return;
@@ -456,7 +457,7 @@ public class BlueprintTower extends ProductionTower {
     private void chain(SemionTowerEntity towerEntity, SemionMonsterEntity target, double outgoingDamage) {
         int jumps = (int) value(BlueprintModule.CHAIN, "targets");
         double radius = value(BlueprintModule.CHAIN, "radius");
-        double chainDamage = outgoingDamage * value(BlueprintModule.CHAIN, "damageRatio");
+        double chainDamage = BlueprintCombat.scale(outgoingDamage, value(BlueprintModule.CHAIN, "damageRatio"));
         if (jumps <= 0 || radius <= 0.0 || chainDamage <= 0.0) {
             return;
         }
@@ -476,14 +477,11 @@ public class BlueprintTower extends ProductionTower {
 
     @Override
     public double modifyIncomingDamage(SemionTowerEntity towerEntity, DamageSource damageSource, double damageAmount) {
-        double damage = damageAmount;
-        if (level(BlueprintModule.ARMOR) > 0) {
-            damage *= Math.max(0.0, 1.0 - value(BlueprintModule.ARMOR, "reduction"));
-        }
-        if (level(BlueprintModule.TAUNT) > 0) {
-            damage *= Math.max(0.0, 1.0 - value(BlueprintModule.TAUNT, "reduction"));
-        }
-        return damage;
+        boolean armor = level(BlueprintModule.ARMOR) > 0;
+        boolean taunt = level(BlueprintModule.TAUNT) > 0;
+        if (!armor && !taunt) return damageAmount;
+        return BlueprintCombat.guard(damageAmount, armor ? value(BlueprintModule.ARMOR, "reduction") : 0,
+                taunt ? value(BlueprintModule.TAUNT, "reduction") : 0);
     }
 
     @Override
@@ -498,7 +496,7 @@ public class BlueprintTower extends ProductionTower {
             return;
         }
         lastThornsTick = now;
-        double reflected = damageAmount * value(BlueprintModule.THORNS, "reflectRatio");
+        double reflected = BlueprintCombat.scale(damageAmount, value(BlueprintModule.THORNS, "reflectRatio"));
         MonsterAreaEffectRequest request = MonsterAreaEffectRequest.aroundTower(
                 AreaEffectIds.tower(this, "thorns"), towerEntity, (float) value(BlueprintModule.THORNS, "radius"),
                 AreaVfxSpec.onTrigger(AreaVfxStyles.PULSE));
@@ -528,7 +526,7 @@ public class BlueprintTower extends ProductionTower {
             return false;
         }
         if (level(BlueprintModule.REGEN) > 0 && health() < currentMaxHealth()) {
-            healTarget(entity, currentMaxHealth() * value(BlueprintModule.REGEN, "maxHealthPerSecond") * PULSE_TICKS / 20.0);
+            healTarget(entity, BlueprintCombat.scale(currentMaxHealth(), value(BlueprintModule.REGEN, "maxHealthPerSecond")) * PULSE_TICKS / 20.0);
         }
         if (level(BlueprintModule.DETECTION) > 0) {
             reveal(entity);
@@ -556,7 +554,7 @@ public class BlueprintTower extends ProductionTower {
     }
 
     private void healAura(SemionTowerEntity source) {
-        double amount = currentMaxHealth() * value(BlueprintModule.HEAL_AURA, "maxHealthRatio");
+        double amount = BlueprintCombat.scale(currentMaxHealth(), value(BlueprintModule.HEAL_AURA, "maxHealthRatio"));
         TowerAreaEffectRequest request = TowerAreaEffectRequest.aroundTower(
                 AreaEffectIds.tower(this, "heal_aura"), source, value(BlueprintModule.HEAL_AURA, "radius"),
                 TowerAreaTargetMode.REGISTERED, AreaVfxSpec.onChange(AreaVfxStyles.BUFF));
@@ -640,7 +638,7 @@ public class BlueprintTower extends ProductionTower {
         double ratio = value(BlueprintModule.SUMMON, "statRatio");
         TowerType source0 = type();
         TowerType minionType = new TowerType(source0.id(), source0.displayName() + " 하수인", source0.category(), 0,
-                Math.max(1.0, currentMaxHealth() * ratio), source0.range(), source0.damage() * ratio,
+                Math.max(1.0, BlueprintCombat.scale(currentMaxHealth(), ratio)), source0.range(), BlueprintCombat.scale(source0.damage(), ratio),
                 source0.attackIntervalTicks(), source0.aggroPriority(), List.of(), source0.visual().withScale(0.7),
                 List.of(), source0.primaryDamageType());
         double angle = source.getRandom().nextDouble() * Math.PI * 2.0;

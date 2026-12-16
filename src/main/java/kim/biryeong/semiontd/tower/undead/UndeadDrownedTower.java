@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.tower.undead;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.UUID;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
@@ -29,33 +30,23 @@ public class UndeadDrownedTower extends UndeadHuskTower {
     }
 
     @Override
-    public double modifyIncomingDamage(SemionTowerEntity towerEntity, DamageSource damageSource, double damageAmount) {
-        return applyLastStand(towerEntity, damageAmount);
+    public double modifyIncomingDamage(SemionTowerEntity entity, DamageSource source, double damage) {
+        // An immune hit must not be redirected to a linked barrier.
+        return entity != null && lastStandEndsAt > entity.level().getGameTime() ? 0.0 : damage;
     }
 
     @Override
-    public double modifyIncomingDamageIgnoringReductions(
-            SemionTowerEntity towerEntity,
-            DamageSource damageSource,
-            double damageAmount
-    ) {
-        return applyLastStand(towerEntity, damageAmount);
-    }
-
-    private double applyLastStand(SemionTowerEntity towerEntity, double damageAmount) {
+    public double limitHealthDamage(SemionTowerEntity towerEntity, double damageAmount) {
         if (towerEntity == null || damageAmount <= 0.0) {
             return damageAmount;
         }
         long gameTime = towerEntity.level().getGameTime();
-        if (lastStandEndsAt > gameTime) {
-            return 0.0;
-        }
-        if (!lastStandUsed && damageAmount >= towerEntity.getHealth()) {
+        var stand = CombatRuntime.lastStand(damageAmount, towerEntity.getHealth(), lastStandUsed, lastStandEndsAt > gameTime);
+        if (stand.activated()) {
             lastStandUsed = true;
             lastStandEndsAt = gameTime + ticks("lastStandTicks");
-            return Math.max(0.0, towerEntity.getHealth() - 1.0);
         }
-        return damageAmount;
+        return stand.damage();
     }
 
     @Override

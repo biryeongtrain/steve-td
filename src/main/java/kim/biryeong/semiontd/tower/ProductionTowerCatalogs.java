@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.tower;
 
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.job.JobRegistry;
@@ -61,6 +62,7 @@ public final class ProductionTowerCatalogs {
             InsectTowerCatalogs.register();
             FutureAgencyTowerCatalogs.register();
             QueenTowerCatalogs.register();
+            AdvTowers.register();
             HeroPartyTowerCatalogs.register();
             AtlantisTowerCatalogs.register();
             PlantTowerCatalogs.register();

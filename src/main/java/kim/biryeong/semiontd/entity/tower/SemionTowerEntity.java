@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.entity.tower;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import de.tomalbrc.bil.api.AnimatedEntity;
 import de.tomalbrc.bil.api.AnimatedEntityHolder;
 import de.tomalbrc.bil.core.holder.entity.living.LivingEntityHolder;
@@ -16,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.effect.TimedEffectSet;
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.augment.AugmentCombat;
@@ -46,6 +50,7 @@ import kim.biryeong.semiontd.tower.end.EndTower;
 import kim.biryeong.semiontd.tower.end.EndTowerState;
 import kim.biryeong.semiontd.tower.end.EndTowers;
 import kim.biryeong.semiontd.tower.ocean.OceanWaterTower;
+import kim.biryeong.semiontd.tower.pet.PetTower;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
 import kim.biryeong.semiontd.tower.succubus.SuccubusDreams;
 import kim.biryeong.semiontd.trait.BuiltInTraits;
@@ -390,12 +395,14 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         if (runtimeTower != null && !runtimeTower.canUseBasicAttacks()) {
             return 0.0;
         }
-        double multiplier = 1.0
-                + timedEffects.magnitude(TimedEffectType.TOWER_RANGE_BONUS)
-                - timedEffects.magnitude(TimedEffectType.TOWER_RANGE_REDUCTION);
-        double resolved = attackRange * Math.max(0.01, multiplier)
-                + timedEffects.magnitude(TimedEffectType.TOWER_FLAT_RANGE_BONUS)
-                - timedEffects.magnitude(TimedEffectType.TOWER_FLAT_RANGE_REDUCTION);
+        double bonus = timedEffects.magnitude(TimedEffectType.TOWER_RANGE_BONUS);
+        double reduction = timedEffects.magnitude(TimedEffectType.TOWER_RANGE_REDUCTION);
+        double flat = timedEffects.magnitude(TimedEffectType.TOWER_FLAT_RANGE_BONUS);
+        double penalty = timedEffects.magnitude(TimedEffectType.TOWER_FLAT_RANGE_REDUCTION);
+        double resolved = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.ATTACK_RANGE,
+                () -> attackRange * Math.max(0.01, 1.0 + bonus - reduction) + flat - penalty,
+                attackRange, bonus, reduction, flat, penalty)
+                : attackRange * Math.max(0.01, 1.0 + bonus - reduction) + flat - penalty;
         return Math.max(0.0, runtimeTower == null ? resolved
                 : kim.biryeong.semiontd.tower.villager.VillagerAdvAugments.attackRange(runtimeTower, resolved));
     }
@@ -435,13 +442,16 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
     }
 
     public double attackDamageAmount(SemionMonsterEntity target) {
-        if (convertsDamageToAttackSpeed()) {
-            return Math.max(0.0, attackDamage - timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_REDUCTION));
-        }
-        double baseDamage = attackDamage + (runtimeTower == null ? 0.0 : runtimeTower.permanentFlatDamageBonus());
-        double damageAmount = baseDamage * (1.0 + timedEffects.magnitude(TimedEffectType.TOWER_DAMAGE_BONUS))
-                + timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_BONUS)
-                - timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_REDUCTION);
+        boolean converted = convertsDamageToAttackSpeed();
+        double penalty = timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_REDUCTION);
+        double permanent = converted || runtimeTower == null ? 0 : runtimeTower.permanentFlatDamageBonus();
+        double bonus = converted ? 0 : timedEffects.magnitude(TimedEffectType.TOWER_DAMAGE_BONUS);
+        double flat = converted ? 0 : timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_BONUS);
+        double damageAmount = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.ATTACK_BASE,
+                () -> converted ? Math.max(0, attackDamage - penalty) : (attackDamage + permanent) * (1.0 + bonus) + flat - penalty,
+                converted ? 1 : 0, attackDamage, penalty, permanent, bonus, flat)
+                : converted ? Math.max(0, attackDamage - penalty) : (attackDamage + permanent) * (1.0 + bonus) + flat - penalty;
+        if (converted) return damageAmount;
         if (runtimeTower != null) {
             damageAmount = runtimeTower.modifyAttackDamage(this, target, damageAmount);
         }
@@ -493,6 +503,13 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
             double conditionalBonus
     ) {
         if (convertsDamageToAttackSpeed()) return Math.max(0.0, damageAmount);
+        if (CombatRuntime.enabled()) {
+            double additive = traitAdditiveDamageBonus(target);
+            double multiplier = traitFinalDamageMultiplier();
+            return CombatRuntime.decide(CombatRule.TRAIT_OUTGOING,
+                    () -> Math.max(0.0, damageAmount) * (1.0 + additive + Math.max(0.0, conditionalBonus)) * multiplier,
+                    damageAmount, additive, conditionalBonus, multiplier);
+        }
         return Math.max(0.0, damageAmount)
                 * (1.0 + traitAdditiveDamageBonus(target) + Math.max(0.0, conditionalBonus))
                 * traitFinalDamageMultiplier();
@@ -543,21 +560,26 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
 
     public int attackIntervalTicks() {
         int adjustedInterval = runtimeTower == null ? attackIntervalTicks : runtimeTower.adjustAttackInterval(attackIntervalTicks);
-        double attackSpeedMultiplier = 1.0
-                + convertedQueenAttackSpeedBonus()
-                + AugmentCombat.beneficialBonus(runtimeTower, "attackSpeedBonus")
-                + timedEffects.magnitude(TimedEffectType.TOWER_ATTACK_SPEED_BONUS)
-                - timedEffects.magnitude(TimedEffectType.TOWER_ATTACK_SPEED_REDUCTION);
+        double converted = convertedQueenAttackSpeedBonus();
+        double augment = AugmentCombat.beneficialBonus(runtimeTower, "attackSpeedBonus");
+        double bonus = timedEffects.magnitude(TimedEffectType.TOWER_ATTACK_SPEED_BONUS);
+        double reduction = timedEffects.magnitude(TimedEffectType.TOWER_ATTACK_SPEED_REDUCTION);
+        double attackSpeedMultiplier = 1.0 + converted + augment + bonus - reduction;
         int minimumInterval = runtimeTower == null ? 1 : Math.max(1, runtimeTower.minimumAttackIntervalTicks());
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.INTERVAL,
+                    () -> Math.max(minimumInterval, (int) Math.ceil(adjustedInterval / Math.max(0.01, attackSpeedMultiplier))),
+                    adjustedInterval, converted, augment, bonus, reduction, minimumInterval);
+        }
         int resolvedInterval = (int) Math.ceil(adjustedInterval / Math.max(0.01, attackSpeedMultiplier));
         return Math.max(minimumInterval, resolvedInterval);
     }
 
     public boolean convertsDamageToAttackSpeed() {
-        return runtimeTower != null && kim.biryeong.semiontd.tower.queen.QueenTowers.isQueenTower(runtimeTower.type());
+        return runtimeTower != null && kim.biryeong.semiontd.tower.queen.QueenTowers.isQueenTower(AdvTowers.roleOf(runtimeTower.type()));
     }
 
-    private double convertedQueenAttackSpeedBonus() {
+    public double convertedQueenAttackSpeedBonus() {
         if (!convertsDamageToAttackSpeed()) return 0.0;
         SemionMonsterEntity target = currentAttackTarget();
         Monster monster = target == null ? null : target.runtimeMonster();
@@ -576,6 +598,11 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         double flat = runtimeTower.permanentFlatDamageBonus()
                 + timedEffects.magnitude(TimedEffectType.TOWER_FLAT_DAMAGE_BONUS)
                 + timedEffects.magnitude(TimedEffectType.TOWER_FLAT_MAGIC_DAMAGE_BONUS);
+        if (CombatRuntime.enabled()) {
+            double total = bonus;
+            return CombatRuntime.decide(CombatRule.QUEEN_CONVERSION,
+                    () -> Math.max(0.0, total) * 0.70 + Math.max(0.0, flat) * 0.007, total, flat);
+        }
         return Math.max(0.0, bonus) * 0.70 + Math.max(0.0, flat) * 0.007;
     }
 
@@ -1091,7 +1118,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         if (usesMoobloomOverlayVisual()) {
             return net.minecraft.world.entity.EntityTypes.INTERACTION;
         }
-        if (usesBlockDisplayOverlayVisual()) {
+        if (usesBlockDisplayOverlayVisual() || usesFakePlayerOverlayVisual()) {
             return net.minecraft.world.entity.EntityTypes.ARMOR_STAND;
         }
         return polymerEntityType;
@@ -1275,11 +1302,16 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
 
     private void applyDamage(ServerLevel serverLevel, DamageSource damageSource, double damageAmount) {
         if (runtimeTower != null && AugmentTowers.is(runtimeTower.type(), AugmentTowers.FOLDING_BARRICADE)) {
-            damageAmount = Math.min(damageAmount, runtimeTower.augmentSnapshot().parameter(
-                    AugmentTowers.augmentId(runtimeTower.type()), "damagePerHitCap", 15));
+            double incoming = damageAmount;
+            double cap = runtimeTower.augmentSnapshot().parameter(AugmentTowers.augmentId(runtimeTower.type()), "damagePerHitCap", 15);
+            damageAmount = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.NEUTRAL_LIMIT,
+                    () -> Math.min(incoming, cap), incoming, cap) : Math.min(incoming, cap);
+        }
+        if (runtimeTower != null) {
+            damageAmount = runtimeTower.limitHealthDamage(this, damageAmount);
+            if (damageAmount <= 0.0 || runtimeTower.preventLethalDamage(this, damageSource, damageAmount)) {return;}
         }
         double previousHealth = getHealth();
-        if (runtimeTower != null && runtimeTower.preventLethalDamage(this, damageSource, damageAmount)) {return;}
         if (runtimeTower != null && kim.biryeong.semiontd.tower.legion.LegionAugments.preventLethal(runtimeTower, this, damageAmount)) {return;}
         // Each lane hit is independent, including consecutive hits in the same tick.
         super.actuallyHurt(serverLevel, damageSource, (float) damageAmount);
@@ -1312,7 +1344,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
     private boolean usesFakePlayerOverlayVisual() {
         return blockbenchModelId == null
                 && runtimeTower != null
-                && PirateTowers.isPlayerVisual(runtimeTower.type());
+                && (PirateTowers.isPlayerVisual(runtimeTower.type()) || runtimeTower instanceof PetTower pet && pet.isOwner());
     }
 
     private boolean usesOneBlockEndCoreHitbox() {
@@ -1660,6 +1692,10 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
 
         Vec3 velocity = getDeltaMovement();
         Vec3 step = offset.normalize().scale(Math.min(speedModifier, distance));
+        if (CombatRuntime.enabled()) {
+            var move = CombatRuntime.move(offset.x, offset.z, speedModifier, step.x, step.z);
+            step = new Vec3(move.x(), 0, move.z());
+        }
         if (isBabyEndDragonBlockedByFriendlyTower(step)) {
             getNavigation().stop();
             getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0);

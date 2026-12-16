@@ -45,7 +45,7 @@ public final class IllagerMarks {
         var key = omenKey(owner);
         var mark = monster.getData(key).orElse(null);
         if (mark == null) {return 0;}
-        if (monster.activeTicks() >= mark.expiresAtMonsterTick()) {
+        if (!IllagerMark.active(monster.activeTicks(), mark.expiresAtMonsterTick(), true)) {
             monster.removeData(key);
             return 0;
         }
@@ -103,7 +103,7 @@ public final class IllagerMarks {
         var request = MonsterAreaEffectRequest.aroundTarget(AreaEffectIds.tower(tower, "next_target"), source, target,
                 tower.augmentSnapshot().parameter(card, "radius", 3), AreaVfxSpec.onTrigger(AreaVfxStyles.DEBUFF))
                 .nearestTargets((int) tower.augmentSnapshot().parameter(card, "targetCount", 3));
-        double damage = source.attackDamageAmount(null) * tower.augmentSnapshot().parameter(card, "damageRatio", 1.5);
+        double damage = IllagerTower.scaled(source.attackDamageAmount(null), tower.augmentSnapshot().parameter(card, "damageRatio", 1.5));
         AugmentCombat.runWithoutTriggers(() -> TowerAreaDamage.apply(tower, source, request, recipient -> {
             int ticks = transfer(corpse, recipient.runtimeMonster(), tower.ownerPlayer());
             if (ticks > 0) {recipient.applyTimedEffect(TimedEffectType.MONSTER_MARKED, 1, ticks);}

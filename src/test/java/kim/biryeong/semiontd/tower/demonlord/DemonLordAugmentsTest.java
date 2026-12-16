@@ -28,6 +28,19 @@ class DemonLordAugmentsTest {
     }
 
     @Test
+    void wartimeEconomyBuffsTheDemonLordOnceAndRestoresTheBaseline() {
+        DemonLordState state = new DemonLordState(UUID.randomUUID());
+        double baseline = state.maxHealth();
+        var snapshot = snapshot("wartime_economy");
+        state.syncAugments(snapshot);
+        assertEquals(baseline * 1.40, state.maxHealth(), 1e-6);
+        assertEquals(1.65, state.augments().damageMultiplier(snapshot, 0), 1e-9);
+        state.syncAugments(AugmentSnapshot.none());
+        assertEquals(baseline, state.maxHealth(), 1e-6);
+        assertEquals(1, state.augments().damageMultiplier(AugmentSnapshot.none(), 0), 1e-9);
+    }
+
+    @Test
     void beneficialEffectsIncreaseSelfHealthDamageAndBladeSpeedAtEveryTier() {
         for (int tier = 1; tier <= 3; tier++) {
             DemonLordState state = new DemonLordState(UUID.randomUUID());

@@ -207,7 +207,8 @@ public final class FutureAgencyGameTest {
         }
     }
 
-    @GameTest
+    // The two carry positions (z=8,9) must stay in the loaded test region.
+    @GameTest(structure = "semion-td-gametest:combat_arena")
     public void survivorsStayCapped(GameTestHelper context) {
         UUID owner = UUID.nameUUIDFromBytes("future-agency-carry".getBytes(StandardCharsets.UTF_8));
         FutureAgencyStates.clear(owner);
@@ -526,7 +527,8 @@ public final class FutureAgencyGameTest {
         agent.syncPosition(position);
         agent.syncHealth(health);
         agent.onStateChanged(lane);
-        towerEntity(lane, agent).setHealth((float) health);
+        // The level index can lag a same-tick move across a chunk boundary.
+        agent.runtimeEntity(lane).orElseThrow().setHealth((float) health);
     }
 
     private static void tickUntil(SemionGame game, GameTestHelper context, RoundPhase phase, int limit) {

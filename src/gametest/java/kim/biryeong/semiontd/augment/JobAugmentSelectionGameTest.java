@@ -17,7 +17,6 @@ import kim.biryeong.semiontd.game.RoundPhase;
 import kim.biryeong.semiontd.game.SemionGame;
 import kim.biryeong.semiontd.game.TeamId;
 import kim.biryeong.semiontd.gametest.SyntheticArenaFactory;
-import kim.biryeong.semiontd.job.JobRegistry;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
@@ -44,7 +43,7 @@ import net.minecraft.world.level.block.Blocks;
 public final class JobAugmentSelectionGameTest {
     @GameTest
     public void acquisitionGrantsApplyExactlyOnceAcrossDuplicateClicksAndConfirms(GameTestHelper context) {
-        for (String id : List.of("job_queen_towers_g2", "job_mage_towers_g1", "job_plant_towers_g1", "job_pirate_p")) {
+        for (String id : List.of("job_queen_towers_g2", "job_queen_adv_towers_g1", "job_mage_towers_g1", "job_plant_towers_g1", "job_pirate_p")) {
             ServerPlayer online = context.makeMockServerPlayerInLevel();
             SemionGame game = prepare(context, online, id);
             try {
@@ -52,7 +51,7 @@ public final class JobAugmentSelectionGameTest {
                 IntSupplier amount;
                 int expected;
                 switch (id) {
-                    case "job_queen_towers_g2" -> {
+                    case "job_queen_towers_g2", "job_queen_adv_towers_g1" -> {
                         amount = () -> QueenStates.state(owner).jokerTickets();
                         expected = 3;
                     }
@@ -227,6 +226,8 @@ public final class JobAugmentSelectionGameTest {
         SemionGame game = new SemionGame(EconomyConfig.defaultConfig(), WaveConfig.defaultConfig(),
                 SyntheticArenaFactory.create(context.getLevel(), context.absolutePos(BlockPos.ZERO)));
         game.configureAugments(new AugmentConfig(true, false, weights, Map.of(), Set.of()));
+        Identifier jobId = Identifier.parse(card.requiredJobId());
+        require(game.selectJob(online.getUUID(), jobId), "Job selection must succeed before match initialization.");
         require(game.start(context.getLevel().getServer(), new ParticipantSelectionPlan(MatchMode.NORMAL, List.of(
                 new AssignedParticipant(online.getUUID(), "job-selection-red", TeamId.RED, 1),
                 new AssignedParticipant(UUID.randomUUID(), "job-selection-blue", TeamId.BLUE, 1)), Set.of(), 2)),
@@ -236,7 +237,7 @@ public final class JobAugmentSelectionGameTest {
         setField(game, "phase", RoundPhase.ROUND_PAYOUT);
         game.tick(context.getLevel().getServer());
         require(game.currentRound() == 5 && game.phase() == RoundPhase.PREPARE_AND_SUMMON, "The fixture must enter R5 preparation.");
-        game.players().get(online.getUUID()).assignJob(JobRegistry.find(Identifier.parse(card.requiredJobId())).orElseThrow());
+        require(game.players().get(online.getUUID()).job().orElseThrow().id().equals(jobId), "Wrong job at R5.");
         return game;
     }
 

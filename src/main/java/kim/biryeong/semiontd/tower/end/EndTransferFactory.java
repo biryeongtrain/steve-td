@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Objects;
 import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
@@ -19,11 +21,17 @@ final class EndTransferFactory {
         EndConfig.TransferRule rule = config.transfer();
         EndTransferState.Progress initial = create(source.type(), rule);
         EndTransferState.Progress progress = new EndTransferState.Progress(
-                Math.max(1, (int) Math.ceil(initial.durationTicks * durationMultiplier)),
+                duration(initial.durationTicks, durationMultiplier),
                 initial.roundHealthBonus, initial.permanentHealthBonus, initial.roundDamageBonus,
                 initial.permanentDamageBonus, initial.completionHealing, initial.periodicHealingPerSecond);
         progress.sourceMaxHealth = source.currentMaxHealth();
         return progress;
+    }
+
+    static int duration(int ticks, double multiplier) {
+        if (!CombatRuntime.enabled()) return Math.max(1, (int) Math.ceil(ticks * multiplier));
+        return (int) CombatRuntime.decide(CombatRule.END_DURATION, () -> Math.max(1, (int) Math.ceil(ticks * multiplier)),
+                ticks, multiplier);
     }
 
     static EndTransferState.Progress create(TowerType sourceType, EndConfig.TransferRule rule) {

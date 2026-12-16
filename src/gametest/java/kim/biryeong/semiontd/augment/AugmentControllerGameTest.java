@@ -64,7 +64,6 @@ public final class AugmentControllerGameTest {
 
     private static void checkSpecialBuilderDesignations(GameTestHelper context) {
         for (var type : List.of(kim.biryeong.semiontd.tower.warlock.WarlockTowers.BASE_WARLOCK_TOWER,
-                kim.biryeong.semiontd.tower.end.EndTowers.BASE_END_TOWER,
                 kim.biryeong.semiontd.tower.hero.HeroPartyTowers.HERO,
                 kim.biryeong.semiontd.tower.queen.QueenTowers.QUEEN,
                 kim.biryeong.semiontd.tower.queen.QueenTowers.RANDOM_CARD_SOLDIER,
@@ -73,9 +72,7 @@ public final class AugmentControllerGameTest {
             SemionGame game = prepare(context, online);
             try {
                 var player = game.players().get(online.getUUID());
-                player.assignJob(type == kim.biryeong.semiontd.tower.end.EndTowers.BASE_END_TOWER
-                        ? new kim.biryeong.semiontd.job.EndTowerJob()
-                        : type == kim.biryeong.semiontd.tower.hero.HeroPartyTowers.HERO
+                player.assignJob(type == kim.biryeong.semiontd.tower.hero.HeroPartyTowers.HERO
                         ? new kim.biryeong.semiontd.job.HeroPartyTowerJob()
                         : kim.biryeong.semiontd.tower.queen.QueenTowers.all().contains(type)
                         ? new kim.biryeong.semiontd.job.QueenTowerJob() : new kim.biryeong.semiontd.job.WarlockTowerJob());
@@ -103,7 +100,7 @@ public final class AugmentControllerGameTest {
                 kim.biryeong.semiontd.ui.SemionTowerInteractionService.handleUse(manager, online, online.level(),
                         net.minecraft.world.InteractionHand.MAIN_HAND, entity, new net.minecraft.world.phys.EntityHitResult(entity));
                 require(tower.logicalId().equals(player.augments().snapshot().choice("tactical_designation_1").primaryTargetId()),
-                        "Physical clicks must commit a target, including an unhatched End egg.");
+                        "Physical clicks must commit a target on special builder bodies.");
                 lane.markWaveStarted(5);
                 health = tower.health();
                 entity.hurt(entity.damageSources().generic(), 10);
@@ -116,6 +113,79 @@ public final class AugmentControllerGameTest {
             } finally {game.close();}
         }
         context.succeed();
+    }
+
+    @GameTest
+    public void endBuilderExcludesBothTacticalStancesAtEveryRarity(GameTestHelper context) {
+        ServerPlayer online = context.makeMockServerPlayerInLevel();
+        SemionGame game = prepare(context, online);
+        try {
+            var player = game.players().get(online.getUUID());
+            player.assignJob(new kim.biryeong.semiontd.job.EndTowerJob());
+            var lane = game.playerLane(player.uuid()).orElseThrow();
+            var egg = ProductionTowerCatalog.entry(kim.biryeong.semiontd.tower.end.EndTowers.BASE_END_TOWER).orElseThrow()
+                    .create(player.uuid(), TeamId.RED, 1, lane.laneLayout().finalDefenseTowerSlots().getFirst());
+            lane.addTower(egg);
+            var service = game.augmentService();
+            for (int tier = 1; tier <= 3; tier++) {
+                for (String mode : List.of("_assault", "_cover")) {
+                    String id = "semiontd:tactical_designation_" + tier + mode;
+                    require(!service.isEligible(game, player, id), "End offers and rerolls must exclude " + id);
+                }
+            }
+            require(service.isEligible(game, player, "wartime_economy"), "Wartime economy must remain available.");
+            require(!service.isEligible(game, player, "frontline_specialization"), "The egg cannot occupy both roles.");
+            require(!service.isEligible(game, player, "pulse_relay_blueprint"), "End cannot supply two different normal attackers.");
+            require(service.isEligible(game, player, "barrier_core_call"), "End supports the guardian.");
+            for (String id : List.of("one_man_show", "battlefield_mastery", "overheat_core")) {
+                require(service.isEligible(game, player, id) && service.eligibleTargets(game, player, id).contains(egg),
+                        "The egg must still support " + id);
+            }
+            require(service.handle(game, online, "force 5 tactical_designation_1_cover reserve_income_silver reserve_production_silver", true) == 0,
+                    "Force offers must respect the builder restriction.");
+            var offer = player.augments().offer(5, 5, game.currentTick() + 600, card -> service.isEligible(game, player, card.id()));
+            require(offer.cardIds().stream().noneMatch(id -> id.contains("tactical_designation")), "Initial End offer.");
+            advance(game, online, 20);
+            require(handle(game, online, "reroll " + offer.revision() + " " + UUID.randomUUID()) == 1, "End reroll must succeed.");
+            require(player.augments().currentOffer().orElseThrow().cardIds().stream().noneMatch(id -> id.contains("tactical_designation")),
+                    "Reroll must not reintroduce tactical designation.");
+            context.succeed();
+        } finally {game.close();}
+    }
+
+    @GameTest
+    public void offersAccountForTheBuildersPossibleTargetsBeforePlacement(GameTestHelper context) {
+        ServerPlayer online = context.makeMockServerPlayerInLevel();
+        SemionGame game = prepare(context, online);
+        try {
+            var player = game.players().get(online.getUUID());
+            var service = game.augmentService();
+            var attackerCards = List.of("one_man_show", "battlefield_mastery", "frontline_specialization", "pulse_relay_blueprint");
+            for (String id : attackerCards) {
+                require(service.isEligible(game, player, id), "An empty ordinary board can still build targets for " + id);
+            }
+            for (var job : List.of(new kim.biryeong.semiontd.job.MageTowerJob(), new kim.biryeong.semiontd.job.EngineerTowerJob())) {
+                player.assignJob(job);
+                for (String id : attackerCards) {
+                    require(!service.isEligible(game, player, id), job.id() + " has no attack target for " + id);
+                }
+                require(service.isEligible(game, player, "tactical_designation_1_cover"), "Cover does not require an attacker.");
+            }
+            for (var job : List.of(new kim.biryeong.semiontd.job.QueenTowerJob(), new kim.biryeong.semiontd.job.QueenAdvTowerJob())) {
+                player.assignJob(job);
+                require(!service.isEligible(game, player, "pulse_relay_blueprint"), "Queen bodies cannot power a relay.");
+                require(service.isEligible(game, player, "frontline_specialization"), "Queen and cards can take separate roles.");
+            }
+            player.assignJob(new kim.biryeong.semiontd.job.DemonLordTowerJob());
+            for (String id : List.of("biased_armor_physical", "biased_armor_magic", "engagement_plan_quick",
+                    "engagement_plan_long", "triangle_formation", "pulse_relay_blueprint", "barrier_core_call", "emergency_bell_blueprint")) {
+                require(!service.isEligible(game, player, id), "Demon Lord has no field targets for " + id);
+            }
+            require(service.isEligible(game, player, "wartime_economy"), "Demon Lord can benefit directly from Wartime Economy.");
+            context.succeed();
+        } finally {
+            game.close();
+        }
     }
 
     @GameTest
@@ -156,6 +226,9 @@ public final class AugmentControllerGameTest {
                 lane.markWaveStarted(5);
                 require(demon.inCombat() && demon.maxHealth() == before, "Starting combat cannot lose or double the self bonus.");
                 if (id.equals("one_man_show")) {
+                    String summary = AugmentService.offerSummary(card, game.augmentConfig(), player);
+                    require(summary.contains("자동 적용") && !summary.contains("주역 변경"),
+                            "Demon Lord has no manual star changes.");
                     var unaugmented = new kim.biryeong.semiontd.tower.demonlord.DemonLordState(UUID.randomUUID());
                     require(Math.abs(before - unaugmented.maxHealth() * 1.2) < .0001,
                             "Self health must include 20% of the chosen bonus.");
@@ -612,6 +685,12 @@ public final class AugmentControllerGameTest {
             Tower second = addTarget(game, online);
             first.syncHealth(first.currentMaxHealth() * .4);
             double ratio = first.health() / first.currentMaxHealth();
+            game.augmentService().useTargetTool(game, online, first, false, false);
+            game.augmentService().useTargetTool(game, online, second, false, false);
+            require(second.logicalId().equals(state.snapshot().choice("one_man_show").primaryTargetId()),
+                    "The star can be changed during preparation.");
+            String summary = AugmentService.offerSummary(AugmentCatalog.find("one_man_show").orElseThrow(), game.augmentConfig());
+            require(summary.contains("준비") && summary.contains("변경 가능"), "The offer must explain when the star can change.");
             game.augmentService().useTargetTool(game, online, first, false, false);
             var previous = state.snapshot().choice("one_man_show");
             game.augmentService().useTargetTool(game, online, null, true, false);

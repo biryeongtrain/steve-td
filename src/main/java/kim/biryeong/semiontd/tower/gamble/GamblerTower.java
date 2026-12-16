@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -151,7 +153,11 @@ public final class GamblerTower extends ProductionTower {
     double magicAttackDamage(SemionTowerEntity source) {
         double bonus = source == null ? 0.0 : source.activeEffectMagnitude(TimedEffectType.TOWER_DAMAGE_BONUS);
         double flat = source == null ? 0.0 : source.activeEffectMagnitude(TimedEffectType.TOWER_FLAT_MAGIC_DAMAGE_BONUS);
-        return Math.max(0.0, GambleBalance.baseMagicDamage(type()) * (1.0 + bonus) + flat + state().magicDamageDelta());
+        double base = GambleBalance.baseMagicDamage(type());
+        double delta = state().magicDamageDelta();
+        if (!CombatRuntime.enabled()) return Math.max(0.0, base * (1.0 + bonus) + flat + delta);
+        return CombatRuntime.decide(CombatRule.GAMBLE_MAGIC, () -> Math.max(0.0, base * (1.0 + bonus) + flat + delta),
+                base, bonus, flat, delta);
     }
 
     /** Target-independent damage shown in the stat panel, using the combat split and final modifiers. */
@@ -179,7 +185,8 @@ public final class GamblerTower extends ProductionTower {
                 + state().damageDelta();
         double magic = magicAttackDamage(source);
         double total = Math.max(0.0, physical) + magic;
-        return total > 0.0 ? magic / total : 0.0;
+        if (!CombatRuntime.enabled()) return total > 0.0 ? magic / total : 0.0;
+        return CombatRuntime.decide(CombatRule.GAMBLE_SHARE, () -> total > 0.0 ? magic / total : 0.0, physical, magic);
     }
 
     @Override

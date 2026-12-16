@@ -1,15 +1,16 @@
 package kim.biryeong.semiontd.tower.undead;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.UUID;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.TeamId;
-import kim.biryeong.semiontd.tower.EntityBackedTower;
 import kim.biryeong.semiontd.tower.TowerType;
 
-abstract class UndeadTowerSupport extends EntityBackedTower {
+abstract class UndeadTowerSupport extends LegacyRecipientTower {
     private long damageBoostExpiresAt;
     private double flatDamageBoost;
 
@@ -30,10 +31,17 @@ abstract class UndeadTowerSupport extends EntityBackedTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        if (towerEntity == null || damageBoostExpiresAt <= towerEntity.level().getGameTime()) {
-            return damageAmount;
+        damageAmount = super.modifyAttackDamage(towerEntity, target, damageAmount);
+        if (towerEntity == null) return damageAmount;
+        long now = towerEntity.level().getGameTime();
+        if (CombatRuntime.enabled() && now >= 0 && now < (1L << 53) && damageBoostExpiresAt >= 0
+                && damageBoostExpiresAt < (1L << 53)) {
+            double base = damageAmount;
+            return CombatRuntime.decide(CombatRule.UNDEAD_BOOST,
+                    () -> damageBoostExpiresAt <= now ? base : base + flatDamageBoost,
+                    now, damageBoostExpiresAt, base, flatDamageBoost);
         }
-        return damageAmount + flatDamageBoost;
+        return damageBoostExpiresAt <= now ? damageAmount : damageAmount + flatDamageBoost;
     }
 
     protected final void healFromDamage(SemionTowerEntity towerEntity, double damageAmount, double ratio) {

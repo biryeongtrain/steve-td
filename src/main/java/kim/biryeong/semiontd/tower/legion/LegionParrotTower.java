@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.legion;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.UUID;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
@@ -39,12 +42,18 @@ public class LegionParrotTower extends EntityBackedTower {
 
     @Override
     public int adjustAttackInterval(int baseIntervalTicks) {
-        return Math.max(1, (int) Math.ceil(baseIntervalTicks / attackMultiplier()));
+        double multiplier = attackMultiplier();
+        if (!CombatRuntime.enabled()) return Math.max(1, (int) Math.ceil(baseIntervalTicks / multiplier));
+        return (int) CombatRuntime.decide(CombatRule.LEGION_HASTE,
+                () -> Math.max(1, (int) Math.ceil(baseIntervalTicks / multiplier)), baseIntervalTicks, multiplier);
     }
 
     @Override
     public void onAttack(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount, boolean killedTarget) {
-        attackStacks = Math.min(maxAttackStacks(), attackStacks + 1);
+        int limit = maxAttackStacks();
+        int before = attackStacks;
+        attackStacks = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.LEGION_STACK,
+                () -> Math.min(limit, before + 1), before, limit) : Math.min(limit, before + 1);
         if (towerEntity != null) {
             towerEntity.syncTowerState(this);
         }
@@ -57,7 +66,10 @@ public class LegionParrotTower extends EntityBackedTower {
     }
 
     private double attackMultiplier() {
-        return 1.0 + attackStacks * TowerBalanceRuntime.ability(type().id(), "attackStackBonus");
+        double bonus = TowerBalanceRuntime.ability(type().id(), "attackStackBonus");
+        int stacks = attackStacks;
+        if (!CombatRuntime.enabled()) return 1.0 + stacks * bonus;
+        return CombatRuntime.decide(CombatRule.LEGION_POWER, () -> 1.0 + stacks * bonus, stacks, bonus);
     }
 
     private int maxAttackStacks() {

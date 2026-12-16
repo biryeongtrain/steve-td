@@ -973,7 +973,7 @@ public final class GambleGameTest {
         }
     }
 
-    private static AugmentSnapshot augmentSnapshot(String... cards) {
+    static AugmentSnapshot augmentSnapshot(String... cards) {
         return new AugmentSnapshot(AugmentConfig.defaults(), java.util.Arrays.stream(cards).map(id ->
                 new PlayerAugmentState.Selection(5, AugmentRarity.GOLD, id,
                         PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none())).toList());
@@ -1035,7 +1035,7 @@ public final class GambleGameTest {
         return spawnTarget(context, lane, position, id, maxHealth, 0, 0);
     }
 
-    private static SemionMonsterEntity spawnTarget(
+    static SemionMonsterEntity spawnTarget(
             GameTestHelper context, PlayerLane lane, Vec3 position, String id,
             double maxHealth, double armor, double resistance
     ) {
@@ -1064,13 +1064,13 @@ public final class GambleGameTest {
         return java.util.Arrays.stream(values).sum();
     }
 
-    private static SemionTowerEntity entity(PlayerLane lane, Tower tower) {
+    static SemionTowerEntity entity(PlayerLane lane, Tower tower) {
         return GambleRoundEffects.towerEntity(tower, lane).orElseThrow(() ->
                 new IllegalStateException("The runtime entity is missing for tower " + tower.type().id()
                         + " at " + tower.position() + "."));
     }
 
-    private static PlayerLane testLane(GameTestHelper context, UUID owner) {
+    static PlayerLane testLane(GameTestHelper context, UUID owner) {
         BlockPos min = context.absolutePos(new BlockPos(0, 1, 0));
         BlockPos max = context.absolutePos(new BlockPos(14, 6, 14));
         LaneRegionLayout layout = new LaneRegionLayout(
@@ -1084,7 +1084,7 @@ public final class GambleGameTest {
         return new PlayerLane(TeamId.RED, 1, owner, context.getLevel(), layout);
     }
 
-    private static GridPosition floor(GameTestHelper context, int x, int y, int z) {
+    static GridPosition floor(GameTestHelper context, int x, int y, int z) {
         return GridPosition.from(context.absolutePos(new BlockPos(x, y, z)));
     }
 

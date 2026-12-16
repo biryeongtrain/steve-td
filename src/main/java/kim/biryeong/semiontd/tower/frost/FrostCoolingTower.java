@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.frost;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.List;
 import java.util.UUID;
 import kim.biryeong.semiontd.api.SemionTdApi;
@@ -179,7 +181,7 @@ public final class FrostCoolingTower extends SupportTower {
         });
     }
 
-    static Vec3 waveDirection(LaneRegionLayout layout) {
+    public static Vec3 waveDirection(LaneRegionLayout layout) {
         if (layout == null) {
             return Vec3.ZERO;
         }
@@ -207,6 +209,15 @@ public final class FrostCoolingTower extends SupportTower {
         }
         Vec3 horizontalDirection = new Vec3(direction.x, 0.0, direction.z).normalize();
         Vec3 delta = target.subtract(origin);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.COLD_WAVE,
+                    () -> intersects(delta, horizontalDirection, range, width) ? 1 : 0,
+                    delta.x, delta.z, horizontalDirection.x, horizontalDirection.z, range, width) != 0;
+        }
+        return intersects(delta, horizontalDirection, range, width);
+    }
+
+    private static boolean intersects(Vec3 delta, Vec3 horizontalDirection, double range, double width) {
         double projection = delta.x * horizontalDirection.x + delta.z * horizontalDirection.z;
         if (projection < 0.0 || projection > range) {
             return false;

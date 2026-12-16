@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.demonlord;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -105,9 +107,8 @@ public final class DemonLordSkills {
         SemionMonsterEntity target = null;
         double bestScore = Double.MAX_VALUE;
         for (SemionMonsterEntity candidate : monstersNear(lane, state, origin, range)) {
-            Vec3 toTarget = horizontal(candidate.position().subtract(origin));
             // 정면 90도 안쪽만 후보로 봅니다. 뒤에 있는 적이 잡히면 조준이 안 됩니다.
-            if (look.dot(toTarget) < Math.cos(Math.toRadians(45.0))) {
+            if (!insideCone(look, candidate.position().subtract(origin), Math.cos(Math.toRadians(45.0)), false)) {
                 continue;
             }
             double distance = candidate.position().distanceTo(origin);
@@ -129,9 +130,16 @@ public final class DemonLordSkills {
         double threshold = runtime.maxHealth() * ability(altar, "executeHealthRatio", 0.50);
         if (runtime.health() > threshold) {
             // 처형 조건 미달. 일반 피해만 넣고, 잃은 체력이 많을수록 아프게 해 임계값까지 밀어 줍니다.
-            double missing = Math.max(0.0, runtime.maxHealth() - runtime.health());
-            double damage = (ability(altar, "damage", 98.0) + missing * ability(altar, "missingHealthRatio", 0.10))
-                    * state.damageMultiplier();
+            double maximum = runtime.maxHealth();
+            double hp = runtime.health();
+            double base = ability(altar, "damage", 98.0);
+            double missingRatio = ability(altar, "missingHealthRatio", 0.10);
+            double multiplier = state.damageMultiplier();
+            double damage = CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.LORD_GRIP,
+                            () -> (base + Math.max(0.0, maximum - hp) * missingRatio) * multiplier,
+                            hp, maximum, base, missingRatio, multiplier)
+                    : (base + Math.max(0.0, maximum - hp) * missingRatio) * multiplier;
             DemonLordService.dealDamage(player, lane, altar, target, damage, DamageType.MAGIC);
 
             Vec3 pull = horizontal(origin.subtract(victimPosition)).scale(ability(altar, "pullStrength", 0.5));
@@ -148,8 +156,13 @@ public final class DemonLordSkills {
         DemonLordService.dealDamage(player, lane, altar, target, victimHealth, DamageType.TRUE);
 
         // 시체가 터집니다. 폭발 피해는 처형 시점 체력에 비례하므로 단단한 적일수록 크게 터집니다.
-        double blast = victimHealth * ability(altar, "explosionHealthRatio", 1.0)
-                + ability(altar, "areaDamage", 30.0) * state.damageMultiplier();
+        double fraction = ability(altar, "explosionHealthRatio", 1.0);
+        double area = ability(altar, "areaDamage", 30.0);
+        double multiplier = state.damageMultiplier();
+        double blast = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.LORD_BLAST, () -> victimHealth * fraction + area * multiplier,
+                        victimHealth, fraction, area, multiplier)
+                : victimHealth * fraction + area * multiplier;
         double blastRadius = reach(state, altar, "explosionRadius", 4.0);
         SemionMonsterEntity executedTarget = target;
         int[] shown = {0};
@@ -185,7 +198,7 @@ public final class DemonLordSkills {
                 altar.type(),
                 centre,
                 reach(state, altar, "zoneRadius", 3.5),
-                ability(altar, "damage", 14.0) * state.damageMultiplier(),
+                scale(ability(altar, "damage", 14.0), state.damageMultiplier()),
                 ability(altar, "damageTakenBonus", 0.10),
                 interval,
                 gameTime + duration,
@@ -214,9 +227,15 @@ public final class DemonLordSkills {
                 lookTarget(player, reach(state, altar, "range", 10.0)));
 
         // 잃은 체력 비율 0(만피)~1(빈사). 빈사에서 missingHealthDamageBonus 만큼 증가합니다.
-        double missingRatio = Math.max(0.0, Math.min(1.0, 1.0 - state.healthRatio()));
-        double amplifier = 1.0 + missingRatio * ability(altar, "missingHealthDamageBonus", 1.0);
-        double damage = ability(altar, "damage", 45.0) * state.damageMultiplier() * amplifier;
+        double hp = state.healthRatio();
+        double bonus = ability(altar, "missingHealthDamageBonus", 1.0);
+        double base = ability(altar, "damage", 45.0);
+        double multiplier = state.damageMultiplier();
+        double damage = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.LORD_CHOP,
+                        () -> base * multiplier * (1.0 + Math.clamp(1.0 - hp, 0.0, 1.0) * bonus),
+                        base, multiplier, hp, bonus)
+                : base * multiplier * (1.0 + Math.clamp(1.0 - hp, 0.0, 1.0) * bonus);
 
         player.teleportTo(landing.x, landing.y, landing.z);
         player.setDeltaMovement(Vec3.ZERO);
@@ -268,7 +287,11 @@ public final class DemonLordSkills {
                 monster.setDeltaMovement(0.0, monster.getDeltaMovement().y, 0.0);
             } else {
                 double edge = Math.min(1.0, distance / vortex.radius());
-                Vec3 pull = toCentre.normalize().scale(vortex.pullStrength() * (0.45 + 0.55 * edge));
+                double force = CombatRuntime.enabled()
+                        ? CombatRuntime.decide(CombatRule.LORD_PULL, () -> vortex.pullStrength() * (0.45 + 0.55 * edge),
+                                distance, vortex.radius(), vortex.pullStrength())
+                        : vortex.pullStrength() * (0.45 + 0.55 * edge);
+                Vec3 pull = toCentre.normalize().scale(force);
                 monster.setDeltaMovement(pull.x, monster.getDeltaMovement().y, pull.z);
             }
             monster.syncVelocity = true;
@@ -277,7 +300,7 @@ public final class DemonLordSkills {
             return;
         }
         DemonLordSkillTower sourceAltar = DemonLordService.altarFor(lane, player.getUUID(), vortex.altarType());
-        double damage = ability(vortex.altarType(), "damage", 8.0) * state.damageMultiplier();
+        double damage = scale(ability(vortex.altarType(), "damage", 8.0), state.damageMultiplier());
         state.augments().beginSpell(sourceAltar);
         try {
             applyArea(sourceAltar, lane, vortex.centre(), vortex.radius(), ignored -> true, monster ->
@@ -304,8 +327,8 @@ public final class DemonLordSkills {
 
         dismissFiend(lane, state, false);
         TowerType type = DemonLordFiend.type(
-                state.maxHealth() * ability(altar, "healthRatio", 0.5),
-                ability(altar, "damage", 14.0) * state.damageMultiplier(),
+                scale(state.maxHealth(), ability(altar, "healthRatio", 0.5)),
+                scale(ability(altar, "damage", 14.0), state.damageMultiplier()),
                 ability(altar, "attackRange", 3.0),
                 (int) ability(altar, "attackIntervalTicks", 20.0));
         int duration = (int) Math.max(1.0, ability(altar, "durationTicks", 160.0));
@@ -369,7 +392,7 @@ public final class DemonLordSkills {
         double spacing = reach(state, altar, "waveSpacing", 1.8);
         int waves = (int) Math.max(1.0, ability(altar, "waveCount", 5.0));
         int interval = (int) Math.max(1.0, ability(altar, "waveIntervalTicks", 3.0));
-        double damage = ability(altar, "damage", 40.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 40.0), state.damageMultiplier());
 
         Vec3 origin = player.position();
         Vec3 look = horizontal(player.getLookAngle());
@@ -387,12 +410,9 @@ public final class DemonLordSkills {
         HitResult clip = player.level().clip(new ClipContext(
                 from, from.add(look.scale(maxTravel)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         double open = clip.getType() == HitResult.Type.MISS ? maxTravel : clip.getLocation().distanceTo(from);
-        int count = 0;
-        for (int index = 1; index <= waves; index++) {
-            if (RIFT_SLAM_OFFSET + spacing * index <= open + 0.5) {
-                count = index;
-            }
-        }
+        int count = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.LORD_WAVES, () -> waveCount(waves, spacing, open), waves, spacing, open)
+                : waveCount(waves, spacing, open);
         if (count > 0) {
             state.queueRift(new DemonLordState.RiftCleave(altar.type(), origin, look, RIFT_SLAM_OFFSET, spacing,
                     waveRadius, count, interval, 1, gameTime + interval));
@@ -410,7 +430,7 @@ public final class DemonLordSkills {
             return;
         }
         DemonLordSkillTower sourceAltar = DemonLordService.altarFor(lane, player.getUUID(), rift.altarType());
-        double damage = ability(rift.altarType(), "waveDamage", 18.0) * state.damageMultiplier();
+        double damage = scale(ability(rift.altarType(), "waveDamage", 18.0), state.damageMultiplier());
         Vec3 centre = rift.centre(rift.nextIndex());
         state.augments().beginSpell(sourceAltar);
         try {
@@ -454,7 +474,7 @@ public final class DemonLordSkills {
             DemonLordSkillTower altar) {
         double range = reach(state, altar, "range", 7.0);
         double width = ability(altar, "width", 1.6);
-        double damage = ability(altar, "damage", 26.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 26.0), state.damageMultiplier());
         int rootTicks = (int) Math.max(1.0, ability(altar, "rootDurationTicks", 40.0));
 
         Vec3 start = player.position();
@@ -488,7 +508,7 @@ public final class DemonLordSkills {
     private static void castRoarOfDread(ServerPlayer player, PlayerLane lane, DemonLordState state,
             DemonLordSkillTower altar) {
         double radius = reach(state, altar, "radius", 5.0);
-        double damage = ability(altar, "damage", 19.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 19.0), state.damageMultiplier());
         double knockback = ability(altar, "knockback", 1.0);
         double slow = ability(altar, "moveSpeedReduction", 0.50);
         int duration = (int) Math.max(1.0, ability(altar, "dreadDurationTicks", 50.0));
@@ -508,7 +528,23 @@ public final class DemonLordSkills {
     }
 
     /** 점과 선분 사이의 수평 거리. 영혼 흡수의 직선 판정에 씁니다. */
+    private static int waveCount(int waves, double spacing, double open) {
+        int count = 0;
+        for (int index = 1; index <= waves; index++) {
+            if (RIFT_SLAM_OFFSET + spacing * index <= open + 0.5) count = index;
+        }
+        return count;
+    }
+
     private static double distanceToSegment(Vec3 point, Vec3 from, Vec3 to) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_SEGMENT, () -> javaDistance(point, from, to),
+                    point.x, point.z, from.x, from.z, to.x, to.z);
+        }
+        return javaDistance(point, from, to);
+    }
+
+    private static double javaDistance(Vec3 point, Vec3 from, Vec3 to) {
         Vec3 flatPoint = new Vec3(point.x, 0.0, point.z);
         Vec3 flatFrom = new Vec3(from.x, 0.0, from.z);
         Vec3 segment = new Vec3(to.x - from.x, 0.0, to.z - from.z);
@@ -526,14 +562,13 @@ public final class DemonLordSkills {
             DemonLordSkillTower altar) {
         double range = reach(state, altar, "range", 6.0);
         double halfAngleCos = Math.cos(Math.toRadians(ability(altar, "coneDegrees", 60.0) / 2.0));
-        double damage = ability(altar, "damage", 34.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 34.0), state.damageMultiplier());
         double knockback = ability(altar, "knockback", 0.8);
 
         Vec3 origin = player.position();
         Vec3 look = horizontal(player.getLookAngle());
         applyArea(altar, lane, origin, range, monster -> {
-            Vec3 toMonster = horizontal(monster.position().subtract(origin));
-            return toMonster.lengthSqr() <= 1.0e-4 || look.dot(toMonster.normalize()) >= halfAngleCos;
+            return insideCone(look, monster.position().subtract(origin), halfAngleCos, true);
         }, monster -> {
             Vec3 toMonster = horizontal(monster.position().subtract(origin));
             Tower.DamageResult result = DemonLordService.dealDamage(
@@ -550,7 +585,7 @@ public final class DemonLordSkills {
     private static void castDemonWings(ServerPlayer player, PlayerLane lane, DemonLordState state,
             DemonLordSkillTower altar) {
         double radius = reach(state, altar, "radius", 4.0);
-        double damage = ability(altar, "damage", 23.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 23.0), state.damageMultiplier());
         double knockback = ability(altar, "knockback", 0.7);
         double leapPower = ability(altar, "leapPower", 1.0);
 
@@ -581,7 +616,7 @@ public final class DemonLordSkills {
             DemonLordSkillTower altar) {
         double distance = reach(state, altar, "dashDistance", 8.0);
         double hitRadius = reach(state, altar, "hitRadius", 2.0);
-        double damage = ability(altar, "damage", 68.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 68.0), state.damageMultiplier());
         double lift = ability(altar, "liftPower", 0.8);
         int stunTicks = (int) Math.max(1.0, ability(altar, "stunTicks", 40.0));
 
@@ -676,7 +711,7 @@ public final class DemonLordSkills {
             return;
         }
         double blastRadius = reach(state, altar, "blastRadius", 4.0);
-        double damage = ability(altar, "damage", 53.0) * state.damageMultiplier();
+        double damage = scale(ability(altar, "damage", 53.0), state.damageMultiplier());
         double range = reach(state, altar, "projectileRange", 18.0);
 
         // 실제 투사체 엔티티 대신 레이캐스트로 착탄 지점을 구합니다. 결과는 같고, 라운드마다
@@ -750,7 +785,7 @@ public final class DemonLordSkills {
     /** 최대 체력 비례 방어막을 두릅니다. */
     private static void castDemonBarrier(ServerPlayer player, PlayerLane lane, DemonLordState state,
             DemonLordSkillTower altar) {
-        double shield = state.maxHealth() * ability(altar, "shieldRatio", 0.25);
+        double shield = scale(state.maxHealth(), ability(altar, "shieldRatio", 0.25));
         int duration = (int) Math.max(1.0, ability(altar, "shieldDurationTicks", 160.0));
         state.grantShield(shield, player.level().getGameTime() + duration);
         DemonLordVfx.follow(DemonLordDisplayVfx.demonBarrier(DemonLordVfx.seed(lane)), player);
@@ -775,7 +810,13 @@ public final class DemonLordSkills {
 
     private static double reach(DemonLordState state, TowerType altar, String key, double fallback) {
         double base = ability(altar, key, fallback);
-        return state == null ? base : base * state.skillRangeMultiplier();
+        return state == null ? base : scale(base, state.skillRangeMultiplier());
+    }
+
+    private static double scale(double value, double factor) {
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.LORD_SCALE, () -> value * factor, value, factor)
+                : value * factor;
     }
 
     private static double ability(TowerType altar, String key, double fallback) {
@@ -818,6 +859,11 @@ public final class DemonLordSkills {
     }
 
     static double soulDrainHealing(double dealtDamage, double maxHealth, double ratio, double capRatio) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_DRAIN,
+                    () -> Math.min(Math.max(0.0, dealtDamage) * ratio, Math.max(0.0, maxHealth) * capRatio),
+                    dealtDamage, maxHealth, ratio, capRatio);
+        }
         return Math.min(Math.max(0.0, dealtDamage) * ratio, Math.max(0.0, maxHealth) * capRatio);
     }
 
@@ -842,6 +888,22 @@ public final class DemonLordSkills {
     private static float yawOf(Vec3 direction) {
         Vec3 flat = horizontal(direction);
         return kim.biryeong.semiontd.vfx.DisplayShapes.yawOf(flat.x, flat.z);
+    }
+
+    private static boolean insideCone(Vec3 look, Vec3 offset, double cosine, boolean normalizeAgain) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.LORD_CONE,
+                    () -> javaCone(look, offset, cosine, normalizeAgain) ? 1 : 0,
+                    look.x, look.z, offset.x, offset.z, cosine, normalizeAgain ? 1 : 0) != 0;
+        }
+        return javaCone(look, offset, cosine, normalizeAgain);
+    }
+
+    private static boolean javaCone(Vec3 look, Vec3 offset, double cosine, boolean normalizeAgain) {
+        Vec3 direction = horizontal(offset);
+        return normalizeAgain
+                ? direction.lengthSqr() <= 1.0e-4 || look.dot(direction.normalize()) >= cosine
+                : look.dot(direction) >= cosine;
     }
 
     private static Vec3 horizontal(Vec3 vector) {

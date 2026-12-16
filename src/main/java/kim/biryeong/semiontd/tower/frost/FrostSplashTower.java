@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.frost;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -60,6 +63,18 @@ public final class FrostSplashTower extends ProductionTower {
         if (candidates == null || candidates.isEmpty()) {
             return Optional.empty();
         }
+        if (CombatRuntime.enabled()) {
+            boolean invasion = FrostTowers.isFrozenDumpling(type()) && hasFrozenFoodThreshold(FrostBalance.thirdThreshold());
+            if (!invasion && !FrostTowers.isIceBreaker(type())) return Optional.empty();
+            return CombatRuntime.targets().select(invasion ? Policy.INVASION : Policy.REFRIGERATED, towerEntity, candidates, 0,
+                    target -> target.runtimeMonster() != null && (invasion ? target.runtimeMonster().senderTeam().isPresent()
+                            : FrostMonsterStates.isRefrigerated(target.runtimeMonster())) ? 1 : 0,
+                    null, () -> chooseFrostTarget(towerEntity, candidates));
+        }
+        return chooseFrostTarget(towerEntity, candidates);
+    }
+
+    private Optional<SemionMonsterEntity> chooseFrostTarget(SemionTowerEntity towerEntity, List<SemionMonsterEntity> candidates) {
         Comparator<SemionMonsterEntity> priority = Comparator
                 .comparingDouble((SemionMonsterEntity target) -> target.runtimeMonster().targetPriorityScore());
         if (towerEntity != null) {
@@ -116,16 +131,15 @@ public final class FrostSplashTower extends ProductionTower {
         if (!FrostTowers.isFrozenDumpling(type())) {
             return resolved;
         }
-        if (hasFrozenFoodThreshold(FrostBalance.firstThreshold())) {
-            resolved += FrostBalance.frozenFoodDamageBonusAt3(type());
-        }
-        if (hasFrozenFoodThreshold(FrostBalance.thirdThreshold())
-                && target != null
-                && target.runtimeMonster() != null
-                && target.runtimeMonster().senderTeam().isPresent()) {
-            resolved *= 1.0 + FrostBalance.frozenFoodIncomeDamageBonusAt9(type());
-        }
-        return resolved;
+        double flat = hasFrozenFoodThreshold(FrostBalance.firstThreshold())
+                ? FrostBalance.frozenFoodDamageBonusAt3(type()) : 0;
+        double bonus = hasFrozenFoodThreshold(FrostBalance.thirdThreshold())
+                && target != null && target.runtimeMonster() != null && target.runtimeMonster().senderTeam().isPresent()
+                ? FrostBalance.frozenFoodIncomeDamageBonusAt9(type()) : 0;
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.FROZEN_FOOD, () -> (resolved + flat) * (1.0 + bonus),
+                        resolved, flat, bonus)
+                : (resolved + flat) * (1.0 + bonus);
     }
 
     @Override

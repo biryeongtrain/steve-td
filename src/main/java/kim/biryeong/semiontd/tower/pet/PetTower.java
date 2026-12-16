@@ -9,6 +9,8 @@ import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.entity.tower.vfx.TowerVfxService;
@@ -170,7 +172,10 @@ public class PetTower extends ProductionTower {
         this.familyYard = familyYard;
         double nextMaxHealth = currentMaxHealth();
         if (health() > 0.0 && Math.abs(nextMaxHealth - previousMaxHealth) > 1.0E-9) {
-            syncHealth(nextMaxHealth * healthRatio);
+            double hp = health();
+            syncHealth(CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.PET_RESCALE,
+                    () -> nextMaxHealth * healthRatio, hp, previousMaxHealth, nextMaxHealth)
+                    : nextMaxHealth * healthRatio);
             if (currentLane != null) {
                 onStateChanged(currentLane);
             }
@@ -253,7 +258,9 @@ public class PetTower extends ProductionTower {
     ) {
         super.onAttackResolved(towerEntity, target, attemptedDamage, resolvedOutgoingDamage, dealtDamage, killedTarget);
         if (role() == PetRole.BIRD && dealtDamage > 0.0) {
-            healYardmate(towerEntity, dealtDamage * PetBalance.healRatio(type()));
+            double ratio = PetBalance.healRatio(type());
+            healYardmate(towerEntity, CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.PET_HEAL,
+                    () -> dealtDamage * ratio, dealtDamage, ratio) : dealtDamage * ratio);
         }
         if (role() == PetRole.CAT && hasAdultCombatAbilities() && dealtDamage > 0.0) {
             splash(towerEntity, target, resolvedOutgoingDamage);
@@ -297,11 +304,10 @@ public class PetTower extends ProductionTower {
         if (!isCompanion()) {
             return base;
         }
-        double multiplier = PetBalance.healthMultiplier(bond);
-        if (role() == PetRole.DOG || familyYard) {
-            multiplier *= 1.0 + PetBalance.packHealthBonus(packBonusType(), packSize);
-        }
-        return base * multiplier;
+        double growth = PetBalance.healthMultiplier(bond);
+        double mates = role() == PetRole.DOG || familyYard ? PetBalance.packHealthBonus(packBonusType(), packSize) : 0;
+        if (!CombatRuntime.enabled()) return base * (growth * (1.0 + mates));
+        return CombatRuntime.decide(CombatRule.PET_HEALTH, () -> base * (growth * (1.0 + mates)), base, growth, mates);
     }
 
     @Override
@@ -314,7 +320,9 @@ public class PetTower extends ProductionTower {
         if (role() != PetRole.DOG || !hasAdultCombatAbilities()) {
             return damage;
         }
-        return damage * (1.0 - PetBalance.adultDamageReduction(type()));
+        double reduction = PetBalance.adultDamageReduction(type());
+        if (!CombatRuntime.enabled()) return damage * (1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.PET_TAKEN, () -> damage * (1.0 - reduction), damage, reduction);
     }
 
     @Override
@@ -404,26 +412,28 @@ public class PetTower extends ProductionTower {
     }
 
     final double companionDamageMultiplier() {
-        double multiplier = PetBalance.attackMultiplier(bond);
-        switch (role()) {
-            case CAT -> {
-                if (soloCat) {
-                    multiplier *= 1.0 + PetBalance.soloBonus(type());
-                }
-            }
-            default -> {
-            }
-        }
-        if (role() == PetRole.DOG || familyYard) {
-            multiplier *= 1.0 + PetBalance.packBonus(packBonusType(), packSize);
-        }
-        if (isLost()) {
-            multiplier *= PetBalance.lostPetMultiplier();
-        }
-        return multiplier;
+        double growth = PetBalance.attackMultiplier(bond);
+        double solo = role() == PetRole.CAT && soloCat ? PetBalance.soloBonus(type()) : 0;
+        double mates = role() == PetRole.DOG || familyYard ? PetBalance.packBonus(packBonusType(), packSize) : 0;
+        double modifier = isLost() ? PetBalance.lostPetMultiplier() : 1;
+        if (!CombatRuntime.enabled()) return growth * (1.0 + solo) * (1.0 + mates) * modifier;
+        return CombatRuntime.decide(CombatRule.PET_POWER,
+                () -> growth * (1.0 + solo) * (1.0 + mates) * modifier, growth, solo, mates, modifier);
     }
 
-    private TowerType packBonusType() {
+    final int killsTowardPraise() {
+        return killsTowardPraise;
+    }
+
+    final double praiseThisRound() {
+        return praiseThisRound;
+    }
+
+    final int leaderHits() {
+        return leaderHits;
+    }
+
+    final TowerType packBonusType() {
         return switch (PetTowers.tier(type())) {
             case 1 -> PetTowers.DOG_T1;
             case 2 -> PetTowers.DOG_T2;
@@ -466,7 +476,11 @@ public class PetTower extends ProductionTower {
         boolean wasAdult = isAdult();
         double previousMaxHealth = currentMaxHealth();
         double previousBond = bond;
-        bond = cap > 0.0 ? Math.min(cap, bond + amount) : bond + amount;
+        bond = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.PET_GAIN,
+                        () -> cap > 0.0 ? Math.min(cap, previousBond + amount) : previousBond + amount,
+                        previousBond, amount, cap)
+                : cap > 0.0 ? Math.min(cap, bond + amount) : bond + amount;
         if (bond <= previousBond) {
             return;
         }
@@ -524,7 +538,10 @@ public class PetTower extends ProductionTower {
                 this,
                 source,
                 request,
-                ignored -> resolvedOutgoingDamage * ratio,
+                ignored -> CombatRuntime.enabled()
+                        ? CombatRuntime.decide(CombatRule.PET_SPLASH,
+                                () -> resolvedOutgoingDamage * ratio, resolvedOutgoingDamage, ratio)
+                        : resolvedOutgoingDamage * ratio,
                 true,
                 (target, damage, killed) -> {},
                 type().primaryDamageType()

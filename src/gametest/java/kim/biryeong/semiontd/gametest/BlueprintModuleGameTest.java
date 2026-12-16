@@ -37,6 +37,54 @@ import xyz.nucleoid.map_templates.BlockBounds;
 
 public final class BlueprintModuleGameTest {
     @GameTest
+    public void blueprintExecuteSlayerAndCritKeepDamageOrderAndEntityRandomStream(GameTestHelper context) {
+        UUID owner = UUID.nameUUIDFromBytes("blueprint-random".getBytes(StandardCharsets.UTF_8));
+        PlayerLane lane = testLane(context, owner);
+        TeamLaneGroup group = new TeamLaneGroup(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));
+        group.addLane(lane);
+        try {
+            fillFloor(context);
+            BlueprintTower tower = blueprint(context, lane, "마무리", Map.of(
+                    BlueprintModule.EXECUTE, 1, BlueprintModule.BOSS_SLAYER, 1,
+                    BlueprintModule.CRIT, 1, BlueprintModule.POISON, 1), 3, 3);
+            BlueprintTower control = blueprint(context, lane, "반격", Map.of(
+                    BlueprintModule.STUN, 1, BlueprintModule.KNOCKBACK, 1), 2, 3);
+            var source = (SemionTowerEntity) context.getLevel().getEntity(tower.entityId().orElseThrow());
+            var other = (SemionTowerEntity) context.getLevel().getEntity(control.entityId().orElseThrow());
+            Monster boss = spawnMonster(context, lane, "boss_finish", position(context, 4, 1, 3));
+            boss.damage(999, DamageType.TRUE);
+            var target = entity(context, boss);
+            double expected = 37.25 * (1 + BlueprintModule.EXECUTE.value("damageBonus", 1));
+            expected *= 1 + BlueprintModule.BOSS_SLAYER.value("bossBonus", 1);
+            var rng = source.getRandom();
+            long seed = 26339L;
+            rng.setSeed(seed);
+            double[] draws = new double[128];
+            for (int i = 0; i < draws.length; i++) draws[i] = rng.nextDouble();
+            long next = rng.nextLong();
+            rng.setSeed(seed);
+            for (double draw : draws) {
+                double value = draw < BlueprintModule.CRIT.value("chance", 1)
+                        ? expected * BlueprintModule.CRIT.value("multiplier", 1) : expected;
+                require(tower.modifyOutgoingDamage(source, target, 37.25) == value,
+                        "Execute, boss slayer and critical damage changed order.");
+            }
+            require(rng.nextLong() == next, "Each critical hit check must consume exactly one entity draw.");
+            other.getRandom().setSeed(seed);
+            long first = other.getRandom().nextLong();
+            other.getRandom().setSeed(seed);
+            require(control.modifyOutgoingDamage(other, target, 37.25) == 37.25
+                    && other.getRandom().nextLong() == first, "Disabled critical hits must not consume a draw.");
+            tower.onAttackResolved(source, target, 10, 10, 10, false);
+            control.onAttackResolved(other, target, 10, 10, 10, false);
+            context.succeed();
+        } finally {
+            BlueprintStates.clear(owner);
+            group.closeRuntime();
+        }
+    }
+
+    @GameTest
     public void minimalismRepeatsNativeHitsWithoutChargingAgainAndReselectsDeadTargets(GameTestHelper context) {
         UUID owner = UUID.randomUUID();
         PlayerLane lane = testLane(context, owner);

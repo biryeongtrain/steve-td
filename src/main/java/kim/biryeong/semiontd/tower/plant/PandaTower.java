@@ -211,7 +211,7 @@ public class PandaTower extends ProductionTower {
      * 맡기기 때문에, 아레나 밖으로 뚫고 나갈 일이 없습니다.
      */
     private void advanceDash(SemionTowerEntity source) {
-        double step = ability("chargeDistance") / Math.max(1, dashTotalTicks);
+        double step = PlantCombat.step(ability("chargeDistance"), dashTotalTicks);
         source.move(net.minecraft.world.entity.MoverType.SELF, dashDirection.scale(step));
         source.syncVelocity = true;
         sweep(source);
@@ -229,7 +229,7 @@ public class PandaTower extends ProductionTower {
      * 아무 의미가 없어집니다. 체력 기준이면 "맞아 가며 밀어붙이는" 역할이 그대로 수치가 됩니다.
      */
     public double chargeDamage() {
-        return currentMaxHealth() * Math.max(0.0, ability("chargeHealthRatio"));
+        return PlantCombat.scale(currentMaxHealth(), Math.max(0.0, ability("chargeHealthRatio")));
     }
 
     /**

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +39,13 @@ public final class GamblePoker {
                 || first == second || first == third || second == third) {
             throw new IllegalArgumentException("A poker hand requires three distinct cards from a 52-card deck.");
         }
+        int code = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.GAMBLE_HAND,
+                () -> rank(first, second, third), first, second, third) : rank(first, second, third);
+        return new Hand(List.of(first, second, third), Kind.values()[code / 100], code % 100);
+    }
+
+    private static int rank(int first, int second, int third) {
+        int[] cards = {first, second, third};
         int[] ranks = Arrays.stream(cards).map(card -> card % 13 + 2).sorted().toArray();
         boolean flush = first / 13 == second / 13 && first / 13 == third / 13;
         boolean straight = (ranks[1] == ranks[0] + 1 && ranks[2] == ranks[1] + 1)
@@ -70,7 +79,7 @@ public final class GamblePoker {
                 default -> 0;
             };
         }
-        return new Hand(List.of(first, second, third), kind, score);
+        return kind.ordinal() * 100 + score;
     }
 
     public enum Kind {
@@ -144,6 +153,13 @@ public final class GamblePoker {
 
         public double healthBonus(long bet, double weakScoreDivisor, double normalMinBonus, double normalMaxBonus) {
             long weighted = weightedScore(bet);
+            if (!CombatRuntime.enabled()) return health(bet, weighted, weakScoreDivisor, normalMinBonus, normalMaxBonus);
+            return CombatRuntime.decide(CombatRule.GAMBLE_HEALTH,
+                    () -> health(bet, weighted, weakScoreDivisor, normalMinBonus, normalMaxBonus),
+                    score, bet, weakScoreDivisor, normalMinBonus, normalMaxBonus);
+        }
+
+        private double health(long bet, long weighted, double weakScoreDivisor, double normalMinBonus, double normalMaxBonus) {
             if (destroyed()) return 0.0;
             if (weak()) return weighted / weakScoreDivisor;
             // Q-high (27) through trips/straight flush (60), scaled to the actual wager.

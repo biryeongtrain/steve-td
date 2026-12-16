@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 import kim.biryeong.semiontd.config.EconomyConfig;
 import kim.biryeong.semiontd.config.WaveConfig;
+import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerEconomy;
 import kim.biryeong.semiontd.game.SemionGame;
 import kim.biryeong.semiontd.game.TeamId;
@@ -22,7 +23,15 @@ import kim.biryeong.semiontd.statistics.JobStatisticsEntry;
 import kim.biryeong.semiontd.statistics.JobStatisticsSnapshot;
 import kim.biryeong.semiontd.statistics.JobStatisticsTotals;
 import kim.biryeong.semiontd.statistics.TraitCombinationStatisticsEntry;
+import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
+import kim.biryeong.semiontd.tower.ProductionTowerCatalogs;
 import kim.biryeong.semiontd.tower.TowerUpgradeOption;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
+import kim.biryeong.semiontd.tower.insect.InsectTowers;
+import kim.biryeong.semiontd.config.TowerBalanceConfig;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyLeaderTower;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyPolicy;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyTowers;
@@ -45,6 +54,46 @@ final class SemionDialogBodyTest {
     static void bootstrapMinecraft() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void experimentalManagementAndSelectionSendCompleteJobArguments() throws Exception {
+        for (var job : JobRegistry.experimentalBuilders()) {
+            var id = job.id().getPath();
+            assertEquals("/semiontd job select " + id, SemionDialogService.jobSelectionCommand(job));
+            for (boolean enabled : List.of(true, false)) {
+                String command = SemionDialogService.jobManagementCommand(job, enabled);
+                String prefix = "/semiontd job " + (enabled ? "disable " : "enable ");
+                assertTrue(command.startsWith(prefix));
+                StringReader reader = new StringReader(command.substring(prefix.length()));
+                assertEquals(id, StringArgumentType.string().parse(reader));
+                assertFalse(reader.canRead(), "The command must not leave an unread namespace separator.");
+            }
+        }
+    }
+
+    @Test
+    void experimentalShopShowsCompleteMechanicsAndActualMoltingHealth() {
+        var previous = TowerBalanceRuntime.current();
+        try {
+            ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
+            var entry = ProductionTowerCatalog.entry(AdvTowers.BEE.type()).orElseThrow();
+            String bee = SemionDialogService.towerTooltip(entry, entry.type().mineralCost(), true, false, 1).getString();
+            assertTrue(bee.contains("48") && bee.contains("탈피 1회 후 66"), bee);
+            assertTrue(bee.contains("부활") && bee.contains("자폭"), bee);
+            assertTrue(bee.contains("첫 전투를 치른 뒤"), bee);
+            var placed = entry.create(UUID.randomUUID(), TeamId.RED, 1, new GridPosition(0, 64, 0));
+            placed.recordPlacementEconomy(40, 1);
+            assertTrue(SemionDialogService.unavailableUpgradeMessage(placed).contains("첫 전투를 치른 뒤"));
+            placed.markWaveStarted(1);
+            assertFalse(SemionDialogService.unavailableUpgradeMessage(placed).contains("첫 전투를 치른 뒤"));
+            String spider = SemionDialogService.towerHealthPreview(AdvTowers.ENHANCED_SPIDER.type());
+            assertTrue(spider.contains("400") && spider.contains("탈피 3회 후 850"), spider);
+            assertFalse(SemionDialogService.towerHealthPreview(AdvTowers.SPAWNER.type()).contains("탈피"));
+            assertFalse(SemionDialogService.towerHealthPreview(InsectTowers.BEE).contains("탈피"));
+        } finally {
+            ProductionTowerCatalogs.reloadBuiltIns(previous);
+        }
     }
 
     @Test
@@ -203,22 +252,12 @@ final class SemionDialogBodyTest {
     void jobStatisticsCategoriesExcludeUnemployedAndKeepBuilderGroups() {
         JobStatisticsSnapshot snapshot = JobStatisticsSnapshot.empty();
 
-        assertEquals(
-                JobRegistry.officialBuilders().stream().map(job -> job.id().toString()).toList(),
-                SemionDialogService.jobStatisticsCategoryRows(snapshot, true).stream()
-                        .map(SemionDialogService.JobStatisticsRow::jobId)
-                        .toList()
-        );
-        assertEquals(
-                JobRegistry.creativeBuilders().stream().map(job -> job.id().toString()).toList(),
-                SemionDialogService.jobStatisticsCategoryRows(snapshot, false).stream()
-                        .map(SemionDialogService.JobStatisticsRow::jobId)
-                        .toList()
-        );
-        assertFalse(SemionDialogService.jobStatisticsCategoryRows(snapshot, true).stream()
-                .anyMatch(row -> row.jobId().equals(JobRegistry.defaultJob().id().toString())));
-        assertFalse(SemionDialogService.jobStatisticsCategoryRows(snapshot, false).stream()
-                .anyMatch(row -> row.jobId().equals(JobRegistry.defaultJob().id().toString())));
+        for (JobRegistry.Category category : JobRegistry.Category.values()) {
+            List<SemionDialogService.JobStatisticsRow> rows = SemionDialogService.jobStatisticsCategoryRows(snapshot, category);
+            assertEquals(category.builders().stream().map(job -> job.id().toString()).toList(),
+                    rows.stream().map(SemionDialogService.JobStatisticsRow::jobId).toList());
+            assertFalse(rows.stream().anyMatch(row -> row.jobId().equals(JobRegistry.defaultJob().id().toString())));
+        }
     }
 
     @Test

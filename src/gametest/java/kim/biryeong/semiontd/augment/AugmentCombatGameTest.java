@@ -34,10 +34,18 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerCategory;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.area.AreaEffectLaneIndex;
+import kim.biryeong.semiontd.tower.augment.AugmentTowers;
+import kim.biryeong.semiontd.tower.end.EndTower;
+import kim.biryeong.semiontd.tower.end.EndTowers;
 import kim.biryeong.semiontd.tower.frost.FrostSplashTower;
 import kim.biryeong.semiontd.tower.frost.FrostTowers;
+import kim.biryeong.semiontd.tower.nether.NetherTower;
+import kim.biryeong.semiontd.tower.nether.NetherTowerState;
+import kim.biryeong.semiontd.tower.nether.NetherTowers;
 import kim.biryeong.semiontd.tower.pirate.PirateTower;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
+import kim.biryeong.semiontd.tower.undead.UndeadTowers;
+import kim.biryeong.semiontd.ui.SemionDialogService;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -667,6 +675,162 @@ public final class AugmentCombatGameTest {
         } finally { cleanup(lane); }
     }
 
+    @GameTest
+    public void endCoreUsesArmorEngagementFormationAndGuardian(GameTestHelper context) {
+        record Scenario(String card, double dealt, double taken) {}
+        for (var scenario : List.of(new Scenario("biased_armor_physical", 100, 11), new Scenario("biased_armor_magic", 100, 27),
+                new Scenario("engagement_plan_quick", 120, 20), new Scenario("triangle_formation", 120, 17),
+                new Scenario("barrier_core_call", 100, 13))) {
+            PlayerLane lane = lane(context);
+            try {
+                var core = place(context, lane, EndTowers.BASE_END_TOWER, 4, 4);
+                place(context, lane, EndTowers.T1_SHULKER_TOWER, 5, 4);
+                place(context, lane, EndTowers.T1_ENDERMITE_TOWER, 6, 4);
+                lane.assignAugmentSnapshot(snapshot(scenario.card(), AugmentChoice.none()));
+                var guardian = scenario.card().equals("barrier_core_call")
+                        ? place(context, lane, AugmentTowers.BARRIER_CORE, 5, 5) : null;
+                lane.markWaveStarted(15);
+                var body = core.runtimeEntity(lane).orElseThrow();
+                var enemy = monster(context, lane, body.position().add(2, 0, 0), 10000, false, DamageType.PHYSICAL);
+                double before = body.getHealth();
+                body.hurt(enemy.damageSources().mobAttack(enemy), 20);
+                close(scenario.taken(), before - body.getHealth(), "End damage taken with " + scenario.card());
+                close(scenario.dealt(), primary(core, body, enemy, 100).dealtDamage(), "End damage dealt with " + scenario.card());
+                if (guardian != null) {
+                    if (!guardian.runtimeDetailLines().contains("연결 3/3")) {
+                        throw new AssertionError("Both transfer towers must also link.");
+                    }
+                    close(7, guardian.currentMaxHealth() - guardian.health(), "The guardian absorbs 35% of the damage.");
+                }
+            } finally {
+                cleanup(lane);
+            }
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = 200)
+    public void endLongEngagementAppliesOnlyAfterTheOpening(GameTestHelper context) {
+        PlayerLane lane = lane(context);
+        var core = place(context, lane, EndTowers.BASE_END_TOWER, 4, 4);
+        lane.assignAugmentSnapshot(snapshot("engagement_plan_long", AugmentChoice.none()));
+        lane.markWaveStarted(15);
+        var body = core.runtimeEntity(lane).orElseThrow();
+        body.setNoGravity(true);
+        close(0, AugmentCombat.damageBonus(core, body), "Long engagement must wait for the opening to end.");
+        context.runAfterDelay(161, () -> {
+            try {
+                var enemy = monster(context, lane, body.position().add(2, 0, 0), 10000, false, DamageType.PHYSICAL);
+                double before = body.getHealth();
+                body.hurt(enemy.damageSources().mobAttack(enemy), 20);
+                close(17, before - body.getHealth(), "Long engagement reduces End damage taken after eight seconds.");
+                close(125, primary(core, body, enemy, 100).dealtDamage(), "Long engagement boosts End damage after eight seconds.");
+                context.succeed();
+            } finally {
+                cleanup(lane);
+            }
+        });
+    }
+
+    @GameTest
+    public void netherSecondPhaseCapsHealthLossAfterArmorAndArtillery(GameTestHelper context) {
+        for (String id : List.of("biased_armor_physical", "biased_armor_magic", "frontline_specialization")) {
+            PlayerLane lane = lane(context);
+            try {
+                var tower = (NetherTower) place(context, lane, NetherTowers.T1_STRIDER, 4, 4);
+                AugmentChoice choice = AugmentChoice.none();
+                if (id.equals("frontline_specialization")) {
+                    var ally = place(context, lane, NetherTowers.T1_HOGLIN, 4, 5);
+                    choice = new AugmentChoice(ally.logicalId(), tower.logicalId(), "");
+                }
+                lane.assignAugmentSnapshot(snapshot(NetherTower.SECOND_PHASE, AugmentChoice.none(), id, choice));
+                lane.markWaveStarted(15);
+                var body = tower.runtimeEntity(lane).orElseThrow();
+                var enemy = monster(context, lane, body.position().add(4, 0, 0), 10000, false, DamageType.PHYSICAL);
+                body.hurt(enemy.damageSources().mobAttack(enemy), 1000);
+                if (tower.state() != NetherTowerState.ZOMBIE || !body.isAlive()) {
+                    throw new AssertionError("Must enter second phase.");
+                }
+                body.setHealth(10);
+                tower.syncHealth(10);
+                body.hurt(enemy.damageSources().mobAttack(enemy), 30);
+                close(1, body.getHealth(), "Final damage must preserve 1 HP with " + id);
+                body.hurtIgnoringReductions(body.damageSources().generic(), 100);
+                close(1, body.getHealth(), "Fixed damage must preserve 1 HP with " + id);
+            } finally {
+                cleanup(lane);
+            }
+        }
+        context.succeed();
+    }
+
+    @GameTest
+    public void drownedLastStandUsesDamageAfterEitherArmorMode(GameTestHelper context) {
+        for (DamageType selected : List.of(DamageType.PHYSICAL, DamageType.MAGIC)) {
+            PlayerLane lane = lane(context);
+            try {
+                var tower = (EntityBackedTower) ProductionTowerCatalog.entry(UndeadTowers.T3_ZOMBIE_TOWER).orElseThrow()
+                        .create(lane.ownerPlayer(), TeamId.RED, 1, GridPosition.from(context.absolutePos(new BlockPos(4, 2, 4))));
+                lane.addTower(tower);
+                lane.assignAugmentSnapshot(snapshot(selected == DamageType.PHYSICAL ? "biased_armor_physical" : "biased_armor_magic",
+                        AugmentChoice.none()));
+                lane.markWaveStarted(15);
+                var body = tower.runtimeEntity(lane).orElseThrow();
+                var opposite = selected == DamageType.PHYSICAL ? DamageType.MAGIC : DamageType.PHYSICAL;
+                var weak = monster(context, lane, body.position().add(6, 0, 0), 1000, false, selected);
+                var strong = monster(context, lane, body.position().add(7, 0, 0), 1000, false, opposite);
+                body.setHealth(100);
+                tower.syncHealth(100);
+                body.hurt(weak.damageSources().mobAttack(weak), 120);
+                close(34, tower.health(), "A hit reduced to 66 must leave Last Stand available.");
+                body.hurt(strong.damageSources().mobAttack(strong), 30);
+                close(1, tower.health(), "Amplification from 30 to 40.5 must trigger Last Stand.");
+                body.hurt(weak.damageSources().mobAttack(weak), 100);
+                body.hurt(strong.damageSources().mobAttack(strong), 100);
+                body.hurtIgnoringReductions(body.damageSources().generic(), 100);
+                close(1, body.getHealth(), "The armor floor and fixed damage must respect immunity.");
+                close(99, tower.roundMetricsTracker().snapshot().enemyHpDamage(), "Count actual HP loss only.");
+
+                lane.resetForRound();
+                lane.markWaveStarted(16);
+                var next = tower.runtimeEntity(lane).orElseThrow();
+                next.hurt(strong.damageSources().mobAttack(strong), next.getHealth() * 2);
+                close(1, next.getHealth(), "An already lethal hit must not amplify past the new round's cap.");
+            } finally { cleanup(lane); }
+        }
+        context.succeed();
+    }
+
+    @GameTest
+    public void wartimeEconomySurvivesHatchingAndDoesNotStackOnRefresh(GameTestHelper context) {
+        PlayerLane lane = lane(context);
+        try {
+            var core = (EndTower) ProductionTowerCatalog.entry(EndTowers.BASE_END_TOWER).orElseThrow()
+                    .create(lane.ownerPlayer(), TeamId.RED, 1, GridPosition.from(context.absolutePos(new BlockPos(4, 2, 4))));
+            lane.addTower(core);
+            var body = core.runtimeEntity(lane).orElseThrow();
+            var wartime = snapshot("wartime_economy", AugmentChoice.none());
+            double eggHealth = body.getMaxHealth();
+            lane.assignAugmentSnapshot(wartime);
+            close(eggHealth * 1.4, body.getMaxHealth(), "Wartime economy must raise the egg's maximum HP.");
+            close(body.getMaxHealth(), core.previewHatchedMaxHealthWithBonuses(), "Egg details must reflect wartime HP.");
+            if (!SemionDialogService.towerRuntimeDetailLines(core).contains("총동원령 · 최종 피해 +65%, 최대 체력 +40%")) {
+                throw new AssertionError("The tower details must show the active wartime bonuses.");
+            }
+            lane.markWaveStarted(15);
+            lane.assignAugmentSnapshot(wartime);
+            double health = body.getMaxHealth();
+            var target = monster(context, lane, body.position().add(3, 0, 0), 10000);
+            double boosted = primary(core, body, target, 100).dealtDamage();
+            lane.assignAugmentSnapshot(AugmentSnapshot.none());
+            double base = primary(core, body, target, 100).dealtDamage();
+            if (base <= 0) throw new AssertionError("The hatched core must deal real damage.");
+            close(body.getMaxHealth() * 1.4, health, "Hatching and refreshing must retain the HP bonus once.");
+            close(base * 1.65, boosted, "The hatched core must deal the full configured final damage.");
+            context.succeed();
+        } finally { cleanup(lane); }
+    }
+
     @GameTest(maxTicks = 100)
     public void armorTelemetrySeparatesModifierDeltaFromActualDirectHpDamage(GameTestHelper context) {
         PlayerLane lane = lane(context);
@@ -768,6 +932,13 @@ public final class AugmentCombatGameTest {
                     id, PlayerAugmentState.Outcome.SELECTED, null, (AugmentChoice) values[index + 1]));
         }
         return new AugmentSnapshot(AugmentConfig.defaults(), selections);
+    }
+
+    private static EntityBackedTower place(GameTestHelper context, PlayerLane lane, TowerType type, int x, int z) {
+        var tower = (EntityBackedTower) ProductionTowerCatalog.entry(type).orElseThrow()
+                .create(lane.ownerPlayer(), TeamId.RED, 1, GridPosition.from(context.absolutePos(new BlockPos(x, 2, z))));
+        lane.addTower(tower);
+        return tower;
     }
 
     private static PlayerLane lane(GameTestHelper context) {

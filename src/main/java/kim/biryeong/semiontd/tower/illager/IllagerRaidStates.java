@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.illager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -113,17 +115,17 @@ public final class IllagerRaidStates {
     }
 
     static double attackSpeedBonusForTowerCount(int towerCount) {
-        return Math.min(
-                ability("attackSpeedBonusCap", 0.20),
-                Math.max(0, towerCount) * ability("attackSpeedPercentPerTower", 0.02)
-        );
+        return buff(towerCount, ability("attackSpeedPercentPerTower", .02), ability("attackSpeedBonusCap", .20));
     }
 
     static double damageBonusForTowerCount(int towerCount) {
-        return Math.min(
-                ability("damageBonusCap", 0.60),
-                Math.max(0, towerCount) * ability("damagePercentPerTower", 0.06)
-        );
+        return buff(towerCount, ability("damagePercentPerTower", .06), ability("damageBonusCap", .60));
+    }
+
+    private static double buff(int towers, double rate, double cap) {
+        int count = Math.max(0, towers);
+        return CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.ILLAGER_BUFF,
+                () -> Math.min(cap, count * rate), count, rate, cap) : Math.min(cap, count * rate);
     }
 
     public static void onMonsterKilled(Map<UUID, SemionPlayer> players, Monster monster) {

@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.undead;
 
+import kim.biryeong.semiontd.combat.SeededOrder;
+import kim.biryeong.semiontd.combat.DeathGrowth;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -16,7 +19,7 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.world.phys.Vec3;
 
-public class UndeadRangedSkeletonTower extends EntityBackedTower {
+public class UndeadRangedSkeletonTower extends EntityBackedTower implements DeathGrowth.Listener {
     private double killStackDamage;
 
     public UndeadRangedSkeletonTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -45,7 +48,26 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
     }
 
     @Override
+    public void onWaveStarted(PlayerLane lane, int round) {
+        super.onWaveStarted(lane, round);
+        LegacyRecipientTower.armGift(this);
+    }
+
+    @Override
+    public void onDeath(PlayerLane lane) {
+        super.onDeath(lane);
+        LegacyRecipientTower.give(this, lane, true);
+    }
+
+    @Override
+    public void resetForRound(PlayerLane lane) {
+        LegacyRecipientTower.resetGift(this);
+        super.resetForRound(lane);
+    }
+
+    @Override
     public java.util.List<String> runtimeDetailLines() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.donorDetails(this);
         double step = stackDamageStep();
         int stacks = step <= 0.0 ? 0 : (int) Math.round(killStackDamage / step);
         int maxStacks = step <= 0.0 ? 0 : (int) Math.round(stackDamageCap() / step);
@@ -77,8 +99,25 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
     }
 
     @Override
+    public DeathGrowth.Stack deathStack() {
+        if (getClass() != UndeadRangedSkeletonTower.class || LegacyRecipientTower.advanced(this) || isTemporaryCopy()) return null;
+        return new DeathGrowth.Stack(position(), type().range(), false, killStackDamage, stackDamageStep(), stackDamageCap());
+    }
+
+    @Override
+    public boolean acceptsDeathAt(Vec3 position) {
+        return isWithinDeathStackRange(position);
+    }
+
+    @Override
+    public void applyDeathStack(PlayerLane lane, Monster monster, double next) {
+        if (monster != null) UndeadAugments.onMonsterDeath(this, lane, monster, killStackDamage >= stackDamageCap());
+        killStackDamage = next;
+    }
+
+    @Override
     public void onNearbyMonsterDeath(PlayerLane lane, Monster monster, Vec3 deathPosition) {
-        if (!isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
             UndeadAugments.onMonsterDeath(this, lane, monster, killStackDamage >= stackDamageCap());
             incrementDeathStack();
         }
@@ -86,18 +125,19 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
 
     @Override
     public void onNearbyTowerDeath(PlayerLane lane, Tower destroyedTower) {
-        if (!isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
                 && isWithinDeathStackRange(destroyedTower.position())) {
             incrementDeathStack();
         }
     }
 
     private void incrementDeathStack() {
-        killStackDamage = Math.min(stackDamageCap(), killStackDamage + stackDamageStep());
+        killStackDamage = CombatRuntime.cappedStack(killStackDamage, stackDamageStep(), stackDamageCap());
     }
 
     @Override
     protected void copyRuntimeStateFrom(Tower previousTower) {
+        if (LegacyRecipientTower.advanced(this)) return;
         if (previousTower instanceof UndeadRangedSkeletonTower skeletonTower) {
             killStackDamage = Math.min(stackDamageCap(), skeletonTower.killStackDamage);
         }
@@ -121,7 +161,7 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
                 .filter(SemionMonsterEntity.class::isInstance)
                 .map(SemionMonsterEntity.class::cast)
                 .toList());
-        java.util.Collections.shuffle(candidates, new java.util.Random(towerEntity.level().getRandom().nextLong()));
+        SeededOrder.shuffle(towerEntity.level().getRandom().nextLong(), candidates);
         return candidates.stream().limit(count).toList();
     }
 

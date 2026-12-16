@@ -34,7 +34,7 @@ public final class MageProphetTower extends ProductionTower {
         return MageTowers.predictionFor(type());
     }
 
-    boolean succeeded() {
+    public boolean succeeded() {
         return succeeded;
     }
 

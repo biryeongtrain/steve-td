@@ -1,5 +1,10 @@
 package kim.biryeong.semiontd.tower.adversary;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -98,6 +103,119 @@ public final class AdversaryFoxTower extends EntityBackedTower {
     ) {
         super(type, ownerPlayer, teamId, laneId, originalPosition, currentPosition);
         initializeForm(type);
+    }
+
+    /** Opening stats, balance, clock phases and augment parameters for a wave replay. */
+    public double[][] combatProfile(int owner, long gameTime) {
+        var entity = towerEntity(currentLane);
+        if (entity == null || adaptationOpeningHealth <= 0) {
+            throw new IllegalStateException("Capture the fox after wave initialization");
+        }
+        var cards = augmentSnapshot();
+        var healing = AdversaryTeamEffects.healingProfile(form);
+        String globalId = AdversaryBalance.GLOBAL_CONFIG_ID;
+        String match = RIVAL_MATCH.getPath();
+        String adaptation = AdversaryAugments.ADAPTATION;
+        String finale = AdversaryAugments.FINALE;
+        int scanInterval = Math.max(1, TowerBalanceRuntime.abilityInt(globalId, "teamEffectScanIntervalTicks"));
+        long order = currentLane.towers().stream()
+                .filter(t -> t instanceof AdversaryFoxTower f && f.foxId().compareTo(foxId()) < 0).count();
+        return new double[][] {
+                {form.ordinal() + 1,
+                        owner,
+                        isTemporaryCopy() ? 1 : 0},
+                {health(),
+                        form.damage(),
+                        form.damageReduction()},
+                {adaptationOpeningDamage,
+                        adaptationOpeningHealth,
+                        Attributes.MAX_HEALTH.value().sanitizeValue(Double.MAX_VALUE)},
+                {AdversaryProgressStates.state(ownerPlayer()).postEvolutionBonusScore(),
+                        order,
+                        AdversaryTeamEffects.registered(this) ? 1 : 0},
+                {TowerBalanceRuntime.ability(globalId, "postEvolutionDamageBonusPerScore"),
+                        TowerBalanceRuntime.ability(globalId, "postEvolutionDamageBonusCap"),
+                        TowerBalanceRuntime.ability(globalId, "focusFireDamageReductionPerExtraAttacker")},
+                {TowerBalanceRuntime.ability(globalId, "focusFireDamageReductionCap"),
+                        TowerBalanceRuntime.ability(globalId, "baseSplashDamageRatio"),
+                        TowerBalanceRuntime.ability(globalId, "evolvedSplashDamageRatio")},
+                {TowerBalanceRuntime.ability(globalId, "baseSplashRadius"),
+                        TowerBalanceRuntime.abilityInt(globalId, "baseSplashExtraTargets"),
+                        TowerBalanceRuntime.abilityInt(globalId, "breezeExtraTargets")},
+                {TowerBalanceRuntime.ability(globalId, "breezeExtraTargetDamageRatio"),
+                        TowerBalanceRuntime.abilityInt(globalId, "goldenExtraAttackEvery"),
+                        TowerBalanceRuntime.ability(globalId, "goldenExtraDamageRatio")},
+                {TowerBalanceRuntime.ability(globalId, "shieldCounterDamage"),
+                        TowerBalanceRuntime.abilityInt(globalId, "shieldCounterCooldownTicks"),
+                        TowerBalanceRuntime.abilityInt(globalId, "fireworkMaxTargets")},
+                {TowerBalanceRuntime.ability(globalId, "fireworkIncomeDamageMultiplier"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkWaveDamageMultiplier"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkSecondary2Ratio")},
+                {TowerBalanceRuntime.ability(globalId, "fireworkSecondary3Ratio"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkSecondary4Ratio"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkSecondary5Ratio")},
+                {TowerBalanceRuntime.ability(globalId, "fireworkSecondary6Ratio"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkSecondary7Ratio"),
+                        TowerBalanceRuntime.ability(globalId, "fireworkSecondary8Ratio")},
+                {TowerBalanceRuntime.ability(globalId, "bigGameIncomeDamageMultiplier"),
+                        TowerBalanceRuntime.ability(globalId, "bigGameWaveDamageMultiplier"),
+                        TowerBalanceRuntime.ability(globalId, "bigGameStreak2")},
+                {TowerBalanceRuntime.ability(globalId, "bigGameStreak3"),
+                        TowerBalanceRuntime.abilityInt(globalId, "echoMaxBonusStacks"),
+                        TowerBalanceRuntime.ability(globalId, "echoBonusPerHit")},
+                {TowerBalanceRuntime.abilityInt(globalId, "maceFocusTicks"),
+                        TowerBalanceRuntime.ability(globalId, "maceBreakHealthRatio"),
+                        TowerBalanceRuntime.ability(globalId, "maceSweepDamageRatio")},
+                {TowerBalanceRuntime.abilityInt(globalId, "maceSweepExtraTargets"),
+                        TowerBalanceRuntime.ability(globalId, "maceSweepRadius"),
+                        TowerBalanceRuntime.ability(globalId, "maceStreak2")},
+                {TowerBalanceRuntime.ability(globalId, "maceStreak3"),
+                        TowerBalanceRuntime.ability(globalId, "maceStreak4"),
+                        TowerBalanceRuntime.ability(globalId, "maceStreak5")},
+                {TowerBalanceRuntime.abilityInt(globalId, "sculkDelayTicks"),
+                        TowerBalanceRuntime.ability(globalId, "sculkRadius"),
+                        TowerBalanceRuntime.abilityInt(globalId, "sculkMaxTargets")},
+                {TowerBalanceRuntime.ability(globalId, "sculkSelfDamageRatio"),
+                        TowerBalanceRuntime.ability(globalId, "sculkSelfDamageFloorRatio"),
+                        TowerBalanceRuntime.ability(globalId, "baseRivalKillHealRatio")},
+                {TowerBalanceRuntime.ability(globalId, "enhancedRivalKillHealRatio"),
+                        TowerBalanceRuntime.ability(globalId, "rivalKillHealCapRatioPerWave"),
+                        TowerBalanceRuntime.abilityInt(globalId, "teamEffectScanIntervalTicks")},
+                {TowerBalanceRuntime.abilityInt(globalId, "teamEffectDurationTicks"),
+                        TowerBalanceRuntime.ability(globalId, "ominousMonsterDamageReduction"),
+                        TowerBalanceRuntime.ability(globalId, "ominousMonsterAttackSpeedReduction")},
+                {TowerBalanceRuntime.ability(globalId, "ominousMonsterTowerDamageTakenBonus"),
+                        healing == null ? 0 : healing.intervalTicks(),
+                        healing == null ? 0 : healing.radius()},
+                {healing == null ? 0 : healing.maxHealthRatio(),
+                        healing == null ? 0 : healing.targetCount(),
+                        healing == null ? 0 : Math.floorMod(gameTime + entity.getId(), healing.intervalTicks())},
+                {Math.floorMod(gameTime + teamId().ordinal(), scanInterval),
+                        cards.has(match) ? (int) cards.parameter(match, "scoreMultiplier", 2) : 0,
+                        cards.has(match) ? cards.parameter(match, "damageBonus", 1) : 0},
+                {cards.has(match) ? (int) cards.parameter(match, "durationTicks", 120) : 0,
+                        cards.has(match) ? cards.parameter(match, "healRatio", .30) : 0,
+                        cards.has(adaptation) ? cards.parameter(adaptation, "healthRatio", .20) : 0},
+                {cards.has(adaptation) ? cards.parameter(adaptation, "healthCapRatio", 1) : 0,
+                        cards.has(adaptation) ? cards.parameter(adaptation, "damageRatio", .50) : 0,
+                        cards.has(adaptation) ? cards.parameter(adaptation, "damageCapRatio", 1.5) : 0},
+                {cards.has(finale) ? (int) cards.parameter(finale, "durationTicks", 200) : 0,
+                        cards.has(finale) ? (int) cards.parameter(finale, "extraTargets", 2) : 0,
+                        cards.has(finale) ? cards.parameter(finale, "secondaryRatio", 1) : 0},
+                {cards.has(finale) ? cards.parameter(finale, "damageBonus", 1.2) : 0,
+                        cards.has(finale) ? cards.parameter(finale, "healthBonus", 1) : 0,
+                        cards.has(adaptation) ? 1 : 0}
+        };
+    }
+
+    record Counters(double absorbedHp, double absorbedPower, double healed, int finale, int golden,
+                    int echo, int spyglass, int shield, int channel, int streak, double received, int pending) {}
+
+    Counters combatCounters() {
+        return new Counters(absorbedHealth, absorbedDamage, rivalHealingThisWave, finaleTicks, goldenTargetHits,
+                echoTargetHits, spyglassTargetHits, shieldCounterCooldownTicks, Math.max(0, maceTicksUntilStrike),
+                maceSuccessfulStrikes, maceFocusDamageTaken,
+                pendingSculkBlasts.isEmpty() ? 0 : pendingSculkBlasts.getFirst().remainingTicks());
     }
 
     public FoxForm form() {
@@ -343,7 +461,7 @@ public final class AdversaryFoxTower extends EntityBackedTower {
                 adjusted *= spyglassMultiplier(target);
             }
         } else if (form == FoxForm.ECHO_FOX) {
-            adjusted *= echoMultiplier(target);
+            adjusted = AdversaryAugments.scale(adjusted, echoMultiplier(target));
         }
         return adjusted;
     }
@@ -354,9 +472,20 @@ public final class AdversaryFoxTower extends EntityBackedTower {
             SemionMonsterEntity target,
             double damageAmount
     ) {
-        double nativeDamage = form.damage() * (1.0 + postEvolutionDamageBonus()) * finaleMultiplier("damageBonus", 1.2);
-        double absorption = nativeDamage > 0.0 ? 1.0 + absorbedDamage / nativeDamage : 1.0;
-        return damageAmount * (1.0 + postEvolutionDamageBonus()) * finaleMultiplier("damageBonus", 1.2) * absorption;
+        double bonus = postEvolutionDamageBonus();
+        double finale = finaleMultiplier("damageBonus", 1.2);
+        double base = form.damage();
+        double absorbed = absorbedDamage;
+        if (!CombatRuntime.enabled()) return resolveDamage(damageAmount, base, bonus, finale, absorbed);
+        return CombatRuntime.decide(CombatRule.FOX_RESOLVE,
+                () -> resolveDamage(damageAmount, base, bonus, finale, absorbed),
+                damageAmount, base, bonus, finale, absorbed);
+    }
+
+    private static double resolveDamage(double amount, double base, double bonus, double finale, double absorbed) {
+        double nativeDamage = base * (1.0 + bonus) * finale;
+        double absorption = nativeDamage > 0.0 ? 1.0 + absorbed / nativeDamage : 1.0;
+        return amount * (1.0 + bonus) * finale * absorption;
     }
 
     @Override
@@ -465,6 +594,10 @@ public final class AdversaryFoxTower extends EntityBackedTower {
                 || !AdversaryRivalTower.isOwnedRival(target.runtimeMonster(), ownerPlayer());
     }
 
+    private static double reduceDamage(double amount, double reduction, double focus) {
+        return amount * Math.max(0.0, 1.0 - reduction) * Math.max(0.0, 1.0 - focus);
+    }
+
     @Override
     public double modifyIncomingDamage(
             SemionTowerEntity towerEntity,
@@ -472,9 +605,12 @@ public final class AdversaryFoxTower extends EntityBackedTower {
             double damageAmount
     ) {
         double focusFireReduction = focusFireDamageReduction(focusFireAttackerCount(towerEntity, damageSource));
-        double remainingDamage = damageAmount
-                * Math.max(0.0, 1.0 - form.damageReduction())
-                * Math.max(0.0, 1.0 - focusFireReduction);
+        double reduction = form.damageReduction();
+        double remainingDamage = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.FOX_INCOMING,
+                        () -> reduceDamage(damageAmount, reduction, focusFireReduction),
+                        damageAmount, reduction, focusFireReduction)
+                : reduceDamage(damageAmount, reduction, focusFireReduction);
         if (remainingDamage <= 0.0) {
             normalEntityHealthSyncPending = false;
             return 0.0;
@@ -579,11 +715,14 @@ public final class AdversaryFoxTower extends EntityBackedTower {
         resetEchoChain();
         if (form == FoxForm.MACE_EXECUTIONER && maceTicksUntilStrike >= 0) {
             maceFocusDamageTaken += received;
-            if (maceFocusDamageTaken + 1.0E-9
-                    >= currentMaxHealth() * global(
-                            "maceBreakHealthRatio",
-                            AdversaryBalance.MACE_FOCUS_BREAK_MAX_HEALTH_RATIO
-                    )) {
+            double ratio = global("maceBreakHealthRatio", AdversaryBalance.MACE_FOCUS_BREAK_MAX_HEALTH_RATIO);
+            double max = currentMaxHealth();
+            double taken = maceFocusDamageTaken;
+            boolean broken = CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.FOX_BREAK, () -> taken + 1.0E-9 >= max * ratio ? 1 : 0,
+                            taken, max, ratio) != 0
+                    : taken + 1.0E-9 >= max * ratio;
+            if (broken) {
                 resetMace();
             }
         }
@@ -1004,6 +1143,15 @@ public final class AdversaryFoxTower extends EntityBackedTower {
     private static Optional<SemionMonsterEntity> selectHighestProgress(
             List<SemionMonsterEntity> candidates
     ) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.PROGRESS_PRIORITY, null, candidates.stream()
+                    .filter(candidate -> candidate != null && candidate.runtimeMonster() != null).toList(),
+                    () -> highestProgress(candidates));
+        }
+        return highestProgress(candidates);
+    }
+
+    private static Optional<SemionMonsterEntity> highestProgress(List<SemionMonsterEntity> candidates) {
         return candidates.stream()
                 .filter(candidate -> candidate != null && candidate.runtimeMonster() != null)
                 .max(Comparator
@@ -1015,6 +1163,14 @@ public final class AdversaryFoxTower extends EntityBackedTower {
     private static Optional<SemionMonsterEntity> selectBigGameTarget(
             List<SemionMonsterEntity> candidates
     ) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.STRONG_PRIORITY, null, candidates.stream()
+                    .filter(AdversaryFoxTower::isIncome).toList(), () -> strongestIncome(candidates));
+        }
+        return strongestIncome(candidates);
+    }
+
+    private static Optional<SemionMonsterEntity> strongestIncome(List<SemionMonsterEntity> candidates) {
         return candidates.stream()
                 .filter(AdversaryFoxTower::isIncome)
                 .max(Comparator
@@ -1064,10 +1220,12 @@ public final class AdversaryFoxTower extends EntityBackedTower {
         if (targetId == null || !targetId.equals(echoTargetId)) {
             return 1.0;
         }
-        return 1.0 + Math.min(
-                globalInt("echoMaxBonusStacks", AdversaryBalance.ECHO_MAX_STREAK_BONUS_STACKS),
-                echoTargetHits
-        ) * global("echoBonusPerHit", AdversaryBalance.ECHO_STREAK_DAMAGE_BONUS_PER_HIT);
+        int limit = globalInt("echoMaxBonusStacks", AdversaryBalance.ECHO_MAX_STREAK_BONUS_STACKS);
+        double step = global("echoBonusPerHit", AdversaryBalance.ECHO_STREAK_DAMAGE_BONUS_PER_HIT);
+        int hits = echoTargetHits;
+        if (!CombatRuntime.enabled()) return 1.0 + Math.min(limit, hits) * step;
+        return CombatRuntime.decide(CombatRule.FOX_ECHO,
+                () -> 1.0 + Math.min(limit, hits) * step, hits, limit, step);
     }
 
     private void updateEchoChain(SemionMonsterEntity target, boolean killedTarget) {
@@ -1544,15 +1702,14 @@ public final class AdversaryFoxTower extends EntityBackedTower {
 
     static double sculkRecoilDamage(double currentHealth, double maximumHealth) {
         double safeMaximum = Math.max(0.0, maximumHealth);
-        double floorHealth = safeMaximum * global(
-                "sculkSelfDamageFloorRatio",
-                AdversaryBalance.SCULK_SELF_DAMAGE_HEALTH_FLOOR_RATIO
-        );
-        double normalRecoil = safeMaximum * global(
-                "sculkSelfDamageRatio",
-                AdversaryBalance.SCULK_SELF_DAMAGE_MAX_HEALTH_RATIO
-        );
-        return Math.max(0.0, Math.min(normalRecoil, currentHealth - floorHealth));
+        double floor = global("sculkSelfDamageFloorRatio", AdversaryBalance.SCULK_SELF_DAMAGE_HEALTH_FLOOR_RATIO);
+        double ratio = global("sculkSelfDamageRatio", AdversaryBalance.SCULK_SELF_DAMAGE_MAX_HEALTH_RATIO);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.FOX_RECOIL,
+                    () -> Math.max(0.0, Math.min(safeMaximum * ratio, currentHealth - safeMaximum * floor)),
+                    currentHealth, maximumHealth, ratio, floor);
+        }
+        return Math.max(0.0, Math.min(safeMaximum * ratio, currentHealth - safeMaximum * floor));
     }
 
     static double rivalKillHealingAmount(
@@ -1565,25 +1722,28 @@ public final class AdversaryFoxTower extends EntityBackedTower {
         double ratio = enhanced
                 ? global("enhancedRivalKillHealRatio", AdversaryBalance.ENHANCED_RIVAL_KILL_HEAL_RATIO)
                 : global("baseRivalKillHealRatio", AdversaryBalance.BASE_RIVAL_KILL_HEAL_RATIO);
-        double remainingWaveCap = safeMaximum * global(
-                "rivalKillHealCapRatioPerWave",
-                AdversaryBalance.RIVAL_KILL_HEAL_CAP_RATIO_PER_WAVE
-        ) - Math.max(0.0, healedThisWave);
-        return Math.max(0.0, Math.min(
-                safeMaximum * ratio,
-                Math.min(safeMaximum - Math.max(0.0, currentHealth), remainingWaveCap)
-        ));
+        double cap = global("rivalKillHealCapRatioPerWave", AdversaryBalance.RIVAL_KILL_HEAL_CAP_RATIO_PER_WAVE);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.FOX_HEAL,
+                    () -> healAmount(currentHealth, safeMaximum, healedThisWave, ratio, cap),
+                    currentHealth, maximumHealth, healedThisWave, ratio, cap);
+        }
+        return healAmount(currentHealth, safeMaximum, healedThisWave, ratio, cap);
+    }
+
+    private static double healAmount(double current, double max, double healed, double ratio, double cap) {
+        double remaining = max * cap - Math.max(0.0, healed);
+        return Math.max(0.0, Math.min(max * ratio, Math.min(max - Math.max(0.0, current), remaining)));
     }
 
     static double focusFireDamageReduction(int attackerCount) {
-        int extraAttackers = Math.max(0, attackerCount - 1);
-        return Math.min(
-                global("focusFireDamageReductionCap", AdversaryBalance.FOCUS_FIRE_DAMAGE_REDUCTION_CAP),
-                extraAttackers * global(
-                        "focusFireDamageReductionPerExtraAttacker",
-                        AdversaryBalance.FOCUS_FIRE_DAMAGE_REDUCTION_PER_EXTRA_ATTACKER
-                )
-        );
+        int extra = Math.max(0, attackerCount - 1);
+        double cap = global("focusFireDamageReductionCap", AdversaryBalance.FOCUS_FIRE_DAMAGE_REDUCTION_CAP);
+        double per = global("focusFireDamageReductionPerExtraAttacker",
+                AdversaryBalance.FOCUS_FIRE_DAMAGE_REDUCTION_PER_EXTRA_ATTACKER);
+        if (!CombatRuntime.enabled()) return Math.min(cap, extra * per);
+        return CombatRuntime.decide(CombatRule.FOX_REDUCTION,
+                () -> Math.min(cap, extra * per), attackerCount, per, cap);
     }
 
     /** Applies the target-category bonuses that are not part of the shared damage pipeline. */
@@ -1710,16 +1870,10 @@ public final class AdversaryFoxTower extends EntityBackedTower {
             return 0.0;
         }
         int score = AdversaryProgressStates.state(ownerPlayer()).postEvolutionBonusScore();
-        return Math.min(
-                score * global(
-                        "postEvolutionDamageBonusPerScore",
-                        AdversaryBalance.POST_EVOLUTION_DAMAGE_BONUS_PER_SCORE
-                ),
-                global(
-                        "postEvolutionDamageBonusCap",
-                        AdversaryBalance.POST_EVOLUTION_DAMAGE_BONUS_CAP
-                )
-        );
+        double per = global("postEvolutionDamageBonusPerScore", AdversaryBalance.POST_EVOLUTION_DAMAGE_BONUS_PER_SCORE);
+        double cap = global("postEvolutionDamageBonusCap", AdversaryBalance.POST_EVOLUTION_DAMAGE_BONUS_CAP);
+        if (!CombatRuntime.enabled()) return Math.min(score * per, cap);
+        return CombatRuntime.decide(CombatRule.FOX_POST, () -> Math.min(score * per, cap), score, per, cap);
     }
 
     private int focusFireAttackerCount(SemionTowerEntity towerEntity, DamageSource damageSource) {

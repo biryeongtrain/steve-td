@@ -97,8 +97,7 @@ public final class AugmentDescriptions {
                     + p(values, "maxHealthBonus") + ". 나머지 타워의 최종 피해는 " + p(values, "otherDamagePenalty")
                     + " 감소합니다. 주역을 해제해도 나머지 타워의 피해 감소는 유지됩니다.";
             case "wartime_economy" -> "이후 정기 다이아 지급액 ×" + n(values, "payoutMultiplier")
-                    + ". 타워의 최종 피해 +" + p(values, "damageBonus") + ", 최대 체력 +"
-                    + p(values, "maxHealthBonus") + ".";
+                    + ". 타워의 " + wartimeBonuses(values) + ".";
             case "folding_barricade_blueprint" -> offer(AugmentTowers.FOLDING_BARRICADE)
                     + "한 번에 받는 피해 최대 " + n(values, "damagePerHitCap") + " · 회복 불가. "
                     + "같은 거리에서 공격 가능한 다른 타워보다 먼저 공격받습니다. 직접 공격하지 않습니다.";
@@ -165,6 +164,10 @@ public final class AugmentDescriptions {
     }
 
     private static String n(Map<String, Double> values, String key) {return number(values.get(key));}
+    static String wartimeBonuses(Map<String, Double> values) {
+        return "최종 피해 +" + p(values, "damageBonus") + ", 최대 체력 +" + p(values, "maxHealthBonus");
+    }
+
     private static String p(Map<String, Double> values, String key) {return number(values.get(key) * 100) + "%";}
     private static String seconds(Map<String, Double> values, String key) {return number(values.get(key) / 20);}
     private static String ratio(double value) {return value == 4.0 / 3.0 ? "4/3" : number(value);}

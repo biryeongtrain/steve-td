@@ -1,7 +1,9 @@
 package kim.biryeong.semiontd.tower.body;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.OrderedTargets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -182,8 +184,7 @@ public final class BodyTower extends EntityBackedTower {
     private void eyeAction(PlayerLane lane, SemionTowerEntity source) {
         Vec3 direction = eyeDirection(lane.laneLayout(), deployedAtFinalDefense());
         if (augmentSnapshot().has("job_body_s")) {
-            SemionMonsterEntity nearest = monstersInRange(source, type().range()).stream()
-                    .min(Comparator.comparingDouble(source::distanceToSqr)).orElse(null);
+            SemionMonsterEntity nearest = OrderedTargets.nearest(monstersInRange(source, type().range()), source::distanceToSqr);
             if (nearest == null) {return;}
             Vec3 delta = nearest.position().subtract(source.position());
             direction = new Vec3(delta.x, 0.0, delta.z).normalize();
@@ -223,10 +224,9 @@ public final class BodyTower extends EntityBackedTower {
                 BodyBalance.genitalExtraTargetRadius(type()),
                 Set.of(primary.getUUID())
         );
-        nearby.stream()
-                .sorted(Comparator.comparingDouble(target -> target.distanceToSqr(primary)))
-                .limit(extraTargets)
-                .forEach(target -> hitGenitalTarget(source, target));
+        for (var target : OrderedTargets.nearest(nearby, other -> other.distanceToSqr(primary), extraTargets)) {
+            hitGenitalTarget(source, target);
+        }
     }
 
     private void hitGenitalTarget(SemionTowerEntity source, SemionMonsterEntity target) {
@@ -281,9 +281,7 @@ public final class BodyTower extends EntityBackedTower {
     }
 
     private static SemionMonsterEntity selectPrimary(List<SemionMonsterEntity> targets) {
-        return targets.stream()
-                .max(Comparator.comparingDouble(target -> target.runtimeMonster().targetPriorityScore()))
-                .orElse(null);
+        return OrderedTargets.best(targets, target -> target.runtimeMonster().targetPriorityScore());
     }
 
     private Optional<SemionTowerEntity> entity(PlayerLane lane) {
@@ -323,6 +321,15 @@ public final class BodyTower extends EntityBackedTower {
             double width
     ) {
         Vec3 delta = target.subtract(origin);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.EYE_RAY,
+                    () -> rayContains(delta, direction, range, width) ? 1 : 0,
+                    delta.x, delta.z, direction.x, direction.z, range, width) != 0;
+        }
+        return rayContains(delta, direction, range, width);
+    }
+
+    private static boolean rayContains(Vec3 delta, Vec3 direction, double range, double width) {
         double projection = delta.x * direction.x + delta.z * direction.z;
         if (projection < 0.0 || projection > range) {
             return false;
@@ -368,8 +375,14 @@ public final class BodyTower extends EntityBackedTower {
             return baseIntervalTicks;
         }
         int interval = Math.max(1, baseIntervalTicks - heartAttackIntervalReduction());
-        return fastIntervals > 0 ? Math.max(1, (int) Math.round(interval
-                * augmentSnapshot().parameter("job_body_g2", "intervalRatio", 0.5))) : interval;
+        double ratio = fastIntervals > 0 ? augmentSnapshot().parameter("job_body_g2", "intervalRatio", 0.5) : 1.0;
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.HEART_PERIOD,
+                    () -> fastIntervals > 0 ? Math.max(1, (int) Math.round(interval * ratio)) : interval,
+                    baseIntervalTicks, heartDeathStacks(), BodyBalance.heartStacksPerIntervalReduction(type()),
+                    fastIntervals, ratio);
+        }
+        return fastIntervals > 0 ? Math.max(1, (int) Math.round(interval * ratio)) : interval;
     }
 
     @Override
@@ -414,6 +427,11 @@ public final class BodyTower extends EntityBackedTower {
     boolean accumulateSkinLoss(double loss) {
         double threshold = currentMaxHealth() * augmentSnapshot().parameter("job_body_p", "healthLossRatio", 0.15);
         if (threshold <= 0.0 || loss <= 0.0) {return false;}
+        if (CombatRuntime.enabled()) {
+            var result = CombatRuntime.skinLoss(skinHealthLost, loss, threshold);
+            skinHealthLost = result.remaining();
+            return result.pulse();
+        }
         skinHealthLost += loss;
         if (skinHealthLost + 1.0e-9 < threshold) {return false;}
         skinHealthLost = Math.max(0.0, skinHealthLost - Math.floor((skinHealthLost + 1.0e-9) / threshold) * threshold);

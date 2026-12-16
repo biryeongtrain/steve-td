@@ -85,8 +85,8 @@ public final class HeroTower extends HeroPartyTower {
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
         HeroWeapon weapon = weapon();
         double baseRatio = HeroPartyBalance.weaponDamage(weapon) / Math.max(0.01, type().damage());
-        double resolved = damageAmount * baseRatio * HeroPartyBalance.weaponMultiplier(state().weaponLevel(weapon));
-        resolved *= weaponDamageMultiplier();
+        double resolved = HeroCombat.edge(damageAmount * baseRatio,
+                HeroPartyBalance.weaponMultiplier(state().weaponLevel(weapon)), weaponDamageMultiplier());
         if (weapon == HeroWeapon.SWORD && weaponEffectLevel() >= 5 && (attackCount + 1) % 5 == 0) {
             resolved *= 2.20 * weaponEffectStrength();
         }
@@ -98,14 +98,12 @@ public final class HeroTower extends HeroPartyTower {
         HeroWeapon weapon = weapon();
         int level = weaponEffectLevel();
         if (weapon == HeroWeapon.GREATSWORD && level >= 3 && healthRatio(target) <= 0.25) {
-            damageAmount *= 1.0 + 0.35 * weaponEffectStrength();
+            damageAmount = HeroCombat.bonus(damageAmount, 0.35 * weaponEffectStrength());
         }
         if (weapon == HeroWeapon.LONGBOW && level >= 5 && target != null && target.runtimeMonster() != null) {
-            double bonus = Math.min(
-                    target.runtimeMonster().maxHealth() * 0.01,
-                    HeroPartyBalance.weaponDamage(weapon) * HeroPartyBalance.weaponMultiplier(state().weaponLevel(weapon))
-                            * weaponDamageMultiplier() * 2.0
-            ) * weaponEffectStrength();
+            double bonus = HeroCombat.bow(target.runtimeMonster().maxHealth(), HeroPartyBalance.weaponDamage(weapon),
+                    HeroPartyBalance.weaponMultiplier(state().weaponLevel(weapon)), weaponDamageMultiplier())
+                    * weaponEffectStrength();
             damageAmount += bonus;
         }
         if ((weapon == HeroWeapon.SWORD || weapon == HeroWeapon.LONGBOW) && isIncomeTarget(target)) {
@@ -387,6 +385,9 @@ public final class HeroTower extends HeroPartyTower {
         return state().equippedWeapon();
     }
 
+    int attacks() { return attackCount; }
+    int augmentAttacks() { return augmentAttackCount; }
+
     int weaponEffectLevel() {
         return augmentSnapshot().has(PROTAGONIST) ? Math.max(5, state().weaponLevel(weapon())) : state().weaponLevel(weapon());
     }
@@ -496,13 +497,13 @@ public final class HeroTower extends HeroPartyTower {
         Vec3 offset = target.subtract(origin);
         double along = offset.x * forward.x + offset.z * forward.z;
         double sideways = Math.abs(offset.x * forward.z - offset.z * forward.x);
-        return along >= 0.0 && along <= length && sideways <= width / 2.0;
+        return HeroCombat.align(along, sideways, length, width);
     }
 
     private static double healthRatio(SemionMonsterEntity target) {
         if (target == null || target.runtimeMonster() == null) {
             return 1.0;
         }
-        return target.runtimeMonster().health() / Math.max(1.0, target.runtimeMonster().maxHealth());
+        return HeroCombat.ratio(target.runtimeMonster().health(), target.runtimeMonster().maxHealth());
     }
 }

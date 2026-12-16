@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 public final class GambleRolls {
     private GambleRolls() {
     }
@@ -9,14 +12,20 @@ public final class GambleRolls {
         if (bet != GambleBet.ODD && bet != GambleBet.EVEN) {
             throw new IllegalArgumentException("Odd/even roll requires an odd or even bet.");
         }
-        return bet.matchesParity(die) ? GambleBalance.oddEvenWinScore() : -GambleBalance.oddEvenLossScore();
+        if (!CombatRuntime.enabled()) return bet.matchesParity(die) ? GambleBalance.oddEvenWinScore() : -GambleBalance.oddEvenLossScore();
+        double win = GambleBalance.oddEvenWinScore();
+        double loss = GambleBalance.oddEvenLossScore();
+        return CombatRuntime.decide(CombatRule.GAMBLE_PARITY, () -> bet.matchesParity(die) ? win : -loss,
+                bet == GambleBet.ODD ? 1 : 0, die, win, loss);
     }
 
     public static double twoDiceDelta(int first, int second) {
         requireDie(first);
         requireDie(second);
         double score = GambleBalance.twoDiceScore(first + second);
-        return first == second ? score * 2.0 : score;
+        if (!CombatRuntime.enabled()) return first == second ? score * 2.0 : score;
+        return CombatRuntime.decide(CombatRule.GAMBLE_DOUBLE, () -> first == second ? score * 2.0 : score,
+                first, second, score);
     }
 
     public static int twoDiceStatRewardCount(int first, int second) {

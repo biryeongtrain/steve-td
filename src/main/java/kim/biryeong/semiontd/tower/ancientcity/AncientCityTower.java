@@ -13,6 +13,8 @@ import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.api.SemionTdApi;
 import kim.biryeong.semiontd.api.area.AreaEffectOutcome;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.entity.monster.DamageType;
@@ -113,7 +115,10 @@ public final class AncientCityTower extends EntityBackedTower {
         if (role() != AncientCityRole.CATALYST || !AncientCityStates.resonanceActive(this)) {
             return damageAmount;
         }
-        return damageAmount * Math.max(0.0, 1.0 - ability("sculkDamageReduction"));
+        double reduction = ability("sculkDamageReduction");
+        if (!CombatRuntime.enabled()) return damageAmount * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.CITY_ARMOR, () -> damageAmount * Math.max(0.0, 1.0 - reduction),
+                damageAmount, reduction);
     }
 
     @Override
@@ -212,25 +217,34 @@ public final class AncientCityTower extends EntityBackedTower {
         }
     }
 
+    int retaliationTicksRemaining() {return retaliationCooldownTicks;}
+
+    boolean waveActive() {return waveActive;}
+
     double magicDamage(SemionMonsterEntity target, double baseDamage, boolean includeMark) {
         double bonus = AncientCityStates.resonanceBonus(this);
         Monster monster = target == null ? null : target.runtimeMonster();
         if (includeMark) {
             bonus += AncientCityMarks.damageBonus(monster, ownerPlayer());
         }
-        bonus = combinedMagicBonus(bonus);
-        return incomeAdjustedMagicDamage(
-                Math.max(0.0, baseDamage) * (1.0 + bonus),
-                monster != null && monster.senderTeam().isPresent()
-        );
+        double combined = combinedMagicBonus(bonus);
+        double damage = !CombatRuntime.enabled() ? Math.max(0.0, baseDamage) * (1.0 + combined)
+                : CombatRuntime.decide(CombatRule.CITY_MAGIC, () -> Math.max(0.0, baseDamage) * (1.0 + combined),
+                        baseDamage, combined);
+        return incomeAdjustedMagicDamage(damage, monster != null && monster.senderTeam().isPresent());
     }
 
     static double combinedMagicBonus(double bonus) {
-        return Math.min(Math.max(0.0, global("maxCombinedDamageBonus")), Math.max(0.0, bonus));
+        double cap = Math.max(0.0, global("maxCombinedDamageBonus"));
+        if (!CombatRuntime.enabled()) return Math.min(cap, Math.max(0.0, bonus));
+        return CombatRuntime.decide(CombatRule.CITY_COMBINED, () -> Math.min(cap, Math.max(0.0, bonus)), bonus, cap);
     }
 
     static double incomeAdjustedMagicDamage(double damage, boolean incomeTarget) {
-        return incomeTarget ? damage * Math.max(0.0, global("incomeMagicDamageMultiplier")) : damage;
+        if (!incomeTarget) return damage;
+        double multiplier = Math.max(0.0, global("incomeMagicDamageMultiplier"));
+        if (!CombatRuntime.enabled()) return damage * multiplier;
+        return CombatRuntime.decide(CombatRule.CITY_INCOME, () -> damage * multiplier, damage, 1, multiplier);
     }
 
     private boolean castSensor(SemionTowerEntity towerEntity, List<SemionMonsterEntity> candidates) {
@@ -321,11 +335,14 @@ public final class AncientCityTower extends EntityBackedTower {
     private double healthBonusDamage(SemionMonsterEntity target) {
         Monster monster = target.runtimeMonster();
         double health = Math.max(0.0, monster == null ? target.getHealth() : monster.health());
-        return switch (role()) {
-            case SHRIEKER -> health * ability("currentHealthDamageRatio");
-            case WARDEN -> Math.max(0.0, maxHealth(target) - health) * ability("missingHealthDamageRatio");
-            default -> 0.0;
-        };
+        var role = role();
+        if (role != AncientCityRole.SHRIEKER && role != AncientCityRole.WARDEN) return 0;
+        boolean missing = role == AncientCityRole.WARDEN;
+        double ratio = ability(missing ? "missingHealthDamageRatio" : "currentHealthDamageRatio");
+        double max = missing ? maxHealth(target) : 0;
+        if (!CombatRuntime.enabled()) return (missing ? Math.max(0, max - health) : health) * ratio;
+        return CombatRuntime.decide(CombatRule.CITY_HEALTH, () -> (missing ? Math.max(0, max - health) : health) * ratio,
+                health, max, ratio, missing ? 1 : 0);
     }
 
     private SemionMonsterEntity primaryTarget(
@@ -357,12 +374,14 @@ public final class AncientCityTower extends EntityBackedTower {
     }
 
     int sonicTargetCount() {
-        int targets = Math.max(1, abilityInt("targetCount"));
-        if (AncientCityStates.resonanceActive(this)) {
-            targets += Math.max(0, abilityInt("sculkExtraTargets"));
-        }
-        return targets + (augmentSnapshot().has("job_ancient_city_g2")
-                ? (int) augmentSnapshot().parameter("job_ancient_city_g2", "extraTargets", 3) : 0);
+        int base = Math.max(1, abilityInt("targetCount"));
+        boolean resonating = AncientCityStates.resonanceActive(this);
+        int extra = resonating ? Math.max(0, abilityInt("sculkExtraTargets")) : 0;
+        int card = augmentSnapshot().has("job_ancient_city_g2")
+                ? (int) augmentSnapshot().parameter("job_ancient_city_g2", "extraTargets", 3) : 0;
+        if (!CombatRuntime.enabled()) return base + extra + card;
+        return (int) CombatRuntime.decide(CombatRule.CITY_SONIC, () -> base + extra + card,
+                base, extra, resonating ? 1 : 0, card);
     }
 
     double sonicSecondaryRatio() {

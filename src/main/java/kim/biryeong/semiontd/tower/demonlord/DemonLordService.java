@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.demonlord;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -888,7 +890,11 @@ public final class DemonLordService {
         int base = (int) Math.round(altar.cooldownTicks() * state.cooldownMultiplier());
         state.startCooldown(skill, gameTime, Math.max(1, base));
         int refund = DemonLordSkills.cast(player, lane, state, skill, altar, gameTime);
-        state.refundCooldown(skill, Math.min(Math.max(0, base - 1), Math.max(0, refund)));
+        int reduction = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.LORD_REFUND, () -> Math.min(Math.max(0, base - 1), Math.max(0, refund)),
+                        base, refund)
+                : Math.min(Math.max(0, base - 1), Math.max(0, refund));
+        state.refundCooldown(skill, reduction);
         showCooldown(player, skill, state.remainingCooldownTicks(skill, gameTime));
         return true;
     }

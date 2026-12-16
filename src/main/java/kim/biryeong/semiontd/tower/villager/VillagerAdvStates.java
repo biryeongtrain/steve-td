@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,7 +128,7 @@ public final class VillagerAdvStates {
                 if (!isAdvPlayer(player) || game.playerLane(playerId).orElse(null) != batch.lane()) continue;
                 for (ExperienceGainResult result : batch.results()) {
                     if (!result.lane().towers().contains(result.tower())) continue;
-                    result.tower().setData(EXPERIENCE, result.nextExperience());
+                    result.tower().setData(EXPERIENCE, result.resolved());
                     refreshTowerEffects(player, result.lane(), result.tower());
                 }
                 VillagerAdvAugments.captureGraduate(batch.lane());
@@ -174,9 +176,14 @@ public final class VillagerAdvStates {
         if (tower == null || upgrade == null) {
             return false;
         }
-        if (tower.augmentSnapshot().has(VillagerAdvAugments.EARLY)) return true;
+        boolean early = tower.augmentSnapshot().has(VillagerAdvAugments.EARLY);
         double requirement = TowerBalanceRuntime.villagerAdvUpgradeRequirement(tower.type(), upgrade.id());
-        return requirement <= 0.0 || experience(tower) + 1.0E-6 >= requirement;
+        double xp = experience(tower);
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.VILLAGE_UPGRADE,
+                        () -> early || requirement <= 0 || xp + 1.0E-6 >= requirement ? 1 : 0,
+                        xp, requirement, early ? 1 : 0) != 0
+                : early || requirement <= 0 || xp + 1.0E-6 >= requirement;
     }
 
     public static double survivalBonusMultiplier(Tower tower) {
@@ -242,10 +249,16 @@ public final class VillagerAdvStates {
         refresh(entity, TimedEffectType.TOWER_ABILITY_INTERVAL_REDUCTION, ABILITY_INTERVAL_SOURCE, abilityInterval, durationTicks);
     }
 
-    static double normalExperienceGain(Tower tower, TowerBalanceConfig.VillagerAdvConfig config) {
+    public static double normalExperienceGain(Tower tower, TowerBalanceConfig.VillagerAdvConfig config) {
         double tierMultiplier = tower.augmentSnapshot().has(VillagerAdvAugments.EARLY)
                 ? tower.augmentSnapshot().parameter(VillagerAdvAugments.EARLY, "tierExperienceMultiplier", 2.0) : 1.0;
-        return config.resolvedExperiencePerTower() + tier(tower) * config.resolvedExperiencePerTier() * tierMultiplier;
+        double base = config.resolvedExperiencePerTower();
+        double perTier = config.resolvedExperiencePerTier();
+        int level = tier(tower);
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.VILLAGE_XP,
+                        () -> base + level * perTier * tierMultiplier, base, level, perTier, tierMultiplier)
+                : base + level * perTier * tierMultiplier;
     }
 
     static List<ExperienceGainResult> calculateExperienceGains(
@@ -257,27 +270,27 @@ public final class VillagerAdvStates {
         ExperienceGainSnapshot mentee = snapshots.stream()
                 .min(java.util.Comparator.comparingDouble(ExperienceGainSnapshot::currentExperience)).orElse(null);
         return snapshots.stream()
-                .map(snapshot -> new ExperienceGainResult(
-                        snapshot.ownerPlayer(),
-                        snapshot.lane(),
-                        snapshot.tower(),
-                        Math.min(
-                                config.resolvedExperienceMax(),
-                                snapshot.currentExperience() + snapshot.normalGain()
-                                        + (snapshot == mentee && mentor != null ? mentor.normalGain() * snapshot.mentorRatio() : 0.0)
-                        )
-                ))
-                .toList();
+                .map(snapshot -> {
+                    double copied = snapshot == mentee && mentor != null ? mentor.normalGain() : 0;
+                    double cap = config.resolvedExperienceMax();
+                    double next = Math.min(cap, snapshot.currentExperience() + snapshot.normalGain()
+                            + copied * snapshot.mentorRatio());
+                    return new ExperienceGainResult(snapshot, copied, cap, next);
+                }).toList();
     }
 
     private static void addReputation(UUID playerId, double amount, TowerBalanceConfig.VillagerAdvConfig config) {
         if (playerId == null || amount == 0.0) {
             return;
         }
-        REPUTATION.compute(playerId, (ignored, previous) -> Math.max(0.0, Math.min(
-                config.resolvedReputationMax(),
-                (previous == null ? 0.0 : previous) + amount
-        )));
+        double cap = config.resolvedReputationMax();
+        REPUTATION.compute(playerId, (ignored, previous) -> {
+            double current = previous == null ? 0.0 : previous;
+            return CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.VILLAGE_REPUTATION,
+                            () -> Math.max(0.0, Math.min(cap, current + amount)), current, amount, cap)
+                    : Math.max(0.0, Math.min(cap, current + amount));
+        });
     }
 
     private static boolean isAdvPlayer(SemionPlayer player) {
@@ -306,17 +319,20 @@ public final class VillagerAdvStates {
     }
 
     private static double experienceBonus(TowerBalanceConfig.VillagerAdvConfig config, String towerId, double experience, String key) {
-        return Math.min(
-                config.resolvedExperienceBuffCap(),
-                Math.max(0.0, experience) / config.buffInterval(towerId, key) * config.buff(towerId, key)
-        );
+        return bonus(experience, config.buffInterval(towerId, key), config.buff(towerId, key),
+                config.resolvedExperienceBuffCap());
     }
 
     private static double reputationBonus(TowerBalanceConfig.VillagerAdvConfig config, String towerId, double reputation, String key) {
-        return Math.min(
-                config.resolvedReputationBuffCap(),
-                Math.max(0.0, reputation) / config.buffInterval(towerId, key) * config.buff(towerId, key)
-        );
+        return bonus(reputation, config.buffInterval(towerId, key), config.buff(towerId, key),
+                config.resolvedReputationBuffCap());
+    }
+
+    private static double bonus(double value, double interval, double perPoint, double cap) {
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.VILLAGE_BONUS,
+                        () -> Math.min(cap, Math.max(0, value) / interval * perPoint), value, interval, perPoint, cap)
+                : Math.min(cap, Math.max(0, value) / interval * perPoint);
     }
 
     private static boolean isGolem(Tower tower) {
@@ -393,7 +409,16 @@ public final class VillagerAdvStates {
                                   double normalGain, double mentorRatio) {
     }
 
-    record ExperienceGainResult(UUID ownerPlayer, PlayerLane lane, Tower tower, double nextExperience) {
+    record ExperienceGainResult(ExperienceGainSnapshot snapshot, double copied, double cap, double nextExperience) {
+        PlayerLane lane() { return snapshot.lane(); }
+        Tower tower() { return snapshot.tower(); }
+
+        // The async calculation uses immutable inputs. Compare only on the owning server thread.
+        double resolved() {
+            if (!CombatRuntime.enabled()) return nextExperience;
+            return CombatRuntime.decide(CombatRule.VILLAGE_AWARD, this::nextExperience,
+                    snapshot.currentExperience(), snapshot.normalGain(), copied, snapshot.mentorRatio(), cap);
+        }
     }
 
     private record ExperienceGainBatch(PlayerLane lane, List<ExperienceGainResult> results) {

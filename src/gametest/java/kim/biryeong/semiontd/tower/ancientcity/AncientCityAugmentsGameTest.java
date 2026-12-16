@@ -244,7 +244,7 @@ public final class AncientCityAugmentsGameTest {
         }
     }
 
-    private static PlayerLane lane(GameTestHelper context, UUID owner, String... cards) {
+    static PlayerLane lane(GameTestHelper context, UUID owner, String... cards) {
         TowerBalanceConfig defaults = TowerBalanceConfig.defaultConfig();
         Map<String, Map<String, Double>> abilities = new LinkedHashMap<>(defaults.abilities());
         Map<String, Double> global = new LinkedHashMap<>(abilities.get(AncientCityStates.CONFIG_ID));
@@ -272,7 +272,7 @@ public final class AncientCityAugmentsGameTest {
         return lane;
     }
 
-    private static AncientCityTower tower(GameTestHelper context, PlayerLane lane, TowerType type, int x, int z) {
+    static AncientCityTower tower(GameTestHelper context, PlayerLane lane, TowerType type, int x, int z) {
         AncientCityTower tower = new AncientCityTower(type, lane.ownerPlayer(), TeamId.RED, 1,
                 GridPosition.from(context.absolutePos(new BlockPos(x, 2, z))));
         lane.addTower(tower);
@@ -280,13 +280,17 @@ public final class AncientCityAugmentsGameTest {
         return tower;
     }
 
-    private static SemionTowerEntity entity(GameTestHelper context, AncientCityTower tower) {
+    static SemionTowerEntity entity(GameTestHelper context, AncientCityTower tower) {
         return (SemionTowerEntity) context.getLevel().getEntity(tower.entityId().orElseThrow());
     }
 
     private static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, int x, int z, int laneId) {
-        Monster runtime = new Monster("ancient-city-augment-target", TeamId.RED, laneId, Optional.empty(), Optional.empty(),
-                20000, 1, 0, AttackKind.MELEE, "minecraft:zombie", null, DamageType.PHYSICAL, 0, null, List.of(), 1L);
+        return target(context, lane, x, z, laneId, 20000, false);
+    }
+
+    static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, int x, int z, int laneId, double hp, boolean sent) {
+        Monster runtime = new Monster("ancient-city-augment-target", TeamId.RED, laneId, Optional.empty(),
+                sent ? Optional.of(TeamId.BLUE) : Optional.empty(), hp, 1, 0, AttackKind.MELEE, "minecraft:zombie", null, DamageType.PHYSICAL, 0, null, List.of(), 1L);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(runtime, lane.laneLayout());
         entity.setNoAi(true);
@@ -298,7 +302,7 @@ public final class AncientCityAugmentsGameTest {
         return entity;
     }
 
-    private static void cleanup(PlayerLane lane, List<SemionMonsterEntity> targets) {
+    static void cleanup(PlayerLane lane, List<SemionMonsterEntity> targets) {
         targets.forEach(SemionMonsterEntity::discard);
         lane.clearTowers();
         AreaEffectLaneIndex.unregister(lane);

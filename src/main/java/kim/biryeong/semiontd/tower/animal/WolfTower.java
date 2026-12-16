@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.animal;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.UUID;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
@@ -32,26 +34,26 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double amount = damageAmount + currentStacks() * value("damagePerStack");
-        if (isT3OrLeader() && atMaxStacks()) {
-            amount += value("maxStackDamageBonus");
-        }
+        double amount = CombatRuntime.stackDamage(damageAmount, powerStacks(), value("damagePerStack"),
+                isT3OrLeader() && atMaxStacks() ? value("maxStackDamageBonus") : 0);
         return super.modifyAttackDamage(towerEntity, target, amount);
     }
 
     @Override
     public int adjustAttackInterval(int baseIntervalTicks) {
-        int interval = baseIntervalTicks - (int) Math.round(currentStacks() * value("intervalReductionPerStack"));
-        if (!is(AnimalTowers.T1_WOLF_TOWER) && atMaxStacks()) {
-            interval -= ticks("maxStackExtraIntervalReduction");
-        }
+        int stacks = currentStacks();
+        double step = value("intervalReductionPerStack");
+        int full = !is(AnimalTowers.T1_WOLF_TOWER) && atMaxStacks() ? ticks("maxStackExtraIntervalReduction") : 0;
+        int interval = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.PACK_INTERVAL,
+                () -> baseIntervalTicks - (int) Math.round(stacks * step) - full,
+                baseIntervalTicks, stacks, step, full) : baseIntervalTicks - (int) Math.round(stacks * step) - full;
         return super.adjustAttackInterval(interval);
     }
 
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
-        lines.add("무리 효과 공격력 +" + oneDecimal(currentStacks() * value("damagePerStack"))
+        lines.add("무리 효과 공격력 +" + oneDecimal(powerStacks() * value("damagePerStack"))
                 + ", 공격 간격 -" + Math.round(currentStacks() * value("intervalReductionPerStack")) + "틱");
         if (!is(AnimalTowers.T1_WOLF_TOWER) && atMaxStacks()) {
             lines.add("최대 무리 효과 공격 간격 추가 -" + ticks("maxStackExtraIntervalReduction") + "틱");
@@ -75,12 +77,7 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_WOLF_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_WOLF_DPS_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_WOLF_DPS_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_WOLF_LEADER_TOWER.id())
-        );
+        return tower instanceof WolfTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -90,12 +87,12 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_WOLF_DPS_TOWER;
+        return variant(AnimalTowers.T3_WOLF_DPS_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_WOLF_LEADER_TOWER;
+        return variant(AnimalTowers.T4_WOLF_LEADER_TOWER);
     }
 
     private void splash(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
@@ -113,7 +110,7 @@ public class WolfTower extends AnimalStackTower {
     }
 
     private boolean is(TowerType towerType) {
-        return type().id().equals(towerType.id());
+        return type().id().equals(variant(towerType).id());
     }
 
     private boolean isT3OrLeader() {

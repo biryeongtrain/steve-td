@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.developer;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -100,6 +103,126 @@ public class DeveloperTower extends ProductionTower {
 
     private RandomSource random = RandomSource.create();
 
+    /** Snapshot after onWaveStarted. Seed is for the next attack, after any failure rolls. */
+    public double[][] combatProfile(long seed, int species) {
+        if (!waveActive || waveTicks != 0) {
+            throw new IllegalStateException("Capture developer at wave start");
+        }
+        int role = 0;
+        var all = DeveloperTowers.all();
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id().equals(type().id())) role = i + 1;
+        }
+        if (role == 0) throw new IllegalStateException("Unknown developer tower " + type().id());
+        int bugs = 0;
+        int copied = 0;
+        int opts = 0;
+        for (var bug : DeveloperTowerData.bugs(this)) bugs |= 1 << bug.ordinal();
+        for (var bug : DeveloperTowerData.copiedBugs(this)) copied |= 1 << bug.ordinal();
+        for (var opt : DeveloperTowerData.optimizations(this)) opts |= 1 << opt.ordinal();
+        return new double[][] {
+                {role,
+                        bugs,
+                        opts},
+                {copied,
+                        augmentSnapshot().has(DeveloperAugments.INTENDED) ? 1 : 0,
+                        augmentSnapshot().parameter(DeveloperAugments.COPIER, "bonusRatio", .5)},
+                {stallTicksRemaining,
+                        nullPointerDown || DeveloperTowerData.underMaintenance(this, currentRoundNumber) ? 1 : 0,
+                        situationalDamageMultiplier() - 1.0},
+                {(int) (seed >>> 32),
+                        (int) seed,
+                        species},
+                {health(),
+                        type().maxHealth(),
+                        quietTicks()},
+                {DeveloperTowerData.activeAmount(this, DeveloperPatch.ATTACK),
+                        DeveloperTowerData.activeAmount(this, DeveloperPatch.RANGE),
+                        DeveloperTowerData.activeAmount(this, DeveloperPatch.FIRE_RATE)},
+                {DeveloperTowerData.activeAmount(this, DeveloperPatch.HEALTH),
+                        DeveloperTowerData.activeAmount(this, DeveloperPatch.AGGRO),
+                        DeveloperTowerData.activeCount(this, DeveloperPatch.ATTACK)},
+                {DeveloperTowerData.activeCount(this, DeveloperPatch.RANGE),
+                        DeveloperTowerData.activeCount(this, DeveloperPatch.FIRE_RATE),
+                        DeveloperTowerData.activeCount(this, DeveloperPatch.HEALTH)},
+                {DeveloperTowerData.activeCount(this, DeveloperPatch.AGGRO),
+                        DeveloperTowerData.leakRounds(this),
+                        canReceiveAllyHealing() ? 0 : 1},
+                {DeveloperBalance.patchMilestoneThreshold(1),
+                        DeveloperBalance.patchMilestoneThreshold(2),
+                        DeveloperBalance.patchMilestoneThreshold(3)},
+                {DeveloperBalance.attackSplashRadius(1),
+                        DeveloperBalance.attackSplashRadius(2),
+                        DeveloperBalance.attackSplashRadius(3)},
+                {DeveloperBalance.attackSplashRatio(1),
+                        DeveloperBalance.attackSplashRatio(2),
+                        DeveloperBalance.attackSplashRatio(3)},
+                {DeveloperBalance.defenseDamageReduction(1),
+                        DeveloperBalance.defenseDamageReduction(2),
+                        DeveloperBalance.defenseDamageReduction(3)},
+                {DeveloperOptimization.RANGE.cost(),
+                        DeveloperOptimization.RANGE.gain(),
+                        DeveloperOptimization.JUDGEMENT.gain()},
+                {DeveloperOptimization.DURABILITY.cost(),
+                        DeveloperOptimization.DURABILITY.gain(),
+                        DeveloperOptimization.SLOT.gain()},
+                {DeveloperOptimization.FIRE_RATE.cost(),
+                        DeveloperOptimization.FIRE_RATE.gain(),
+                        DeveloperOptimization.ACCURACY.cost()},
+                {DeveloperOptimization.ACCURACY.gain(),
+                        DeveloperOptimization.ATTACK.cost(),
+                        DeveloperOptimization.ATTACK.gain()},
+                {DeveloperBug.PRIMITIVE.primary(),
+                        DeveloperBug.PRIMITIVE.secondary(),
+                        DeveloperBug.BOUNDARY.primary()},
+                {DeveloperBug.BOUNDARY.secondary(),
+                        DeveloperBug.FLOATING_POINT.primary(),
+                        DeveloperBug.INTEGER_OVERFLOW.primary()},
+                {DeveloperBug.INTEGER_OVERFLOW.secondary(),
+                        DeveloperBug.TIMEOUT.primary(),
+                        DeveloperBug.TIMEOUT.secondary()},
+                {DeveloperBug.BUFFER_OVERRUN.primary(),
+                        DeveloperBug.BUFFER_OVERRUN.secondary(),
+                        DeveloperBug.HARDCODED.primary()},
+                {DeveloperBug.HARDCODED.secondary(),
+                        (int) DeveloperBug.OVERKILL.primary(),
+                        DeveloperBug.OVERKILL.secondary()},
+                {DeveloperBug.AGGRO_STORM.primary(),
+                        DeveloperBug.STEALTH.primary(),
+                        DeveloperBug.STEALTH.secondary()},
+                {(int) DeveloperBug.ZOMBIE_PROCESS.primary(),
+                        DeveloperBug.EXCEPTION_HANDLING.primary(),
+                        DeveloperBug.EXCEPTION_HANDLING.secondary()},
+                {DeveloperBug.GARBAGE_COLLECTION.primary(),
+                        DeveloperBug.SIGN_FLIP.primary(),
+                        DeveloperBug.MEMORY_LEAK.primary()},
+                {DeveloperBug.MEMORY_LEAK.secondary(),
+                        (int) DeveloperBug.CACHE_MISS.primary(),
+                        DeveloperBug.LAZY_LOADING.primary()},
+                {DeveloperBug.LAZY_LOADING.secondary(),
+                        cooldownTicksRemaining(),
+                        isTemporaryCopy() ? 1 : 0}
+        };
+    }
+
+    private int quietTicks() {
+        return lastDamagedGameTick == Long.MIN_VALUE ? STEALTH_QUIET_TICKS
+                : (int) Math.min(STEALTH_QUIET_TICKS, gameTick - lastDamagedGameTick);
+    }
+
+    record Counters(long ticks, long stall, long offline, long cache, long quiet, long overkill,
+                    long action, long candidates, long exception, long collected, long zombie,
+                    long locks, long attackCount, long defenseCount, double attack, double health) {}
+
+    Counters combatCounters() {
+        return new Counters(waveTicks, stallTicksRemaining, isOffline() ? 1 : 0, cacheMissTicks, quietTicks(),
+                overkillTicksRemaining, cooldownTicksRemaining(), lastCandidateCount,
+                exceptionTriggeredThisWave ? 1 : 0, garbageCollectionTriggeredThisWave ? 1 : 0, zombieTicksRemaining,
+                lockedTargetId != null ? 1 : 0, DeveloperTowerData.activeAttackPatchCount(this),
+                DeveloperTowerData.activeDefensePatchCount(this), DeveloperTowerData.activeAmount(this, DeveloperPatch.ATTACK),
+                DeveloperTowerData.activeAmount(this, DeveloperPatch.HEALTH));
+    }
+
     public DeveloperTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
         super(type, ownerPlayer, teamId, laneId, position);
     }
@@ -163,18 +286,18 @@ public class DeveloperTower extends ProductionTower {
     @Override
     protected int builderAggroPriority() {
         int base = super.builderAggroPriority();
-        base += (int) Math.round(DeveloperTowerData.activeAmount(this, DeveloperPatch.AGGRO));
-        if (hasBug(DeveloperBug.AGGRO_STORM)) {
-            base += (int) Math.round(DeveloperBug.AGGRO_STORM.primary());
-        }
-        if (hasBug(DeveloperBug.STEALTH)) {
-            // Stored positive because the balance file forbids negative values; 은신 lowers aggro.
-            base -= (int) Math.round(DeveloperBug.STEALTH.primary());
-        }
-        if (hasOptimization(DeveloperOptimization.ATTACK)) {
-            base += 40;
-        }
-        return clampAggro(base);
+        double bonus = DeveloperTowerData.activeAmount(this, DeveloperPatch.AGGRO);
+        double storm = hasBug(DeveloperBug.AGGRO_STORM) ? DeveloperBug.AGGRO_STORM.primary() : 0;
+        double stealth = hasBug(DeveloperBug.STEALTH) ? DeveloperBug.STEALTH.primary() : 0;
+        int attack = hasOptimization(DeveloperOptimization.ATTACK) ? 40 : 0;
+        if (!CombatRuntime.enabled()) return priority(base, bonus, storm, stealth, attack);
+        return (int) CombatRuntime.decide(CombatRule.DEV_PRIORITY,
+                () -> priority(base, bonus, storm, stealth, attack), base, bonus, storm, stealth, attack);
+    }
+
+    private static int priority(int base, double bonus, double storm, double stealth, int attack) {
+        return clampAggro(base + (int) Math.round(bonus) + (int) Math.round(storm)
+                - (int) Math.round(stealth) + attack);
     }
 
     /** Ability towers are bookkeeping, not defence: a lane holding only them counts as fallen. */
@@ -198,17 +321,13 @@ public class DeveloperTower extends ProductionTower {
         if (isOffline()) {
             return 0.0;
         }
-        double range = baseRange * (1.0 + DeveloperTowerData.activeAmount(this, DeveloperPatch.RANGE));
-        if (hasOptimization(DeveloperOptimization.RANGE)) {
-            range *= DeveloperOptimization.RANGE.costMultiplier();
-        }
-        if (hasOptimization(DeveloperOptimization.JUDGEMENT)) {
-            range *= 1.0 + DeveloperOptimization.JUDGEMENT.gain();
-        }
-        if (hasBug(DeveloperBug.PRIMITIVE)) {
-            range *= DeveloperBug.PRIMITIVE.primary();
-        }
-        return Math.max(0.0, range);
+        double patch = DeveloperTowerData.activeAmount(this, DeveloperPatch.RANGE);
+        double cost = hasOptimization(DeveloperOptimization.RANGE) ? DeveloperOptimization.RANGE.costMultiplier() : 1;
+        double gain = hasOptimization(DeveloperOptimization.JUDGEMENT) ? 1 + DeveloperOptimization.JUDGEMENT.gain() : 1;
+        double primitive = hasBug(DeveloperBug.PRIMITIVE) ? DeveloperBug.PRIMITIVE.primary() : 1;
+        if (!CombatRuntime.enabled()) return Math.max(0, baseRange * (1 + patch) * cost * gain * primitive);
+        return CombatRuntime.decide(CombatRule.DEV_RANGE,
+                () -> Math.max(0, baseRange * (1 + patch) * cost * gain * primitive), baseRange, patch, cost, gain, primitive);
     }
 
     @Override
@@ -217,26 +336,25 @@ public class DeveloperTower extends ProductionTower {
         // shipped rates the accumulated value passes 100% and the interval would go negative, only
         // to be clamped to one tick for a sixteenfold damage spike. Dividing approaches a finite
         // ceiling instead, so stacking 연사 has diminishing returns rather than a cliff.
-        double interval = baseIntervalTicks / (1.0 + DeveloperTowerData.activeAmount(this, DeveloperPatch.FIRE_RATE));
-        if (hasOptimization(DeveloperOptimization.RANGE)) {
-            interval /= 1.0 + DeveloperOptimization.RANGE.gain();
-        }
-        if (hasOptimization(DeveloperOptimization.FIRE_RATE)) {
-            interval *= DeveloperOptimization.FIRE_RATE.costMultiplier();
-        }
-        if (hasBug(DeveloperBug.TIMEOUT)) {
-            interval *= 1.0 + DeveloperBug.TIMEOUT.primary();
-        }
-        if (hasBug(DeveloperBug.MEMORY_LEAK)) {
-            double perRound = DeveloperBug.MEMORY_LEAK.primary();
-            double cap = DeveloperBug.MEMORY_LEAK.secondary();
-            interval *= 1.0 + Math.min(cap, perRound * DeveloperTowerData.leakRounds(this));
-        }
-        interval += cacheMissTicks;
-        return Math.max(minimumAttackIntervalTicks(), (int) Math.round(interval));
+        double patch = DeveloperTowerData.activeAmount(this, DeveloperPatch.FIRE_RATE);
+        double reach = hasOptimization(DeveloperOptimization.RANGE) ? 1 + DeveloperOptimization.RANGE.gain() : 1;
+        double cost = hasOptimization(DeveloperOptimization.FIRE_RATE)
+                ? DeveloperOptimization.FIRE_RATE.costMultiplier() : 1;
+        double timeout = hasBug(DeveloperBug.TIMEOUT) ? 1 + DeveloperBug.TIMEOUT.primary() : 1;
+        double leak = hasBug(DeveloperBug.MEMORY_LEAK) ? 1 + Math.min(DeveloperBug.MEMORY_LEAK.secondary(),
+                DeveloperBug.MEMORY_LEAK.primary() * DeveloperTowerData.leakRounds(this)) : 1;
+        int cache = cacheMissTicks;
+        int ticks = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.DEV_INTERVAL,
+                        () -> period(baseIntervalTicks, patch, reach, cost, timeout, leak, cache),
+                        baseIntervalTicks, patch, reach, cost, timeout, leak, cache)
+                : period(baseIntervalTicks, patch, reach, cost, timeout, leak, cache);
+        return Math.max(minimumAttackIntervalTicks(), ticks);
     }
 
-    // ------------------------------------------------------------------ 체력
+    private static int period(double base, double patch, double reach, double cost, double timeout, double leak, int cache) {
+        return Math.max(1, (int) Math.round(base / (1 + patch) / reach * cost * timeout * leak + cache));
+    }
 
     /**
      * Max health including patches and permanent trades.
@@ -247,17 +365,15 @@ public class DeveloperTower extends ProductionTower {
      */
     @Override
     public double effectBaseMaxHealth() {
-        double base = type().maxHealth() * (1.0 + DeveloperTowerData.activeAmount(this, DeveloperPatch.HEALTH));
-        if (hasOptimization(DeveloperOptimization.DURABILITY)) {
-            base *= DeveloperOptimization.DURABILITY.costMultiplier();
-        }
-        if (hasOptimization(DeveloperOptimization.ATTACK)) {
-            base *= 1.0 + DeveloperOptimization.ATTACK.gain();
-        }
-        if (hasOptimization(DeveloperOptimization.SLOT)) {
-            base *= 1.0 + DeveloperOptimization.SLOT.gain();
-        }
-        return Math.max(1.0, base);
+        double base = type().maxHealth();
+        double patch = DeveloperTowerData.activeAmount(this, DeveloperPatch.HEALTH);
+        double durability = hasOptimization(DeveloperOptimization.DURABILITY)
+                ? DeveloperOptimization.DURABILITY.costMultiplier() : 1;
+        double gain = hasOptimization(DeveloperOptimization.ATTACK) ? 1 + DeveloperOptimization.ATTACK.gain() : 1;
+        double slot = hasOptimization(DeveloperOptimization.SLOT) ? 1 + DeveloperOptimization.SLOT.gain() : 1;
+        if (!CombatRuntime.enabled()) return Math.max(1, base * (1 + patch) * durability * gain * slot);
+        return CombatRuntime.decide(CombatRule.DEV_HP,
+                () -> Math.max(1, base * (1 + patch) * durability * gain * slot), base, patch, durability, gain, slot);
     }
 
     /** Call after anything changes the health multiplier so the entity picks the new value up. */
@@ -282,11 +398,14 @@ public class DeveloperTower extends ProductionTower {
             return 0.0;
         }
 
-        double damage = damageAmount * (1.0 + DeveloperTowerData.activeAmount(this, DeveloperPatch.ATTACK));
-        damage *= optimizationDamageMultiplier();
-        damage *= bugDamageMultiplier(towerEntity, target);
-        damage *= situationalDamageMultiplier();
-        return Math.max(0.0, damage);
+        double patch = DeveloperTowerData.activeAmount(this, DeveloperPatch.ATTACK);
+        double optimization = optimizationDamageMultiplier();
+        double bugs = bugDamageMultiplier(towerEntity, target);
+        double situational = situationalDamageMultiplier();
+        if (!CombatRuntime.enabled()) return Math.max(0, damageAmount * (1 + patch) * optimization * bugs * situational);
+        return CombatRuntime.decide(CombatRule.DEV_DAMAGE,
+                () -> Math.max(0, damageAmount * (1 + patch) * optimization * bugs * situational),
+                damageAmount, patch, optimization, bugs, situational);
     }
 
     private double optimizationDamageMultiplier() {
@@ -319,7 +438,9 @@ public class DeveloperTower extends ProductionTower {
         }
         if (hasBug(DeveloperBug.FLOATING_POINT)) {
             double spread = DeveloperBug.FLOATING_POINT.primary();
-            multiplier *= 1.0 + (random.nextDouble() * 2.0 - 1.0) * spread;
+            double roll = random.nextDouble();
+            multiplier *= CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DEV_SPREAD,
+                    () -> 1.0 + (roll * 2.0 - 1.0) * spread, roll, spread) : 1.0 + (roll * 2.0 - 1.0) * spread;
         }
         boolean unconditional = augmentSnapshot().has(DeveloperAugments.INTENDED);
         if (DeveloperAugments.bonusScale(this, DeveloperBug.BOUNDARY) > 0.0) {
@@ -364,7 +485,9 @@ public class DeveloperTower extends ProductionTower {
     }
 
     private double conditionalBugMultiplier(DeveloperBug bug, double bonus) {
-        return 1.0 + Math.max(0.0, bonus) * DeveloperAugments.bonusScale(this, bug);
+        double scale = DeveloperAugments.bonusScale(this, bug);
+        if (!CombatRuntime.enabled()) return 1 + Math.max(0, bonus) * scale;
+        return CombatRuntime.decide(CombatRule.DEV_EDGE, () -> 1 + Math.max(0, bonus) * scale, bonus, scale);
     }
 
     private double situationalDamageMultiplier() {
@@ -390,11 +513,19 @@ public class DeveloperTower extends ProductionTower {
         if (!hasBug(DeveloperBug.INTEGER_OVERFLOW)) {
             return damageAmount;
         }
-        double ceiling = type().damage() * DeveloperBug.INTEGER_OVERFLOW.primary();
-        if (damageAmount <= ceiling) {
-            return damageAmount;
-        }
-        return Math.max(0.0, type().damage() * DeveloperBug.INTEGER_OVERFLOW.secondary());
+        double base = type().damage();
+        double threshold = DeveloperBug.INTEGER_OVERFLOW.primary();
+        double ratio = DeveloperBug.INTEGER_OVERFLOW.secondary();
+        if (!CombatRuntime.enabled()) return damageAmount <= base * threshold ? damageAmount : Math.max(0, base * ratio);
+        return CombatRuntime.decide(CombatRule.DEV_OVERFLOW,
+                () -> damageAmount <= base * threshold ? damageAmount : Math.max(0, base * ratio),
+                damageAmount, base, threshold, ratio);
+    }
+
+    private static boolean shouldCollect(double hp, double damage, double max, double ratio) {
+        if (!CombatRuntime.enabled()) return hp - damage <= max * ratio;
+        return CombatRuntime.decide(CombatRule.DEV_RECOVER, () -> hp - damage <= max * ratio ? 1 : 0,
+                hp, damage, max, ratio) != 0;
     }
 
     @Override
@@ -417,7 +548,7 @@ public class DeveloperTower extends ProductionTower {
         if (waveActive
                 && hasBug(DeveloperBug.GARBAGE_COLLECTION)
                 && !garbageCollectionTriggeredThisWave
-                && health() - damage <= currentMaxHealth() * DeveloperBug.GARBAGE_COLLECTION.primary()
+                && shouldCollect(health(), damage, currentMaxHealth(), DeveloperBug.GARBAGE_COLLECTION.primary())
                 && DeveloperTowerData.dropOneActivePatch(this)) {
             garbageCollectionTriggeredThisWave = true;
             syncMaxHealth(effectBaseMaxHealth(), false);
@@ -430,7 +561,10 @@ public class DeveloperTower extends ProductionTower {
             return 0.0;
         }
         int milestone = DeveloperBalance.patchMilestone(DeveloperTowerData.activeDefensePatchCount(this));
-        return damage * (1.0 - DeveloperBalance.defenseDamageReduction(milestone));
+        double incoming = damage;
+        double guard = DeveloperBalance.defenseDamageReduction(milestone);
+        if (!CombatRuntime.enabled()) return incoming * (1 - guard);
+        return CombatRuntime.decide(CombatRule.DEV_MITIGATE, () -> incoming * (1 - guard), incoming, guard);
     }
 
     @Override
@@ -472,7 +606,10 @@ public class DeveloperTower extends ProductionTower {
 
         Optional<SemionMonsterEntity> chosen = chooseByBug(towerEntity, candidates);
         if (chosen.isEmpty() && hasOptimization(DeveloperOptimization.JUDGEMENT) && towerEntity != null) {
-            chosen = candidates.stream().min(Comparator.comparingDouble(towerEntity::distanceToSqr));
+            chosen = CombatRuntime.enabled()
+                    ? CombatRuntime.targets().select(Policy.NEAREST, towerEntity, candidates,
+                            () -> candidates.stream().min(Comparator.comparingDouble(towerEntity::distanceToSqr)))
+                    : candidates.stream().min(Comparator.comparingDouble(towerEntity::distanceToSqr));
         }
         chosen.ifPresent(target -> {
             if (hasBug(DeveloperBug.INFINITE_LOOP)) {
@@ -487,9 +624,17 @@ public class DeveloperTower extends ProductionTower {
             List<SemionMonsterEntity> candidates
     ) {
         if (hasBug(DeveloperBug.AGGRO_INVERSION)) {
+            if (CombatRuntime.enabled()) {
+                return CombatRuntime.targets().select(Policy.HIGHEST_HEALTH, towerEntity, candidates,
+                        () -> candidates.stream().max(Comparator.comparingDouble(SemionMonsterEntity::getHealth)));
+            }
             return candidates.stream().max(Comparator.comparingDouble(SemionMonsterEntity::getHealth));
         }
         if (hasBug(DeveloperBug.REVERSE_SORT) && towerEntity != null) {
+            if (CombatRuntime.enabled()) {
+                return CombatRuntime.targets().select(Policy.FARTHEST, towerEntity, candidates,
+                        () -> candidates.stream().max(Comparator.comparingDouble(towerEntity::distanceToSqr)));
+            }
             return candidates.stream().max(Comparator.comparingDouble(towerEntity::distanceToSqr));
         }
         if (hasBug(DeveloperBug.INFINITE_LOOP)) {
@@ -555,7 +700,8 @@ public class DeveloperTower extends ProductionTower {
                 this,
                 towerEntity,
                 request,
-                ignored -> resolvedOutgoingDamage * ratio,
+                ignored -> CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DEV_SPLASH,
+                        () -> resolvedOutgoingDamage * ratio, resolvedOutgoingDamage, ratio) : resolvedOutgoingDamage * ratio,
                 true,
                 (ignored, damage, killed) -> {}
         );
@@ -672,7 +818,9 @@ public class DeveloperTower extends ProductionTower {
         stallTicksRemaining = 0;
         int instability = DeveloperTowerData.instability(this);
         if (instability > 0) {
-            double chance = Math.min(1.0, instability * DeveloperBalance.instabilityStallChance());
+            double rate = DeveloperBalance.instabilityStallChance();
+            double chance = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DEV_CHANCE,
+                    () -> Math.min(1, instability * rate), instability, rate) : Math.min(1, instability * rate);
             if (random.nextDouble() < chance) {
                 stallTicksRemaining = DeveloperBalance.instabilityStallTicks();
                 stallRolled = true;

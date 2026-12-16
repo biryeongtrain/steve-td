@@ -50,6 +50,22 @@ class PlayerLaneMembershipTest {
     }
 
     @Test
+    void roundDamageMergesInWaveRegistrationOrder() {
+        // These three physical hits from the same tower type differ by an ulp if regrouped.
+        double[] hits = {108.49114608952272, 99.4835218888341, 421.6675319268203};
+        double expected = hits[0] + hits[1] + hits[2];
+        for (int run = 0; run < 24; run++) {
+            PlayerLane lane = lane();
+            for (int slot = 0; slot < hits.length; slot++) lane.addTower(new CallbackTower(slot));
+            lane.markWaveStarted(25);
+            for (int slot = 0; slot < hits.length; slot++) lane.towers().get(slot).recordDamageDealt(hits[slot]);
+            var result = lane.roundTowerMetrics().getFirst();
+            assertEquals(hits.length, result.sampleCount());
+            assertEquals(expected, result.physicalDamageDealt());
+        }
+    }
+
+    @Test
     void deathNotificationSkipsTowerRemovedByAnEarlierCallback() {
         PlayerLane lane = lane();
         CallbackTower remover = new CallbackTower(0);

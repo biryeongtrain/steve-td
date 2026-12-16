@@ -31,12 +31,16 @@ class JobAugmentSelectionTest {
     }
 
     @Test
-    void everyBuilderKeepsFourCardsAndInsectHasTwoAdditionalEvolutionCards() {
+    void jobCardCountsIncludeInsectEvolutionsAndOnlyOneExperimentalQueenCard() {
         List<AugmentDefinition> cards = jobCards();
-        assertEquals(130, cards.size());
+        assertEquals(131, cards.size());
         var counts = cards.stream().collect(Collectors.groupingBy(AugmentDefinition::requiredJobId, Collectors.counting()));
-        assertEquals(32, counts.size());
-        counts.forEach((job, count) -> assertEquals(job.equals("semion-td:insect_towers") ? 6L : 4L, count.longValue(), job));
+        assertEquals(33, counts.size());
+        counts.forEach((job, count) -> assertEquals(switch (job) {
+            case "semion-td:insect_towers" -> 6L;
+            case "semion-td:queen_adv_towers" -> 1L;
+            default -> 4L;
+        }, count.longValue(), job));
     }
 
     @TestFactory

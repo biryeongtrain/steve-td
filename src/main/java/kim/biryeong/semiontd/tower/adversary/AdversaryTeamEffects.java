@@ -49,6 +49,11 @@ public final class AdversaryTeamEffects {
         }
     }
 
+    static boolean registered(AdversaryFoxTower fox) {
+        TeamLaneGroup team = REGISTERED_TEAMS.get(fox.ownerPlayer());
+        return team != null && team.teamId() == fox.teamId();
+    }
+
     static void tick(AdversaryFoxTower fox, SemionTowerEntity source) {
         if (fox == null || source == null || source.isRemoved() || !source.isAlive()
                 || !(source.level() instanceof ServerLevel level)) {

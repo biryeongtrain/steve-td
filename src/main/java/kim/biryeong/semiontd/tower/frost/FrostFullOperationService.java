@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.frost;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import static kim.biryeong.semiontd.tower.description.TowerDescriptionTemplate.format;
 
 import java.util.EnumMap;
@@ -189,7 +191,11 @@ public final class FrostFullOperationService {
         if (!isActive(ownerPlayer, gameTime)) {
             return normallyReducedDamage;
         }
-        return Math.max(0.0, originalDamage) * (1.0 - FrostBalance.fullOperationDamageReduction());
+        double reduction = FrostBalance.fullOperationDamageReduction();
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.FROST_DEFENSE,
+                        () -> Math.max(0.0, originalDamage) * (1.0 - reduction), originalDamage, reduction)
+                : Math.max(0.0, originalDamage) * (1.0 - reduction);
     }
 
     public static boolean isActivationItem(ItemStack stack) {
@@ -510,13 +516,15 @@ public final class FrostFullOperationService {
         }
 
         boolean record(TriggerFamily family, long gameTime) {
-            if (!waveActive || lastActivationTick.getOrDefault(family, Long.MIN_VALUE) == gameTime) {
-                return false;
-            }
+            boolean duplicate = lastActivationTick.getOrDefault(family, Long.MIN_VALUE) == gameTime;
             int count = familyActivations.getOrDefault(family, 0);
-            if (count >= FrostBalance.fullOperationMaxActivationsPerFamily()) {
-                return false;
-            }
+            int cap = FrostBalance.fullOperationMaxActivationsPerFamily();
+            boolean accepted = CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.FROST_TRIGGER,
+                            () -> waveActive && !duplicate && count < cap ? 1 : 0,
+                            waveActive ? 1 : 0, duplicate ? 1 : 0, count, cap) != 0
+                    : waveActive && !duplicate && count < cap;
+            if (!accepted) return false;
             lastActivationTick.put(family, gameTime);
             familyActivations.put(family, count + 1);
             totalActivations++;

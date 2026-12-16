@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.mage;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -60,11 +62,11 @@ public final class MageWizardTower extends ProductionTower {
         return MageTowers.spellFor(type());
     }
 
-    boolean spellUsed() {
+    public boolean spellUsed() {
         return spellUsed;
     }
 
-    int spellCasts() {
+    public int spellCasts() {
         return spellCasts;
     }
 
@@ -245,6 +247,13 @@ public final class MageWizardTower extends ProductionTower {
         List<SemionMonsterEntity> selected = MageTowerRuntime.prioritizedMonsters(currentLane).stream()
                 .filter(target -> {
                     Vec3 offset = target.position().subtract(start);
+                    if (CombatRuntime.enabled()) {
+                        return CombatRuntime.decide(CombatRule.MAGE_RAY, () -> {
+                            double projection = offset.dot(normalized);
+                            return projection >= 0.0 && projection <= maxRange
+                                    && offset.subtract(normalized.scale(projection)).lengthSqr() <= width * width ? 1 : 0;
+                        }, offset.x, offset.y, offset.z, normalized.x, normalized.y, normalized.z, maxRange, width) != 0;
+                    }
                     double projection = offset.dot(normalized);
                     return projection >= 0.0 && projection <= maxRange
                             && offset.subtract(normalized.scale(projection)).lengthSqr() <= width * width;
@@ -454,6 +463,11 @@ public final class MageWizardTower extends ProductionTower {
             double maximum
     ) {
         double ratio = Math.max(0.0, Math.min(1.0, manaRatio));
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.MANA_POWER,
+                    () -> Math.min(maximum, (1.0 + ratio * manaBonus + (amplified ? amplificationBonus : 0.0)) * rankMultiplier),
+                    manaRatio, manaBonus, amplified ? 1 : 0, amplificationBonus, rankMultiplier, maximum);
+        }
         return Math.min(maximum, (1.0 + ratio * manaBonus + (amplified ? amplificationBonus : 0.0)) * rankMultiplier);
     }
 

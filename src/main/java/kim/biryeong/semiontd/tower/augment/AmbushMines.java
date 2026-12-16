@@ -45,6 +45,10 @@ final class AmbushMines {
                 .map(direction -> List.of(direction.scale(2), direction.scale(4), direction.scale(6))).orElse(List.of());
     }
 
+    static List<Vec3> captureOffsets(AugmentTower tower) {
+        return tower.getDataOrDefault(STATE, EMPTY).offsets();
+    }
+
     static boolean canPlace(PlayerLane lane, GridPosition position) {
         List<Vec3> offsets = offsets(lane);
         return offsets.size() == 3 && offsets.stream().allMatch(offset -> ground(lane, position, offset, false).isPresent());
@@ -136,7 +140,7 @@ final class AmbushMines {
         return target.isAlive() && target.onGround() && !target.isNoGravity();
     }
 
-    private static Optional<Vec3> ground(PlayerLane lane, GridPosition anchor, Vec3 offset, boolean finalDefense) {
+    static Optional<Vec3> ground(PlayerLane lane, GridPosition anchor, Vec3 offset, boolean finalDefense) {
         if (lane == null || lane.arenaWorld() == null) return Optional.empty();
         double x = anchor.x() + .5 + offset.x, z = anchor.z() + .5 + offset.z;
         var bounds = lane.laneLayout().laneArea();

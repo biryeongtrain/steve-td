@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.augment;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -65,7 +68,10 @@ public class AugmentTower extends ProductionTower {
     }
     public int growthTier() { return getDataOrDefault(GROWTH_TIER, 1); }
     protected double growthMultiplier(String key, double fallback) {
-        return 1 + (growthTier() - 1) * augmentSnapshot().parameter(AugmentTowers.augmentId(type()), key, fallback);
+        int tier = growthTier();
+        double rate = augmentSnapshot().parameter(AugmentTowers.augmentId(type()), key, fallback);
+        if (!CombatRuntime.enabled()) return 1 + (tier - 1) * rate;
+        return CombatRuntime.decide(CombatRule.NEUTRAL_GROWTH, () -> 1 + (tier - 1) * rate, tier, rate);
     }
     @Override public double effectBaseMaxHealth() { return super.effectBaseMaxHealth() * growthMultiplier("healthPerTier", 1); }
 
@@ -163,7 +169,11 @@ public class AugmentTower extends ProductionTower {
                 .min(Comparator.comparingDouble((Tower t) -> t.health() / t.currentMaxHealth())
                         .thenComparing(Tower::logicalId)).orElse(null);
         if (target == null) return true;
-        double amount = Math.min(value("healCap", 90), target.currentMaxHealth() * value("healRatio", .25));
+        double cap = value("healCap", 90);
+        double max = target.currentMaxHealth();
+        double ratio = value("healRatio", .25);
+        double amount = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.NEUTRAL_RESCUE,
+                () -> Math.min(cap, max * ratio), cap, max, ratio) : Math.min(cap, max * ratio);
         double before = target.health();
         var entity = target instanceof EntityBackedTower backed ? backed.runtimeEntity(lane).orElse(null) : null;
         if (entity != null) {
@@ -217,7 +227,10 @@ public class AugmentTower extends ProductionTower {
             if (source != null) {
                 Observations observed = observations();
                 setData(OBSERVATIONS, new Observations(observed.relayCharges(), observed.relayTriggers() + 1, observed.mineExplosions()));
-                var result = attacker.damageAugmentTargetResult(source, target, outgoing * value("chargedDamageRatio", .5), damageType);
+                double ratio = value("chargedDamageRatio", .5);
+                double extra = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.NEUTRAL_RELAY,
+                        () -> outgoing * ratio, outgoing, ratio) : outgoing * ratio;
+                var result = attacker.damageAugmentTargetResult(source, target, extra, damageType);
                 attacker.recordAugmentSpecialDamage(result.dealtDamage());
                 if (result.killed()) attacker.onKill(source, target, result.dealtDamage());
                 TowerVfxService.showSecondaryAttack(source, target);
@@ -230,7 +243,9 @@ public class AugmentTower extends ProductionTower {
                 || !validateLinks(currentLane()) || !state().links().contains(target.logicalId())) return damage;
         var entity = runtimeEntity(currentLane()).orElse(null);
         if (entity == null || !entity.isAlive()) return damage;
-        double redirected = damage * Math.clamp(value("redirectRatio", .25), 0, 1);
+        double ratio = value("redirectRatio", .25);
+        double redirected = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.NEUTRAL_REDIRECT,
+                () -> damage * Math.clamp(ratio, 0, 1), damage, ratio) : damage * Math.clamp(ratio, 0, 1);
         SupportState old = state();
         setData(STATE, new SupportState(old.round(), old.links(), old.healedIds(), 0, 0, false, false,
                 old.absorbed() + Math.min(redirected, entity.getHealth())));
@@ -288,7 +303,7 @@ public class AugmentTower extends ProductionTower {
         List<Tower> targets = new ArrayList<>();
         var request = TowerAreaEffectRequest.aroundTower(AreaEffectIds.tower(this, "augment_links"), source,
                 Math.max(.01, type().range()), TowerAreaTargetMode.REGISTERED, AreaVfxSpec.none())
-                .withFilter(t -> ownerPlayer().equals(t.tower().ownerPlayer()) && AugmentCombat.isNormalPermanent(t.tower())
+                .withFilter(t -> ownerPlayer().equals(t.tower().ownerPlayer()) && AugmentCombat.isFieldTower(t.tower())
                         && !t.tower().isDestroyed(lane));
         SemionTdApi.areaEffects().applyToTowers(request, target -> { targets.add(target.tower()); return AreaEffectOutcome.UNCHANGED; });
         Comparator<Tower> order = Comparator.comparingDouble((Tower t) -> location(t).distanceToSqr(source.position()));
@@ -308,6 +323,9 @@ public class AugmentTower extends ProductionTower {
         }
         return new Vec3(tower.position().x() + .5, tower.position().y() + 1, tower.position().z() + .5);
     }
+
+    final int linkCount() { return state().links().size(); }
+    final int rescuedCount() { return state().healedIds().size(); }
 
     private SupportState state() { return getDataOrDefault(STATE, EMPTY); }
     private Observations observations() { return getDataOrDefault(OBSERVATIONS, new Observations(0, 0, 0)); }

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 
 /** Three independent, equally weighted reels; every result awards positive score. */
@@ -41,8 +43,12 @@ public final class GambleSlots {
         if (first == null || second == null || third == null) {
             throw new IllegalArgumentException("Slot reels require three symbols.");
         }
-        boolean triple = first == second && second == third;
-        Symbol pair = first == second || first == third ? first : second == third ? second : null;
+        int code = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.GAMBLE_SLOT, () -> outcome(first, second, third),
+                        first.ordinal(), second.ordinal(), third.ordinal())
+                : outcome(first, second, third);
+        boolean triple = code >= 7;
+        Symbol pair = triple || code == 0 ? null : Symbol.values()[code - 1];
         double score = triple
                 ? value(first.tripleKey(), first.defaultTripleScore())
                 : pair != null ? value(pair.pairKey(), pair.defaultPairScore())
@@ -50,6 +56,12 @@ public final class GambleSlots {
         String reels = "[" + first.displayName() + " | " + second.displayName() + " | "
                 + third.displayName() + "] " + (triple ? "잭팟!" : pair != null ? "2개 일치!" : "소액 강화");
         return new Result(score, triple ? 2 : 1, reels);
+    }
+
+    private static int outcome(Symbol first, Symbol second, Symbol third) {
+        if (first == second && second == third) return 7 + first.ordinal();
+        Symbol pair = first == second || first == third ? first : second == third ? second : null;
+        return pair == null ? 0 : 1 + pair.ordinal();
     }
 
     private static double value(String key, double fallback) {

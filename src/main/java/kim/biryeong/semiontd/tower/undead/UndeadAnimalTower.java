@@ -1,6 +1,7 @@
 package kim.biryeong.semiontd.tower.undead;
 
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.api.SemionTdApi;
 import kim.biryeong.semiontd.api.area.AreaEffectOutcome;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
@@ -13,11 +14,10 @@ import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerLane;
 import kim.biryeong.semiontd.game.TeamId;
-import kim.biryeong.semiontd.tower.EntityBackedTower;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.area.AreaEffectIds;
 
-public class UndeadAnimalTower extends EntityBackedTower {
+public class UndeadAnimalTower extends LegacyRecipientTower {
     private int scanCooldownTicks;
 
     public UndeadAnimalTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -91,7 +91,7 @@ public class UndeadAnimalTower extends EntityBackedTower {
     }
 
     private boolean is(TowerType towerType) {
-        return type().id().equals(towerType.id());
+        return AdvTowers.roleOf(type()).id().equals(towerType.id());
     }
 
     private double value(String key) {

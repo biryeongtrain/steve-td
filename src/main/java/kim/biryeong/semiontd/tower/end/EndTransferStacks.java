@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.tower.TowerType;
 
 record EndTransferStacks(int shulkerCount, int endCrystalCount, int roundCompletedCount) {
@@ -48,6 +50,13 @@ record EndTransferStacks(int shulkerCount, int endCrystalCount, int roundComplet
             EndConfig.AttackSpeedRule permanentRule,
             EndConfig.RoundAttackSpeedRule roundRule
     ) {
+        if (!CombatRuntime.enabled()) return javaReduction(permanentRule, roundRule);
+        return (long) CombatRuntime.decide(CombatRule.END_SPEED, () -> javaReduction(permanentRule, roundRule),
+                endCrystalCount, permanentRule.stacksPerStep(), permanentRule.ticksPerStep(),
+                permanentRule.maximumReductionTicks(), roundCompletedCount, roundRule.transfersPerStep(), roundRule.ticksPerStep());
+    }
+
+    private long javaReduction(EndConfig.AttackSpeedRule permanentRule, EndConfig.RoundAttackSpeedRule roundRule) {
         long permanent = (endCrystalCount / (long) permanentRule.stacksPerStep())
                 * permanentRule.ticksPerStep();
         long cappedPermanent = Math.min(permanentRule.maximumReductionTicks(), permanent);
@@ -58,7 +67,9 @@ record EndTransferStacks(int shulkerCount, int endCrystalCount, int roundComplet
 
     private static double cappedBonus(int stackCount, EndConfig.StackRule rule) {
         int completedSteps = stackCount / rule.stacksPerStep();
-        return Math.min(rule.maximum(), completedSteps * rule.bonusPerStep());
+        if (!CombatRuntime.enabled()) return Math.min(rule.maximum(), completedSteps * rule.bonusPerStep());
+        return CombatRuntime.decide(CombatRule.END_STACK, () -> Math.min(rule.maximum(), completedSteps * rule.bonusPerStep()),
+                stackCount, rule.stacksPerStep(), rule.bonusPerStep(), rule.maximum());
     }
 
     private static int saturatedAdd(int value, int increment) {

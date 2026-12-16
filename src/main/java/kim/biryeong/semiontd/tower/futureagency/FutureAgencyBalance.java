@@ -71,14 +71,17 @@ public final class FutureAgencyBalance {
         return state.commander() ? value("commanderAttackSpeedBonus", COMMANDER_ATTACK_SPEED) : 0.0;
     }
 
-    public static double survivorDamage(FutureAgencyStates.PlayerState state, long survivorCount) {
-        double multiplier = switch (state.stage()) {
+    static double survivorMultiplier(FutureAgencyStates.PlayerState state) {
+        return switch (state.stage()) {
             case ESCAPEE -> value("escapeeSurvivorDamageMultiplier", ESCAPEE_SURVIVOR_MULTIPLIER);
             case REBUILDER -> value("rebuilderSurvivorDamageMultiplier", REBUILDER_SURVIVOR_MULTIPLIER);
             case COMMANDER -> value("commanderSurvivorDamageMultiplier", COMMANDER_SURVIVOR_MULTIPLIER);
         };
-        return Math.min(value("survivorDamageCap", SURVIVOR_DAMAGE_CAP), Math.max(0, survivorCount)
-                * value("survivorDamagePerCopy", SURVIVOR_DAMAGE_PER_COPY) * multiplier);
+    }
+
+    public static double survivorDamage(FutureAgencyStates.PlayerState state, long survivorCount) {
+        return AgencyCombat.copies(survivorCount, value("survivorDamagePerCopy", SURVIVOR_DAMAGE_PER_COPY),
+                survivorMultiplier(state), value("survivorDamageCap", SURVIVOR_DAMAGE_CAP));
     }
 
     public static double survivorDamage(FutureAgencyStates.PlayerState state, PlayerLane lane, UUID owner) {
@@ -92,6 +95,6 @@ public final class FutureAgencyBalance {
     }
 
     public static double stacked(FutureAgencyStates.PlayerState state, FutureAgencyPolicy policy) {
-        return state.stacks(policy) * policy(policy);
+        return AgencyCombat.policy(state.stacks(policy), policy(policy));
     }
 }

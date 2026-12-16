@@ -1,11 +1,17 @@
 package kim.biryeong.semiontd.game;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.LaneBatch;
+import kim.biryeong.semiontd.combat.DeathGrowth;
+import kim.biryeong.semiontd.combat.TowerActions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -74,8 +80,8 @@ public final class PlayerLane {
     private final List<Tower> towers = new ArrayList<>();
     private final List<Tower> towerView = Collections.unmodifiableList(towers);
     private final Set<Tower> towerMembership = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Set<TowerRoundMetricsTracker> roundTowerTrackers =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    // Preserve registration order when merging floating-point metrics from same-type towers.
+    private final Set<TowerRoundMetricsTracker> roundTowerTrackers = new LinkedHashSet<>();
     private final List<DefenderEntity> defenderEntities = new ArrayList<>();
     private boolean clearedThisRound;
     private boolean leakedThisRound;
@@ -607,10 +613,12 @@ public final class PlayerLane {
         PlantSoilEnvironment.tick(this);
         DemonLordService.tick(this, players);
 
+        var survival = CombatRuntime.survival(activeMonsters, monsterScalingConfig, roundElapsedTicks, laneLayout, arenaWorld);
+        int slot = 0;
         Iterator<Monster> iterator = activeMonsters.iterator();
         while (iterator.hasNext()) {
             Monster monster = iterator.next();
-            syncMonsterEntityState(monster, players, monsterScalingConfig, roundElapsedTicks);
+            syncMonsterEntityState(monster, players, monsterScalingConfig, roundElapsedTicks, survival, slot++);
             if (monster.state() == MonsterState.DEAD) {
                 AugmentCombat.withKillOrigin(monster, () -> {
                     if (economyService != null) {
@@ -647,11 +655,7 @@ public final class PlayerLane {
     }
 
     void tickTowers() {
-        for (Tower tower : List.copyOf(towers)) {
-            if (towers.contains(tower)) {
-                tower.tick(this);
-            }
-        }
+        TowerActions.tick(this, List.copyOf(towers));
         kim.biryeong.semiontd.tower.legion.LegionAugments.tick(this);
         kim.biryeong.semiontd.tower.undead.UndeadAugments.tick(this);
         kim.biryeong.semiontd.tower.villager.VillagerAdvAugments.tick(this);
@@ -875,9 +879,11 @@ public final class PlayerLane {
         spawnAllQueuedMonsters(waveMonsterSpawnQueue);
         spawnAllQueuedMonsters(summonedMonsterSpawnQueue);
 
+        Vec3[] positions = forcedPositions(activeMonsters.size());
         for (int index = 0; index < activeMonsters.size(); index++) {
             Monster monster = activeMonsters.get(index);
-            Vec3 finalDefenseMonsterPosition = forcedFinalDefensePosition(index);
+            Vec3 finalDefenseMonsterPosition = positions == null || index >= positions.length
+                    ? forcedFinalDefensePosition(index) : positions[index];
             monster.enterFinalDefenseCombat();
             monster.syncLaneProgress(laneLayout.progressAt(finalDefenseMonsterPosition));
             if (monster.hasMinecraftEntity()) {
@@ -899,6 +905,32 @@ public final class PlayerLane {
             defender.arriveFinalDefense();
         }
         return defenders;
+    }
+
+    Vec3[] forcedPositions(int count) {
+        if (!CombatRuntime.enabled() || count <= 0) return null;
+        try (LaneBatch batch = CombatRuntime.lane(LaneBatch.Task.FORM_UP, count + 2)) {
+            if (batch == null) return null;
+            Vec3 center = laneLayout.positionAt(FINAL_DEFENSE_MONSTER_PROGRESS);
+            Vec3 previous = laneLayout.positionAt(FINAL_DEFENSE_MONSTER_PROGRESS - .10);
+            var area = laneLayout.laneArea();
+            batch.add(center.x, center.y, center.z, previous.x, previous.y, previous.z);
+            batch.add(area.min().getX() + .5, area.max().getX() + .5, area.min().getZ() + .5,
+                    area.max().getZ() + .5, FORCED_FINAL_DEFENSE_COLUMNS, FORCED_FINAL_DEFENSE_ROWS,
+                    FORCED_FINAL_DEFENSE_COLUMN_SPACING, FORCED_FINAL_DEFENSE_ROW_SPACING);
+            for (int i = 0; i < count; i++) batch.add();
+            if (!batch.resolve()) return null;
+            var result = new Vec3[count];
+            for (int i = 0; i < count; i++) {
+                int row = i + 2;
+                if (batch.compare()) {
+                    var expected = forcedFinalDefensePosition(i);
+                    if (!batch.verify(row, expected.x, expected.y, expected.z)) return null;
+                }
+                result[i] = new Vec3(batch.value(row, 0), batch.value(row, 1), batch.value(row, 2));
+            }
+            return batch.use(count) ? result : null;
+        }
     }
 
     Vec3 forcedFinalDefensePosition(int index) {
@@ -958,18 +990,26 @@ public final class PlayerLane {
             return;
         }
 
-        for (Tower tower : List.copyOf(towers)) {
+        var snapshot = List.copyOf(towers);
+        var assignments = finalDefenseSlotAllocator.plan(snapshot);
+        for (int i = 0; i < snapshot.size(); i++) {
+            Tower tower = snapshot.get(i);
             if (!tower.participatesInFinalDefense()) {
                 tower.moveToFinalDefense(this, tower.position());
                 continue;
             }
-            tower.moveToFinalDefense(this, nextFinalDefenseTowerPosition(tower));
+            tower.moveToFinalDefense(this, nextFinalDefenseTowerPosition(tower,
+                    assignments == null ? null : assignments[i]));
         }
         towersMovedToFinalDefense = true;
     }
 
     public GridPosition nextFinalDefenseTowerPosition(Tower tower) {
-        GridPosition slot = finalDefenseSlotAllocator.allocate(tower)
+        return nextFinalDefenseTowerPosition(tower, null);
+    }
+
+    private GridPosition nextFinalDefenseTowerPosition(Tower tower, FinalDefenseSlotAllocator.Assignment plan) {
+        GridPosition slot = finalDefenseSlotAllocator.allocate(tower, plan)
                 .orElseGet(() -> GridPosition.from(BlockPos.containing(laneLayout.bossPosition())));
         return finalDefenseTowerPosition(slot);
     }
@@ -1023,10 +1063,13 @@ public final class PlayerLane {
                 allTowersDestroyed = false;
             }
         }
-        if (!laneDefenseBroken && allTowersDestroyed
-                && !kim.biryeong.semiontd.tower.insect.InsectAugments.hasPendingDefender(this)) {
-            laneDefenseBroken = true;
-        }
+        boolean destroyed = allTowersDestroyed;
+        boolean pending = !laneDefenseBroken && destroyed
+                && kim.biryeong.semiontd.tower.insect.InsectAugments.hasPendingDefender(this);
+        laneDefenseBroken = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.BROKEN, () -> laneDefenseBroken || (destroyed && !pending) ? 1 : 0,
+                        laneDefenseBroken ? 1 : 0, destroyed ? 1 : 0, pending ? 1 : 0) != 0
+                : laneDefenseBroken || (destroyed && !pending);
         if (laneDefenseBroken) {
             activeMonsters.forEach(Monster::enterFinalDefenseCombat);
         }
@@ -1035,8 +1078,12 @@ public final class PlayerLane {
     private void notifyNearbyMonsterDeath(Monster monster, Vec3 deathPosition) {
         for (PlayerLane recipientLane : notificationLanes()) {
             kim.biryeong.semiontd.tower.frost.FrostAugments.onMonsterDeath(recipientLane, monster, deathPosition);
-            for (Tower tower : List.copyOf(recipientLane.towers)) {
-                if (recipientLane.towerMembership.contains(tower)) {
+            var targets = List.copyOf(recipientLane.towers);
+            var growth = DeathGrowth.plan(targets, null, deathPosition);
+            for (int i = 0; i < targets.size(); i++) {
+                var tower = targets.get(i);
+                if (recipientLane.towerMembership.contains(tower)
+                        && (growth == null || !growth.dispatch(i, recipientLane, tower, null, monster))) {
                     tower.onNearbyMonsterDeath(recipientLane, monster, deathPosition);
                 }
             }
@@ -1056,8 +1103,11 @@ public final class PlayerLane {
             List<Tower> targets = recipientLane == this
                     ? notificationTargets
                     : List.copyOf(recipientLane.towers);
-            for (Tower tower : targets) {
-                if (tower != destroyedTower && recipientLane.towerMembership.contains(tower)) {
+            var growth = DeathGrowth.plan(targets, destroyedTower, null);
+            for (int i = 0; i < targets.size(); i++) {
+                var tower = targets.get(i);
+                if (tower != destroyedTower && recipientLane.towerMembership.contains(tower)
+                        && (growth == null || !growth.dispatch(i, recipientLane, tower, destroyedTower, null))) {
                     tower.onNearbyTowerDeath(recipientLane, destroyedTower);
                 }
             }
@@ -1160,7 +1210,9 @@ public final class PlayerLane {
             Monster monster,
             Map<UUID, SemionPlayer> players,
             MonsterScalingConfig monsterScalingConfig,
-            int roundElapsedTicks
+            int roundElapsedTicks,
+            kim.biryeong.semiontd.combat.SurvivalBatch survival,
+            int slot
     ) {
         if (!monster.hasMinecraftEntity()) {
             restoreMinecraftEntity(monster);
@@ -1182,7 +1234,8 @@ public final class PlayerLane {
             return;
         }
 
-        monster.syncLaneProgress(laneLayout.progressAt(monsterEntity.position()));
+        monster.syncLaneProgress(survival == null ? laneLayout.progressAt(monsterEntity.position())
+                : survival.progress(slot, laneLayout, monsterEntity.position()));
         if (monster.health() < monsterEntity.getHealth()) {
             monsterEntity.setHealth((float) Math.max(0.1, monster.health()));
         } else {
@@ -1191,7 +1244,7 @@ public final class PlayerLane {
         if (monster.state() == MonsterState.REACHED_BOSS) {
             recordLaneLeak(monster, players);
         }
-        if (monster.tickSurvivalScaling(monsterScalingConfig, roundElapsedTicks)) {
+        if (monster.tickSurvivalScaling(monsterScalingConfig, roundElapsedTicks, survival, slot)) {
             monsterEntity.syncAttributesFromRuntimeMonster();
             monsterEntity.setHealth((float) Math.max(0.1, monster.health()));
         }

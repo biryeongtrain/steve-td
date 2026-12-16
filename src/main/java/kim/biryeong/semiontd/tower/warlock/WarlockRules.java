@@ -1,9 +1,30 @@
 package kim.biryeong.semiontd.tower.warlock;
 
+import static kim.biryeong.semiontd.combat.CombatRule.*;
+
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.tower.LogarithmicScaling;
 
 final class WarlockRules {
     private WarlockRules() {
+    }
+
+    static double healing(double previous, double current, double completion) {
+        if (!CombatRuntime.enabled()) return Math.max(0.0, current - previous) + completion;
+        return CombatRuntime.decide(WARLOCK_HEAL, () -> Math.max(0.0, current - previous) + completion,
+                previous, current, completion);
+    }
+
+    private static double passive(int count, double perTower, double cap) {
+        if (!CombatRuntime.enabled()) return Math.min(cap, Math.max(0, count) * perTower);
+        return CombatRuntime.decide(WARLOCK_PASSIVE, () -> Math.min(cap, Math.max(0, count) * perTower),
+                count, perTower, cap);
+    }
+
+    private static double stack(int count, int step, double bonus, double cap) {
+        if (!CombatRuntime.enabled()) return Math.min(cap, (Math.max(0, count) / step) * bonus);
+        return CombatRuntime.decide(WARLOCK_STACK, () -> Math.min(cap, (Math.max(0, count) / step) * bonus),
+                count, step, bonus, cap);
     }
 
     record PathRule(
@@ -35,6 +56,10 @@ final class WarlockRules {
         }
 
         boolean includes(double squaredDistance) {
+            if (CombatRuntime.enabled() && Double.isFinite(radius) && Double.isFinite(squaredDistance)) {
+                return CombatRuntime.decide(WARLOCK_RADIUS, () ->
+                        squaredDistance >= 0.0 && squaredDistance <= radius * radius ? 1 : 0, squaredDistance, radius) != 0;
+            }
             return Double.isFinite(squaredDistance)
                     && squaredDistance >= 0.0
                     && squaredDistance <= radius * radius;
@@ -53,6 +78,11 @@ final class WarlockRules {
         static final ScalingRule NONE = new ScalingRule(0.0, 0.0);
 
         double value(double rawBonus) {
+            if (CombatRuntime.enabled() && Double.isFinite(rawBonus) && Double.isFinite(threshold) && Double.isFinite(scale)) {
+                return CombatRuntime.decide(WARLOCK_SCALE,
+                        () -> enabled() ? LogarithmicScaling.logarithmicBonus(rawBonus, threshold, scale) : finiteNonNegative(rawBonus),
+                        rawBonus, threshold, scale);
+            }
             if (!enabled()) {
                 return finiteNonNegative(rawBonus);
             }
@@ -72,8 +102,7 @@ final class WarlockRules {
         static final StackRule NONE = new StackRule(1, 0.0, 0.0);
 
         double value(int sacrificeCount) {
-            double stacked = (Math.max(0, sacrificeCount) / sacrificesPerStep) * bonusPerStep;
-            return Math.min(maximum, stacked);
+            return stack(sacrificeCount, sacrificesPerStep, bonusPerStep, maximum);
         }
     }
 
@@ -81,7 +110,7 @@ final class WarlockRules {
         static final SplashRule NONE = new SplashRule(1, 0.0, 0.0, 0.0);
 
         double radius(int sacrificeCount) {
-            return Math.min(maximumRadius, (Math.max(0, sacrificeCount) / sacrificesPerStep) * radiusPerStep);
+            return stack(sacrificeCount, sacrificesPerStep, radiusPerStep, maximumRadius);
         }
     }
 
@@ -100,7 +129,7 @@ final class WarlockRules {
             if (fixedAfterThreshold) {
                 return sacrificeCount >= sacrificesPerStep ? maximum : 0.0;
             }
-            return Math.min(maximum, (Math.max(0, sacrificeCount) / sacrificesPerStep) * bonusPerStep);
+            return stack(sacrificeCount, sacrificesPerStep, bonusPerStep, maximum);
         }
     }
 
@@ -108,11 +137,11 @@ final class WarlockRules {
         static final PassiveRule NONE = new PassiveRule(0.0, 0.0, 0.0, 0.0);
 
         double healthBonus(int towerCount) {
-            return Math.min(maximumHealth, Math.max(0, towerCount) * healthPerTower);
+            return passive(towerCount, healthPerTower, maximumHealth);
         }
 
         double damageBonus(int towerCount) {
-            return Math.min(maximumDamage, Math.max(0, towerCount) * damagePerTower);
+            return passive(towerCount, damagePerTower, maximumDamage);
         }
     }
 
@@ -128,6 +157,11 @@ final class WarlockRules {
 
     record CombatRule(int minimumIntervalTicks, int maximumIntervalReductionTicks, double meleeReductionPerSacrifice) {
         int meleeIntervalReduction(int roundSacrificeCount) {
+            if (CombatRuntime.enabled()) {
+                return (int) CombatRuntime.decide(WARLOCK_SPEED, () -> Math.min(maximumIntervalReductionTicks,
+                        (int) Math.floor(Math.max(0, roundSacrificeCount) * meleeReductionPerSacrifice)),
+                        roundSacrificeCount, meleeReductionPerSacrifice, maximumIntervalReductionTicks);
+            }
             int reduction = (int) Math.floor(Math.max(0, roundSacrificeCount) * meleeReductionPerSacrifice);
             return Math.min(maximumIntervalReductionTicks, reduction);
         }
@@ -137,6 +171,11 @@ final class WarlockRules {
         boolean canActivate(boolean unlocked, double currentHealthRatio, boolean lastSurvivingTower) {
             if (!Double.isFinite(currentHealthRatio) || !Double.isFinite(healthThreshold)) {
                 return false;
+            }
+            if (CombatRuntime.enabled()) {
+                return CombatRuntime.decide(WARLOCK_AWAKEN, () -> unlocked && lastSurvivingTower
+                                && currentHealthRatio > 0.0 && currentHealthRatio <= Math.max(0.0, healthThreshold) ? 1 : 0,
+                        unlocked ? 1 : 0, lastSurvivingTower ? 1 : 0, currentHealthRatio, healthThreshold) != 0;
             }
             return unlocked
                     && lastSurvivingTower

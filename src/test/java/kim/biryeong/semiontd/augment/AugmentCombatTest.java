@@ -37,9 +37,41 @@ class AugmentCombatTest {
         Bootstrap.bootStrap();
     }
 
+    @org.junit.jupiter.api.BeforeEach
+    void startCombatChecks() {
+        kim.biryeong.semiontd.combat.CombatRuntime.start();
+    }
+
     @AfterEach
     void restoreCatalog() {
-        ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
+        try {
+            kim.biryeong.semiontd.combat.CombatRuntime.stop();
+        } finally {
+            ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
+        }
+    }
+
+    @Test
+    void adjacentPairsAndIsolatedThirdReevaluateAfterTheBoardChanges() {
+        PlayerLane lane = lane();
+        Tower first = add(lane, "formation_pair", 0);
+        Tower second = add(lane, "formation_pair", 4);
+        Tower third = add(lane, "formation_other", 2);
+        lane.assignAugmentSnapshot(snapshot("triangle_formation", AugmentChoice.none(),
+                "twin_squadron", AugmentChoice.none(), "independent_position", AugmentChoice.none()));
+        startCombat(lane, 1);
+        var config = first.augmentSnapshot();
+        double triangle = config.parameter("triangle_formation", "damageBonus", .08);
+        double twin = config.parameter("twin_squadron", "damageBonus", .10);
+        assertEquals(triangle + twin, AugmentCombat.damageBonus(first, null));
+        assertEquals(triangle + twin, AugmentCombat.damageBonus(second, null));
+        assertEquals(triangle, AugmentCombat.damageBonus(third, null));
+        AugmentCombat.settleWave(lane, 1);
+        add(lane, "formation_pair", 20);
+        startCombat(lane, 2);
+        assertEquals(triangle, AugmentCombat.damageBonus(first, null));
+        assertEquals(config.parameter("independent_position", "damageBonus", .12),
+                AugmentCombat.damageBonus(lane.towers().getLast(), null));
     }
 
     @Test
@@ -78,7 +110,7 @@ class AugmentCombatTest {
     }
 
     @Test
-    void warlockAndEndDesignationsApplyWithoutEnablingOtherCommonEffects() {
+    void warlockAndEndKeepExistingDesignationsAndOnlyEndGainsWartimeBonuses() {
         ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
         var types = new ArrayList<>(kim.biryeong.semiontd.tower.end.EndTowers.all());
         types.addAll(kim.biryeong.semiontd.tower.warlock.WarlockTowers.all().stream()
@@ -100,14 +132,19 @@ class AugmentCombatTest {
             assertEquals(.2, AugmentCombat.damageBonus(tower, null), 1e-9, type.id());
             lane.assignAugmentSnapshot(snapshot("tactical_designation_3_cover", choice(tower, "")));
             assertEquals(92, AugmentCombat.incomingDamage(tower, null, null, 100, 100), 1e-9, type.id());
+            boolean end = kim.biryeong.semiontd.tower.end.EndTowers.isEndTower(type);
+            lane.assignAugmentSnapshot(snapshot("wartime_economy", AugmentChoice.none()));
+            assertEquals(originalHealth * (end ? 1.4 : 1), tower.currentMaxHealth(), 1e-6, type.id());
+            assertEquals(end ? .65 : 0, AugmentCombat.damageBonus(tower, null), 1e-9, type.id());
+            lane.assignAugmentSnapshot(AugmentSnapshot.none());
             if (!AugmentCombat.isDesignatableAttacker(tower)) continue;
             double baseline = tower.currentMaxHealth();
             lane.assignAugmentSnapshot(snapshot("one_man_show", choice(tower, ""), "wartime_economy", AugmentChoice.none()));
-            assertEquals(baseline * 1.2, tower.currentMaxHealth(), 1e-6, type.id());
-            assertEquals(.4, AugmentCombat.damageBonus(tower, null), 1e-9, type.id());
+            assertEquals(baseline * (end ? 1.6 : 1.2), tower.currentMaxHealth(), 1e-6, type.id());
+            assertEquals(end ? 1.05 : .4, AugmentCombat.damageBonus(tower, null), 1e-9, type.id());
             Tower other = ProductionTowerCatalog.entry(type).orElseThrow().create(OWNER, TeamId.RED, 1, new GridPosition(2, 0, 0));
             lane.addTower(other);
-            assertEquals(-.04, AugmentCombat.damageBonus(other, null), 1e-9,
+            assertEquals(end ? .61 : -.04, AugmentCombat.damageBonus(other, null), 1e-9,
                     "The unselected hypercarry body's one-man-show penalty must also scale");
             lane.assignAugmentSnapshot(snapshot("overheat_core", choice(tower, ""), "battlefield_mastery", choice(tower, "")));
             startCombat(lane, 5);
@@ -126,6 +163,9 @@ class AugmentCombatTest {
             assertEquals(1, AugmentCombat.heatStacks(upgraded), type.id());
             upgraded.markTemporaryCopy(UUID.randomUUID());
             assertFalse(AugmentCombat.isDesignatable(upgraded), type.id());
+            lane.assignAugmentSnapshot(snapshot("wartime_economy", AugmentChoice.none()));
+            assertEquals(0, AugmentCombat.maxHealthBonus(upgraded), 1e-9, type.id());
+            assertEquals(0, AugmentCombat.damageBonus(upgraded, null), 1e-9, type.id());
         }
     }
 

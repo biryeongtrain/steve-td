@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.atlantis;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,6 +112,15 @@ public final class AtlantisPressure {
             return stacks(ownerPlayer, monsterId);
         }
         Entry entry = ENTRIES.computeIfAbsent(new Key(ownerPlayer, monsterId), ignored -> new Entry(sourceTower));
+        if (CombatRuntime.enabled()) {
+            var next = CombatRuntime.pressure(entry.stacks, entry.remainingTicks, entry.sourceDamage, amount,
+                    maxStacks, durationTicks, sourceDamage);
+            entry.stacks = next.stacks();
+            entry.remainingTicks = next.remaining();
+            entry.sourceDamage = next.damage();
+            if (next.stronger()) entry.sourceTower = sourceTower;
+            return entry.stacks;
+        }
         entry.stacks = Math.min(Math.max(1, maxStacks), entry.stacks + amount);
         entry.remainingTicks = Math.max(entry.remainingTicks, durationTicks);
         // The hardest hitter owns the pressure: the burst is sized from its damage, so the tower
@@ -134,7 +145,12 @@ public final class AtlantisPressure {
         if (entry == null) {
             return false;
         }
-        entry.remainingTicks -= Math.max(1, elapsedTicks);
+        if (CombatRuntime.enabled()) {
+            entry.remainingTicks = (int) CombatRuntime.decide(CombatRule.PRESSURE_TICK,
+                    () -> entry.remainingTicks - Math.max(1, elapsedTicks), entry.remainingTicks, elapsedTicks);
+        } else {
+            entry.remainingTicks -= Math.max(1, elapsedTicks);
+        }
         return entry.remainingTicks <= 0;
     }
 
@@ -184,6 +200,10 @@ public final class AtlantisPressure {
         }
         double ratio = AtlantisBalance.waterPressureDamageRatio() + Math.max(0.0, ratioBonus);
         double multiplier = Math.min(stacks * ratio, cap);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.PRESSURE_BURST, () -> sourceDamage * multiplier,
+                    sourceDamage, stacks, AtlantisBalance.waterPressureDamageRatio(), ratioBonus, cap);
+        }
         return sourceDamage * multiplier;
     }
 
@@ -191,6 +211,11 @@ public final class AtlantisPressure {
     public static double slowMagnitude(int stacks) {
         if (stacks <= 0) {
             return 0.0;
+        }
+        if (CombatRuntime.enabled()) {
+            double per = AtlantisBalance.slowPerStack();
+            double cap = AtlantisBalance.maxSlow();
+            return CombatRuntime.decide(CombatRule.PRESSURE_SLOW, () -> Math.min(stacks * per, cap), stacks, per, cap);
         }
         return Math.min(stacks * AtlantisBalance.slowPerStack(), AtlantisBalance.maxSlow());
     }
@@ -229,6 +254,13 @@ public final class AtlantisPressure {
         Set<UUID> burstIds() {return Set.copyOf(burst);}
 
         public boolean canBurst(UUID monsterId) {
+            if (CombatRuntime.enabled() && monsterId != null) {
+                boolean seen = burst.contains(monsterId);
+                boolean allowed = CombatRuntime.decide(CombatRule.PRESSURE_CHAIN,
+                        () -> depth < maximumDepth && burst.size() < maximumUnique && !seen ? 1 : 0,
+                        depth, maximumDepth, burst.size(), maximumUnique, seen ? 1 : 0) != 0;
+                return allowed && burst.add(monsterId);
+            }
             return monsterId != null && depth < maximumDepth && burst.size() < maximumUnique && burst.add(monsterId);
         }
 

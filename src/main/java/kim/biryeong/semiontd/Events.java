@@ -36,6 +36,8 @@ public final class Events {
         // 보호 서비스 뒤에 등록해야 마왕만 예외로 피해를 받고 평타를 넣을 수 있습니다.
         DemonLordService.register(gameManager);
         FrostFullOperationService.register(gameManager);
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> kim.biryeong.semiontd.combat.CombatRuntime.start());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> kim.biryeong.semiontd.combat.CombatRuntime.stop());
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             gameManager.tick(server);
@@ -44,6 +46,7 @@ public final class Events {
             tipService.tick(server);
             kim.biryeong.semiontd.ui.GambleRevealService.tick(server);
             TowerVfxService.endServerTick(server);
+            kim.biryeong.semiontd.combat.CombatRuntime.finishTick();
         });
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {

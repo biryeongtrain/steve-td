@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.blueprint;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -44,6 +46,23 @@ public enum BlueprintTargetPriority {
             return Optional.empty();
         }
         List<SemionMonsterEntity> alive = candidates.stream().filter(candidate -> candidate != null && candidate.isAlive()).toList();
+        if (CombatRuntime.enabled()) {
+            Policy policy = switch (this) {
+                case STRONGEST -> Policy.STRONGEST;
+                case WEAKEST -> Policy.WEAKEST;
+                case NEAREST -> Policy.NEAREST;
+                case SENT_FIRST -> Policy.FRONT;
+                default -> throw new IllegalStateException("Default priority has no custom target");
+            };
+            if (this == NEAREST && source == null) return Optional.empty();
+            var eligible = this == SENT_FIRST ? alive.stream()
+                    .filter(t -> t.runtimeMonster() != null && t.runtimeMonster().senderTeam().isPresent()).toList() : alive;
+            return CombatRuntime.targets().select(policy, source, eligible, () -> choose(source, alive));
+        }
+        return choose(source, alive);
+    }
+
+    private Optional<SemionMonsterEntity> choose(SemionTowerEntity source, List<SemionMonsterEntity> alive) {
         return switch (this) {
             case STRONGEST -> alive.stream().max(Comparator.comparingDouble(BlueprintTargetPriority::maxHealth));
             case WEAKEST -> alive.stream().min(Comparator.comparingDouble(BlueprintTargetPriority::health));

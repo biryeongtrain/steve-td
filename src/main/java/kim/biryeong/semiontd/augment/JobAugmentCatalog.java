@@ -400,7 +400,10 @@ final class JobAugmentCatalog {
                     Map.of("radius", 4.0, "maxModuleLevel", 2.0)),
             card("J32-P", "blueprint", "p", "압축 설계", PRISMATIC,
                     "내 설계 타워가 차지하는 슬롯이 {slotReduction} 감소합니다. 최소 1슬롯은 사용합니다.",
-                    Map.of("slotReduction", 1.0))
+                    Map.of("slotReduction", 1.0)),
+            card("J35-G1", "queen_adv_towers", "g1", "작은 패의 조커", GOLD,
+                    "조커 {tickets}기를 무료로 배치합니다. 한 기마다 타워 슬롯을 하나 씁니다. 무늬는 그대로 두고 각 줄에서 작은 패에 가장 유리한 숫자를 대신합니다. 조커가 든 줄은 보너스 상한이 낮습니다. 판매 환급과 승급은 없습니다.",
+                    Map.of("tickets", 3.0))
     );
 
     private JobAugmentCatalog() {}

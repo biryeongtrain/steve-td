@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import kim.biryeong.semiontd.augment.AugmentChoice;
 import kim.biryeong.semiontd.augment.AugmentConfig;
 import kim.biryeong.semiontd.augment.AugmentRarity;
@@ -14,6 +15,27 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class EndAugmentTest extends EndTestFixture {
+    @Test
+    void wartimeHealthCountsOnceForEggPreviewAndDragonEvolution() {
+        double baseHealth = EndTowers.BASE_END_TOWER.maxHealth();
+        applyEndAbilities(Map.of("dragonEvolution", baseHealth * 1.25));
+        PlayerLane lane = lane();
+        EndTower core = tower(EndTowers.BASE_END_TOWER, 0);
+        lane.addTower(core);
+        lane.assignAugmentSnapshot(snapshot("wartime_economy"));
+        assertEquals(baseHealth, core.previewHatchedMaxHealth(), 1e-6);
+        assertEquals(baseHealth * 1.4, core.previewHatchedMaxHealthWithBonuses(), 1e-6);
+
+        core.onWaveStarted(lane, 15);
+        core.tick(lane);
+        assertEquals(EndTowerState.DRAGON, core.state());
+        assertEquals(baseHealth * 1.4, core.currentMaxHealth(), 1e-6);
+        lane.assignAugmentSnapshot(AugmentSnapshot.none());
+        core.tick(lane);
+        assertEquals(EndTowerState.PHANTOM, core.state());
+        assertEquals(baseHealth, core.currentMaxHealth(), 1e-6);
+    }
+
     @Test
     void successfulTransfersTakeHalfTimeAndLeaveOneMineEach() {
         applyTransferDuration(4);

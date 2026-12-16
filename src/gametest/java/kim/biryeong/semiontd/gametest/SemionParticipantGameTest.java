@@ -23,6 +23,7 @@ import eu.pb4.polymer.resourcepack.api.ResourcePackBuilder;
 import eu.pb4.placeholders.api.ServerPlaceholderContext;
 import eu.pb4.placeholders.api.PlaceholderResult;
 import eu.pb4.placeholders.api.Placeholders;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.api.SemionTdApi;
 import kim.biryeong.semiontd.api.area.AreaEffectOutcome;
 import kim.biryeong.semiontd.api.area.AreaEffectResult;
@@ -2819,9 +2820,11 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             dialogService.showJobSelection(player, game);
             dialogService.showJobSelection(player, game, true);
             dialogService.showJobSelection(player, game, false);
+            dialogService.showJobSelection(player, game, JobRegistry.Category.EXPERIMENTAL);
             dialogService.showJobManagement(player);
             dialogService.showJobManagement(player, true);
             dialogService.showJobManagement(player, false);
+            dialogService.showJobManagement(player, JobRegistry.Category.EXPERIMENTAL);
         } finally {
             JobRegistry.configureAvailability(JobAvailabilityConfig.defaultConfig());
         }
@@ -2916,6 +2919,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
         SemionDialogService dialogService = new SemionDialogService();
         dialogService.showJobStatistics(player, snapshot, JobStatisticsState.READY);
+        dialogService.showJobStatistics(player, snapshot, JobStatisticsState.READY, JobRegistry.Category.EXPERIMENTAL);
         dialogService.showJobStatisticsDetail(
                 player,
                 snapshot,
@@ -5186,7 +5190,8 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         context.succeed();
     }
 
-    @GameTest(maxTicks = 100)
+    // This tower has 30-block range and shares RED lane 1 with nearby test fixtures.
+    @GameTest(maxTicks = 100, padding = 32)
     public void testTowerEntityDamagesLaneMonster(GameTestHelper context) {
         UUID playerId = stableUuid("red-tower-combat-owner");
         SemionGame game = startedSinglePlayerGame(context, playerId, TeamId.RED);
@@ -5241,7 +5246,8 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         });
     }
 
-    @GameTest(maxTicks = 60)
+    // The first search must see only the siege target, including when adjacent tests use RED lane 1.
+    @GameTest(maxTicks = 60, padding = 32)
     public void towerEntityRetargetsNearbyMonsterBeforeFarProgressTarget(GameTestHelper context) {
         UUID playerId = stableUuid("red-tower-range-priority-owner");
         SemionGame game = startedSinglePlayerGame(context, playerId, TeamId.RED);
@@ -7749,6 +7755,34 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertEquals(context, boss.getZ(), rangedEntity.getMoveControl().getWantedZ(), "Long-range monsters should move toward the boss Z position.")) {
             return;
         }
+        context.succeed();
+    }
+
+    @GameTest
+    public void bossBreaksTiesAndWaitsForItsFullAttackInterval(GameTestHelper context) {
+        Vec3 anchor = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO)).add(4.0, 2.0, 4.0);
+        SemionBossEntity boss = new SemionBossEntity(SemionEntityTypes.BOSS, context.getLevel());
+        boss.configure(TeamId.PURPLE, BossMonster.defaultBoss(TeamId.PURPLE));
+        boss.setPos(anchor);
+        boss.setAnchorPosition(anchor);
+        boss.setNoAi(true);
+        boss.setCurrentRound(6);
+        context.getLevel().addFreshEntity(boss);
+
+        // Both are exactly on the reach boundary, four blocks apart and outside each other's splash.
+        var first = spawnBossTargetMonster(context, "boss-tie-first", anchor.add(2, 0, 0));
+        var other = spawnBossTargetMonster(context, "boss-tie-other", anchor.add(-2, 0, 0));
+        var edge = spawnBossTargetMonster(context, "boss-splash-edge", anchor.add(2, 0, 3));
+        var goal = new BossAttackLaneMonsterGoal(boss);
+        goal.tick();
+        if (!assertEquals(context, first, boss.getTarget(), "An equal distance must favor the lower entity ID.")) return;
+        if (!assertClose(context, 59.5, first.runtimeMonster().health(), "Round bonus precedes summon damage and armor.")) return;
+        if (!assertClose(context, 59.5, edge.runtimeMonster().health(), "Splash radius is inclusive.")) return;
+        if (!assertClose(context, 100.0, other.runtimeMonster().health(), "Out-of-radius enemies must not be hit.")) return;
+        for (int tick = 1; tick < boss.attackIntervalTicks(); tick++) goal.tick();
+        if (!assertClose(context, 59.5, first.runtimeMonster().health(), "No attack during cooldown.")) return;
+        goal.tick();
+        if (!assertClose(context, 19.0, first.runtimeMonster().health(), "Attack resumes exactly on the due tick.")) return;
         context.succeed();
     }
 
@@ -10520,7 +10554,12 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertPresent(context, JobRegistry.find(FrostTowerJob.ID), "Built-in reload should register the frost tower job.")) {
             return;
         }
-        if (!assertEquals(context, 154L, ProductionTowerCatalog.all().stream()
+        if (!assertEquals(context, 14L, ProductionTowerCatalog.all().stream()
+                .filter(entry -> AdvTowers.find(entry.type()) != null)
+                .filter(ProductionTowerCatalog.CatalogEntry::starter).count(), "Reload must register all 14 ADV starters.")) {
+            return;
+        }
+        if (!assertEquals(context, 168L, ProductionTowerCatalog.all().stream()
                 .filter(entry -> entry.availability() == ProductionTowerCatalog.Availability.JOB)
                 .filter(entry -> !kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.isBlueprintId(entry.type().id()))
                 .filter(ProductionTowerCatalog.CatalogEntry::starter).count(), "Built-in reload should preserve every fixed job starter family independently of augments and personal blueprints.")) {

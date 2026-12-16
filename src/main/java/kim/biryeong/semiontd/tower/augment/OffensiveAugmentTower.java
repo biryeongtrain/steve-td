@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.augment;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -64,15 +67,25 @@ public final class OffensiveAugmentTower extends AugmentTower {
         List<SemionMonsterEntity> eligible = candidates.stream()
                 .filter(target -> canAttackTarget(source, target) && target.runtimeMonster() != null).toList();
         UUID locked = getDataOrDefault(LOCKED_TARGET, null);
+        Optional<SemionMonsterEntity> result = CombatRuntime.enabled()
+                ? CombatRuntime.targets().select(Policy.GIANT, source, eligible, 0,
+                        t -> t.runtimeMonster().logicalId().equals(locked) ? 1 : 0, null, () -> selectGiant(source, eligible, locked))
+                : selectGiant(source, eligible, locked);
+        if (locked == null || result.isEmpty() || !result.get().runtimeMonster().logicalId().equals(locked)) {
+            setData(LOCKED_TARGET, result.map(t -> t.runtimeMonster().logicalId()).orElse(null));
+        }
+        return result;
+    }
+
+    private Optional<SemionMonsterEntity> selectGiant(SemionTowerEntity source, List<SemionMonsterEntity> eligible, UUID locked) {
         Optional<SemionMonsterEntity> previous = eligible.stream()
                 .filter(target -> target.runtimeMonster().logicalId().equals(locked)).findFirst();
         if (previous.isPresent()) return previous;
-        Optional<SemionMonsterEntity> selected = eligible.stream().min(Comparator
+        return eligible.stream().min(Comparator
                 .comparingDouble((SemionMonsterEntity target) -> -target.runtimeMonster().maxHealth())
                 .thenComparingDouble(source::distanceToSqr)
                 .thenComparing(target -> target.runtimeMonster().logicalId()));
-        setData(LOCKED_TARGET, selected.map(target -> target.runtimeMonster().logicalId()).orElse(null));
-        return selected;
+
     }
 
     @Override
@@ -82,10 +95,10 @@ public final class OffensiveAugmentTower extends AugmentTower {
             if (target == null || target.runtimeMonster() == null) return baseDamage;
             var monster = target.runtimeMonster();
             boolean boss = monster.origin() == MonsterOrigin.NATURAL_WAVE && monster.id().equals("warden_boss_15");
-            return baseDamage + monster.maxHealth()
-                    * value(boss ? "bossMaxHealthDamageRatio" : "maxHealthDamageRatio", boss ? 0.02 : 0.08);
+            return attack(baseDamage, monster.maxHealth(),
+                    value(boss ? "bossMaxHealthDamageRatio" : "maxHealthDamageRatio", boss ? 0.02 : 0.08));
         }
-        if (is(AugmentTowers.CAPACITOR_POST)) return baseDamage + charges() * value("chargeDamage", 70);
+        if (is(AugmentTowers.CAPACITOR_POST)) return attack(baseDamage, charges(), value("chargeDamage", 70));
         if (is(AugmentTowers.STARLIGHT_COCOON)) return hatched() ? value("hatchedDamage", 110) : 0;
         return baseDamage;
     }
@@ -287,6 +300,14 @@ public final class OffensiveAugmentTower extends AugmentTower {
         return List.copyOf(lines);
     }
 
+    private static double attack(double base, double value, double ratio) {
+        if (!CombatRuntime.enabled()) return base + value * ratio;
+        return CombatRuntime.decide(CombatRule.NEUTRAL_ATTACK, () -> base + value * ratio, base, value, ratio);
+    }
+
+    int successes() { return cocoon().successes(); }
+    long paidForRound(int round) { return ordnance().round() == round ? ordnance().paidEmerald() : 0; }
+
     public boolean hatched() { return is(AugmentTowers.STARLIGHT_COCOON) && cocoon().hatched(); }
     public int charges() { return capacitor().charges(); }
     public int preparedShells() {
@@ -320,7 +341,11 @@ public final class OffensiveAugmentTower extends AugmentTower {
                 && target.runtimeMonster().origin() != MonsterOrigin.BUILDER_PROXY;
     }
     static boolean inRange(double distanceSquared, double minimum, double maximum) {
-        return Double.isFinite(distanceSquared) && distanceSquared >= minimum * minimum && distanceSquared <= maximum * maximum;
+        if (!Double.isFinite(distanceSquared)) return false;
+        if (!CombatRuntime.enabled()) return distanceSquared >= minimum * minimum && distanceSquared <= maximum * maximum;
+        return CombatRuntime.decide(CombatRule.NEUTRAL_RANGE,
+                () -> distanceSquared >= minimum * minimum && distanceSquared <= maximum * maximum ? 1 : 0,
+                distanceSquared, minimum, maximum) == 1;
     }
 
     private record BattleState(int round, boolean active) {}
@@ -334,8 +359,12 @@ public final class OffensiveAugmentTower extends AugmentTower {
     record CapacitorState(int charges, int idleTicks) {
         static final CapacitorState EMPTY = new CapacitorState(0, 0);
         CapacitorState advance(boolean enemyInRange, int chargeTicks, int maxCharges) {
-            if (enemyInRange || charges >= maxCharges) return new CapacitorState(charges, 0);
-            return idleTicks + 1 >= chargeTicks ? new CapacitorState(charges + 1, 0) : new CapacitorState(charges, idleTicks + 1);
+            boolean reset = enemyInRange || charges >= maxCharges;
+            int next = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.NEUTRAL_CHARGE,
+                    () -> !reset && idleTicks + 1 >= chargeTicks ? charges + 1 : charges,
+                    charges, idleTicks, enemyInRange ? 1 : 0, chargeTicks, maxCharges)
+                    : !reset && idleTicks + 1 >= chargeTicks ? charges + 1 : charges;
+            return new CapacitorState(next, reset || next != charges ? 0 : idleTicks + 1);
         }
     }
 
@@ -351,8 +380,12 @@ public final class OffensiveAugmentTower extends AugmentTower {
                     successes + (survives && destroyedRound != round ? 1 : 0), false);
         }
         CocoonState hatch(int nextRound, int required) {
-            return hatched || nextRound <= settledRound || successes < required ? this
-                    : new CocoonState(startedRound, destroyedRound, settledRound, successes, true);
+            if (hatched) return this;
+            boolean ready = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.NEUTRAL_HATCH,
+                    () -> nextRound > settledRound && successes >= required ? 1 : 0,
+                    nextRound, settledRound, successes, required) == 1
+                    : nextRound > settledRound && successes >= required;
+            return ready ? new CocoonState(startedRound, destroyedRound, settledRound, successes, true) : this;
         }
     }
 
@@ -372,8 +405,12 @@ public final class OffensiveAugmentTower extends AugmentTower {
         OrdnanceState startCombat(int waveRound, int emeraldPerShell, int maxShells) {
             if (combat || waveRound < round) return this;
             OrdnanceState prepared = prepare(waveRound);
-            return new OrdnanceState(waveRound, prepared.transactions, prepared.paidEmerald,
-                    (int) Math.min(maxShells, prepared.paidEmerald / emeraldPerShell), Long.MIN_VALUE, true);
+            long paid = prepared.paidEmerald;
+            int stock = CombatRuntime.enabled() && paid <= (1L << 53)
+                    ? (int) CombatRuntime.decide(CombatRule.NEUTRAL_STOCK,
+                            () -> Math.min(maxShells, paid / emeraldPerShell), paid, emeraldPerShell, maxShells)
+                    : (int) Math.min(maxShells, paid / emeraldPerShell);
+            return new OrdnanceState(waveRound, prepared.transactions, paid, stock, Long.MIN_VALUE, true);
         }
         OrdnanceState fire(long now, int interval) {
             if (!combat || shells <= 0 || (lastShot != Long.MIN_VALUE && now - lastShot < interval)) return this;

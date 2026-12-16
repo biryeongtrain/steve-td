@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.augment;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.List;
 import java.util.Map;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
@@ -40,7 +43,11 @@ public final class AugmentTowers {
     }
 
     public static List<TowerType> all() { return ALL; }
-    public static int tierForRound(int round) { return round >= 25 ? 3 : round >= 15 ? 2 : 1; }
+    public static int tierForRound(int round) {
+        if (!CombatRuntime.enabled()) return round >= 25 ? 3 : round >= 15 ? 2 : 1;
+        return (int) CombatRuntime.decide(CombatRule.NEUTRAL_TIER,
+                () -> round >= 25 ? 3 : round >= 15 ? 2 : 1, round);
+    }
     public static String augmentId(TowerType type) { return type == null ? null : AUGMENTS.get(type.id()); }
     public static boolean isAugment(TowerType type) { return augmentId(type) != null; }
     public static boolean is(TowerType type, String id) { return type != null && type.id().equals(id); }

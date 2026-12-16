@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.Random;
+import java.util.ArrayList;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.tower.Tower;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import kim.biryeong.semiontd.map.LaneRegionLayout;
 import kim.biryeong.semiontd.test.tower.TestTower;
 import kim.biryeong.semiontd.tower.TowerCategory;
@@ -54,6 +59,66 @@ final class FinalDefenseSlotAllocatorTest {
         assertEquals(1, allocator.occupancy(FRONT));
         assertEquals(1, allocator.occupancy(MIDDLE));
         assertEquals(1, allocator.occupancy(BACK));
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "semion.combat.library", matches = ".+")
+    void batchesRespectNestedAllocationsResetAndEveryStableTie() {
+        CombatRuntime.start();
+        try {
+            var random = new Random(26304);
+            for (int run = 0; run < 100; run++) {
+                var slots = new ArrayList<GridPosition>();
+                for (int i = 0; i < 1 + run % 22; i++) {
+                    slots.add(new GridPosition(random.nextInt(7), random.nextInt(3), random.nextInt(7)));
+                }
+                var layout = new LaneRegionLayout(1, Vec3.ZERO, List.of(), new Vec3(3.5, 1, 3.5),
+                        layout().laneArea(), slots);
+                var actual = FinalDefenseSlotAllocator.fromLayouts(List.of(layout, layout));
+                var expected = FinalDefenseSlotAllocator.fromLayouts(List.of(layout));
+                List<Tower> board = new ArrayList<>();
+                for (int i = 0; i < 50; i++) board.add(tower("slot-" + i, random.nextBoolean() ? 3 : Math.nextUp(3.0)));
+                for (int wave = 0; wave < 3; wave++) {
+                    var plan = actual.plan(board);
+                    if (CombatRuntime.metrics().mode().equals("native")) org.junit.jupiter.api.Assertions.assertNotNull(plan);
+                    for (int i = 0; i < board.size(); i++) {
+                        Tower current = board.get(i);
+                        if (wave == 1 && i == 5) assertEquals(expected.allocate(current), actual.allocate(current));
+                        if (wave == 2 && i == 10) {
+                            expected.reset();
+                            actual.reset();
+                        }
+                        assertEquals(expected.allocate(current), actual.allocate(current, plan == null ? null : plan[i]));
+                    }
+                    for (var slot : slots) assertEquals(expected.occupancy(slot), actual.occupancy(slot));
+                }
+                CombatRuntime.finishTick();
+            }
+        } finally {
+            CombatRuntime.stop();
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "semion.combat.library", matches = ".+")
+    void monsterPlacementMatchesTheExactPathAndWrapsAfterOneHundred() {
+        CombatRuntime.start();
+        try {
+            var random = new Random(20261215);
+            for (int i = 0; i < 80; i++) {
+                Vec3 end = new Vec3(random.nextDouble(-5, 5), random.nextDouble(50, 70), random.nextDouble(-5, 5));
+                Vec3 start = i % 4 == 0 ? end : new Vec3(-21, 65, 37);
+                var layout = new LaneRegionLayout(1, start, List.of(start, end), end, layout().laneArea(), List.of());
+                var lane = new PlayerLane(TeamId.RED, 1, UUID.randomUUID(), null, layout);
+                var positions = lane.forcedPositions(203);
+                CombatRuntime.finishTick();
+                if (CombatRuntime.metrics().mode().equals("native")) {
+                    for (int j = 0; j < 203; j++) assertEquals(lane.forcedFinalDefensePosition(j), positions[j]);
+                }
+            }
+        } finally {
+            CombatRuntime.stop();
+        }
     }
 
     private static FinalDefenseSlotAllocator allocator() {

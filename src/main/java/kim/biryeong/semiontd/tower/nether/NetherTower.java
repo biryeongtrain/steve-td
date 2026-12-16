@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.nether;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -94,12 +97,16 @@ public class NetherTower extends EntityBackedTower {
     @Override
     public void tick(PlayerLane lane) {
         if (totemReviveTicks > 0) {
-            if (--totemReviveTicks == 0) {
+            totemReviveTicks = CombatRuntime.countdown(totemReviveTicks);
+            if (totemReviveTicks == 0) {
                 totemRevived = true;
                 totemReviveTicks = -1;
                 onRemoved(lane);
                 syncPosition(totemRevivePosition);
-                syncHealth(currentMaxHealth() * augmentValue(TOTEM, "reviveHealthRatio", .5));
+                double maximum = currentMaxHealth();
+                double ratio = augmentValue(TOTEM, "reviveHealthRatio", .5);
+                syncHealth(CombatRuntime.enabled()
+                        ? CombatRuntime.decide(CombatRule.REVIVE, () -> maximum * ratio, maximum, ratio) : maximum * ratio);
                 markRevived();
                 onPlaced(lane);
                 TowerVfxService.showNetherTransition(towerEntity(lane).orElse(null));
@@ -134,18 +141,20 @@ public class NetherTower extends EntityBackedTower {
     }
 
     @Override
-    public double modifyIncomingDamage(SemionTowerEntity entity, DamageSource source, double damage) {
-        return secondPhaseTicks > 0 ? Math.min(damage, Math.max(0, health() - 1)) : damage;
-    }
-
-    @Override
-    public double modifyIncomingDamageIgnoringReductions(SemionTowerEntity entity, DamageSource source, double damage) {
-        return modifyIncomingDamage(entity, source, damage);
+    public double limitHealthDamage(SemionTowerEntity entity, double damage) {
+        if (secondPhaseTicks <= 0) return damage;
+        double remaining = entity == null ? health() : entity.getHealth();
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_LIMIT, () -> Math.min(damage, Math.max(0, remaining - 1)), remaining, damage)
+                : Math.min(damage, Math.max(0.0, remaining - 1.0));
     }
 
     @Override
     public double modifyOutgoingDamage(SemionTowerEntity entity, SemionMonsterEntity target, double damage) {
-        return damage * (1 + (totemRevived ? augmentValue(TOTEM, "damageBonus", 1) : 0));
+        double bonus = totemRevived ? augmentValue(TOTEM, "damageBonus", 1) : 0;
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_BOOST, () -> damage * (1 + bonus), damage, bonus)
+                : damage * (1 + bonus);
     }
 
     @Override
@@ -227,6 +236,15 @@ public class NetherTower extends EntityBackedTower {
         if (!NetherTowers.isSkeletonLine(type())) {
             return Optional.empty();
         }
+        if (CombatRuntime.enabled() && candidates.stream().allMatch(t -> t != null && t.runtimeMonster() != null)) {
+            boolean wither = is(NetherTowers.T3_WITHER);
+            return CombatRuntime.targets().select(wither ? Policy.WITHER : Policy.RATIO, towerEntity,
+                    candidates, wither ? value("highHealthThreshold") : 0, null, null, () -> chooseSkeleton(candidates));
+        }
+        return chooseSkeleton(candidates);
+    }
+
+    private Optional<SemionMonsterEntity> chooseSkeleton(List<SemionMonsterEntity> candidates) {
         if (is(NetherTowers.T3_WITHER)) {
             Optional<SemionMonsterEntity> highHealthTarget = candidates.stream()
                     .filter(target -> {
@@ -354,12 +372,22 @@ public class NetherTower extends EntityBackedTower {
     }
 
     private void applyDecay(PlayerLane lane, SemionTowerEntity entity) {
-        double damage = currentMaxHealth() * decayRatioPerSecond() / 20.0;
-        if (decayReductionTicks > 0) {
-            damage *= Math.max(0.0, 1.0 - value("decayReductionRatio"));
-        }
-        double nextHealth = health() - damage;
-        if (secondPhaseTicks > 0) {nextHealth = Math.max(1, nextHealth);}
+        double maximum = currentMaxHealth();
+        double baseRate = baseDecayRatio();
+        double hot = selected(HOT_BLOODED, "decayReduction", .5);
+        boolean reduced = decayReductionTicks > 0;
+        double reduction = reduced ? value("decayReductionRatio") : 0;
+        double damage = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_DECAY,
+                        () -> decayLoss(maximum, baseRate, hot, reduction), maximum, baseRate, hot, reduction, reduced ? 1 : 0)
+                : decayLoss(maximum, baseRate, hot, reduction);
+        double before = health();
+        boolean protectedPhase = secondPhaseTicks > 0;
+        double nextHealth = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_PHASE,
+                        () -> protectedPhase ? Math.max(1, before - damage) : before - damage,
+                        before, damage, protectedPhase ? 1 : 0)
+                : protectedPhase ? Math.max(1, before - damage) : before - damage;
         recordNaturalHealthLoss(Math.max(0, health() - Math.max(0, nextHealth)));
         if (nextHealth <= 0.0 && state() == NetherTowerState.NETHER) {
             reviveAsZombie(lane, entity);
@@ -426,26 +454,35 @@ public class NetherTower extends EntityBackedTower {
         entity.refreshTimedEffect(TimedEffectType.TOWER_ATTACK_SPEED_BONUS, ZOMBIE_ATTACK_SPEED_SOURCE, zombieAttackSpeedBonus(), refreshTicks);
     }
 
+    private double lowHealthBonus(String rateKey, String capKey) {
+        double ratio = healthRatio();
+        double threshold = global("lowHealthThreshold");
+        if (ratio > threshold) return 0;
+        double cap = global(capKey);
+        double rate = global(rateKey);
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_LOW, () -> Math.min(cap, (1 - ratio) * rate), ratio, threshold, rate, cap)
+                : Math.min(cap, (1 - ratio) * rate);
+    }
+
     private double lowHealthDamageBonus() {
-        if (healthRatio() > global("lowHealthThreshold")) {
-            return 0.0;
-        }
-        return Math.min(global("lowHealthDamageBonusCap"), missingHealthRatio() * global("damagePerMissingHealth"));
+        return lowHealthBonus("damagePerMissingHealth", "lowHealthDamageBonusCap");
     }
 
     private double lowHealthLifeStealBonus() {
-        if (healthRatio() > global("lowHealthThreshold")) {
-            return 0.0;
-        }
-        return Math.min(global("lifeStealBonusCap"), missingHealthRatio() * global("lifeStealPerMissingHealth"));
+        return lowHealthBonus("lifeStealPerMissingHealth", "lifeStealBonusCap");
     }
 
     private double missingHealthAttackSpeedBonus() {
         double cap = value("missingHealthAttackSpeedBonusCap");
-        if (state() == NetherTowerState.ZOMBIE && value("zombieMissingHealthAttackSpeedBonusCap") > 0.0) {
-            cap = value("zombieMissingHealthAttackSpeedBonusCap");
-        }
-        return Math.max(0.0, missingHealthRatio() * cap);
+        boolean zombie = state() == NetherTowerState.ZOMBIE;
+        double zombieCap = zombie ? value("zombieMissingHealthAttackSpeedBonusCap") : 0;
+        double effective = zombieCap > 0 ? zombieCap : cap;
+        double ratio = healthRatio();
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_SPEED, () -> Math.max(0, (1 - ratio) * effective),
+                        ratio, cap, zombieCap, zombie ? 1 : 0)
+                : Math.max(0, (1 - ratio) * effective);
     }
 
     private double criticalDamageReduction() {
@@ -459,12 +496,18 @@ public class NetherTower extends EntityBackedTower {
         return state() == NetherTowerState.ZOMBIE ? value("zombieAttackSpeedBonus") : 0.0;
     }
 
-    private double decayRatioPerSecond() {
-        double ratio = state() == NetherTowerState.ZOMBIE
+    private double baseDecayRatio() {
+        return state() == NetherTowerState.ZOMBIE
                 ? global("zombieDecayMaxHealthRatioPerSecond")
                 : global("netherDecayMaxHealthRatioPerSecond");
-        return ratio * (augmentSnapshot().has(HOT_BLOODED)
-                ? 1 - augmentValue(HOT_BLOODED, "decayReduction", .5) : 1);
+    }
+
+    private double decayRatioPerSecond() {
+        return baseDecayRatio() * (1 - selected(HOT_BLOODED, "decayReduction", .5));
+    }
+
+    private static double decayLoss(double maximum, double rate, double hot, double reduction) {
+        return maximum * (rate * (1 - hot)) / 20.0 * Math.max(0.0, 1 - reduction);
     }
 
     void recordNaturalHealthLoss(double loss) {
@@ -491,14 +534,15 @@ public class NetherTower extends EntityBackedTower {
         double base = state() == NetherTowerState.ZOMBIE
                 ? valueOrGlobal("zombieLifeStealRatio")
                 : valueOrGlobal("netherLifeStealRatio");
-        double ratio = base + lowHealthLifeStealBonus() + value("lifeStealBonus");
+        double low = lowHealthLifeStealBonus();
+        double extra = value("lifeStealBonus");
         Monster monster = target == null ? null : target.runtimeMonster();
-        if (is(NetherTowers.T3_PIGLIN_BRUTE)
-                && isCritical()
-                && isTankOrHighHealthTarget(monster)) {
-            ratio += value("tankLifeStealBonus");
-        }
-        return Math.max(0.0, ratio);
+        double tank = is(NetherTowers.T3_PIGLIN_BRUTE) && isCritical() && isTankOrHighHealthTarget(monster)
+                ? value("tankLifeStealBonus") : 0;
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.NETHER_STEAL, () -> Math.max(0, base + low + extra + tank),
+                        base, low, extra, tank)
+                : Math.max(0, base + low + extra + tank);
     }
 
     private boolean isTankOrHighHealthTarget(Monster monster) {
@@ -659,17 +703,81 @@ public class NetherTower extends EntityBackedTower {
                 .map(SemionTowerEntity.class::cast);
     }
 
+    record Progress(boolean zombie, long attacks, long reduced, long pulse, long marks, boolean critical,
+                    double loss, long charges, long phase, boolean used, boolean revived, long revival) {}
+
+    Progress progress() {
+        return new Progress(state() == NetherTowerState.ZOMBIE, attackCounter, decayReductionTicks,
+                pulseCooldownTicks, markCounter, lastAttackWasCritical, naturalHealthLoss, bloodCharges.size(),
+                secondPhaseTicks, totemUsed, totemRevived, Math.max(0, totemReviveTicks));
+    }
+
+    /** The battle engine starts at a wave boundary. Never silently drop mid-wave state. */
+    public double[][] combatProfile() {
+        if (state() != NetherTowerState.NETHER || attackCounter != 0 || totemUsed || naturalHealthLoss != 0
+                || !bloodCharges.isEmpty() || pulseCooldownTicks != 0 || decayReductionTicks != 0) {
+            throw new IllegalStateException("Nether combat capture requires a fresh wave");
+        }
+        int role = switch (type().id()) {
+            case "nether_strider_t1" -> 1;
+            case "nether_piglin_t2" -> 2;
+            case "nether_piglin_brute_t3" -> 3;
+            case "nether_hoglin_t1" -> 4;
+            case "nether_zoglin_t2" -> 5;
+            case "nether_zombified_piglin_t3" -> 6;
+            case "nether_magma_cube_t1" -> 7;
+            case "nether_blaze_t2" -> 8;
+            case "nether_ghast_t3" -> 9;
+            case "nether_skeleton_t1" -> 10;
+            case "nether_wither_skeleton_t2" -> 11;
+            case "nether_wither_t3" -> 12;
+            default -> throw new IllegalArgumentException("Unknown Nether tower " + type().id());
+        };
+        return new double[][] {
+                {role, global("lowHealthThreshold"), criticalThreshold()},
+                {global("lowHealthDamageBonusCap"), global("damagePerMissingHealth"), global("lifeStealBonusCap")},
+                {global("lifeStealPerMissingHealth"), global("netherDecayMaxHealthRatioPerSecond"), global("zombieDecayMaxHealthRatioPerSecond")},
+                {global("zombieReviveHealthRatio"), valueOrGlobal("netherLifeStealRatio"), valueOrGlobal("zombieLifeStealRatio")},
+                {value("lifeStealBonus"), value("missingHealthAttackSpeedBonusCap"), value("zombieMissingHealthAttackSpeedBonusCap")},
+                {value("zombieAttackSpeedBonus"), value("criticalDamageReduction"), value("incomeDamageBonus")},
+                {value("highHealthThreshold"), value("tankDamageBonus"), value("tankLifeStealBonus")},
+                {value("decayReductionRatio"), ticks("decayReductionTicks"), value("killDamageBonus")},
+                {ticks("killDamageBonusTicks"), value("zombieTransitionDamageBonus"), ticks("zombieTransitionDamageBonusTicks")},
+                {value("splashDamageRatio"), value("splashRadius"), value("zombieSplashRadiusBonus")},
+                {value("lowHealthSplashRadiusBonus"), value("pulseDamageRatio"), value("pulseRadius")},
+                {ticks("pulseIntervalTicks"), value("zombieTransitionPulseDamageRatio"), value("zombieTransitionPulseRadius")},
+                {value("extraAttackDamageRatio"), TowerBalanceRuntime.abilityInt(type().id(), "extraAttackEvery", 0), value("secondaryRange")},
+                {value("markDamageTakenBonus"), value("zombieMarkDamageTakenBonus"), TowerBalanceRuntime.abilityInt(type().id(), "maxMarkStacks", 1)},
+                {value("criticalMarkDamageTakenBonus"), ticks("markDurationTicks"), value("criticalSplashDamageRatio")},
+                {value("criticalSplashRadius"), value("lowTargetHealthThreshold"), value("lowTargetDamageBonus")},
+                {value("highHealthDamageBonus"), value("zombieExecuteThreshold"), value("zombieExecuteDamageBonus")},
+                {value("criticalKillLifeStealRatio"), selected(BLOODLETTING, "healthRatio", .2), selected(HOT_BLOODED, "decayReduction", .5)},
+                {(int) selected(SECOND_PHASE, "durationTicks", 60), selected(SECOND_PHASE, "radius", 3), selected(SECOND_PHASE, "damageRatio", .5)},
+                {(int) selected(TOTEM, "reviveDelayTicks", 20), selected(TOTEM, "reviveHealthRatio", .5), selected(TOTEM, "damageBonus", 1)},
+                {health(), markHash("wither_skeleton_mark_0"), markHash("wither_skeleton_mark_1")},
+                {markHash("wither_skeleton_mark_2"), markHash(role == 9 ? "ghast_mark" : "wither_mark"), deployedAtFinalDefense() ? 1 : 0}
+        };
+    }
+
+    private double selected(String card, String key, double fallback) {
+        return augmentSnapshot().has(card) ? augmentValue(card, key, fallback) : 0;
+    }
+
+    private long markHash(String suffix) {
+        return Integer.toUnsignedLong(sourceId(suffix).hashCode());
+    }
+
+    private double criticalThreshold() {
+        return augmentSnapshot().has(HOT_BLOODED)
+                ? augmentValue(HOT_BLOODED, "healthThreshold", .6) : global("criticalHealthThreshold");
+    }
+
     private boolean isCritical() {
-        return healthRatio() <= (augmentSnapshot().has(HOT_BLOODED)
-                ? augmentValue(HOT_BLOODED, "healthThreshold", .6) : global("criticalHealthThreshold"));
+        return healthRatio() <= criticalThreshold();
     }
 
     private double healthRatio() {
         return currentMaxHealth() <= 0.0 ? 0.0 : health() / currentMaxHealth();
-    }
-
-    private double missingHealthRatio() {
-        return 1.0 - healthRatio();
     }
 
     private double healthRatio(SemionMonsterEntity target) {

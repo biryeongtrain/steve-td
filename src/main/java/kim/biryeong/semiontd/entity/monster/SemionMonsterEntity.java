@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.entity.monster;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import de.tomalbrc.bil.api.AnimatedEntity;
 import de.tomalbrc.bil.api.AnimatedEntityHolder;
 import de.tomalbrc.bil.core.holder.entity.living.LivingEntityHolder;
@@ -666,6 +669,11 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
                 : runtimeMonster.attackIntervalTicks();
         double speedBonus = timedEffects.magnitude(TimedEffectType.MONSTER_ATTACK_SPEED_BONUS);
         double speedReduction = activeTimedEffectMagnitude(TimedEffectType.MONSTER_ATTACK_SPEED_REDUCTION);
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.INTERVAL,
+                    () -> Math.max(1, (int) Math.ceil(baseInterval / Math.max(0.01, 1.0 + speedBonus - speedReduction))),
+                    baseInterval, 0, 0, speedBonus, speedReduction, 1);
+        }
         return Math.max(1, (int) Math.ceil(baseInterval / Math.max(0.01, 1.0 + speedBonus - speedReduction)));
     }
 
@@ -826,12 +834,21 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         double baseMultiplier = runtimeMonster == null ? 1.0 : runtimeMonster.movementSpeedMultiplier();
         double speedBonus = timedEffects.magnitude(TimedEffectType.MONSTER_MOVE_SPEED_BONUS);
         double speedReduction = timedEffects.magnitude(TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.SPEED, () -> Math.max(0.01, baseMultiplier * (1.0 + speedBonus - speedReduction)),
+                    baseMultiplier, speedBonus, speedReduction);
+        }
         return Math.max(0.01, baseMultiplier * (1.0 + speedBonus - speedReduction));
     }
 
     public double towerDamageTaken(double baseDamage) {
         double damageReduction = timedEffects.magnitude(TimedEffectType.MONSTER_DAMAGE_REDUCTION);
         double damageTakenBonus = timedEffects.magnitude(TimedEffectType.MONSTER_TOWER_DAMAGE_TAKEN_BONUS);
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.INCOMING,
+                    () -> Math.max(0.0, baseDamage) * Math.max(0.0, 1.0 - damageReduction + damageTakenBonus),
+                    baseDamage, damageReduction, damageTakenBonus);
+        }
         return Math.max(0.0, baseDamage) * Math.max(0.0, 1.0 - damageReduction + damageTakenBonus);
     }
 

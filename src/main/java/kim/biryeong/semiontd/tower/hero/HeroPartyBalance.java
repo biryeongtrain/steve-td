@@ -43,7 +43,7 @@ public final class HeroPartyBalance {
                 "weaponAttackIntervalReductionPerLevel",
                 WEAPON_ATTACK_INTERVAL_REDUCTION_PER_LEVEL
         );
-        return Math.max(1, weaponAttackInterval(weapon) - reduction);
+        return HeroCombat.cycle(weaponAttackInterval(weapon), reduction);
     }
 
     public static double weaponMaxHealthMultiplier(HeroWeapon weapon) {
@@ -88,15 +88,15 @@ public final class HeroPartyBalance {
     }
 
     public static double partyDamageMultiplier(int adventurePoints) {
-        return 1.0 + Math.max(0, adventurePoints) * global("adventureDamagePerPoint", 0.0030);
+        return HeroCombat.gain(adventurePoints, global("adventureDamagePerPoint", 0.0030));
     }
 
     public static double partyHealingMultiplier(int adventurePoints) {
-        return 1.0 + Math.max(0, adventurePoints) * global("adventureHealingPerPoint", 0.0030);
+        return HeroCombat.gain(adventurePoints, global("adventureHealingPerPoint", 0.0030));
     }
 
     public static double partyHealthMultiplier(int adventurePoints) {
-        return 1.0 + Math.max(0, adventurePoints) * global("adventureHealthPerPoint", 0.0045);
+        return HeroCombat.gain(adventurePoints, global("adventureHealthPerPoint", 0.0045));
     }
 
     public static double focusFireReductionPerExtraAttacker() {

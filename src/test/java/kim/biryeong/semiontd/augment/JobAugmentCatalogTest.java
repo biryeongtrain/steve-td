@@ -32,8 +32,8 @@ class JobAugmentCatalogTest {
     @Test
     void allReviewIdsKeepTheirRegisteredBuilderAndOriginalCards() {
         var entries = JobAugmentCatalog.entries();
-        assertEquals(130, entries.size());
-        assertEquals(130, entries.stream().map(JobAugmentCatalog.Entry::reviewId).distinct().count());
+        assertEquals(131, entries.size());
+        assertEquals(131, entries.stream().map(JobAugmentCatalog.Entry::reviewId).distinct().count());
         for (int index = 0; index < JOBS.size(); index++) {
             String job = JOBS.get(index);
             String owner = "semion-td:" + switch (job) {
@@ -60,6 +60,20 @@ class JobAugmentCatalogTest {
     }
 
     @Test
+    void lowHandJokersHaveSeparateTicketsAndCardText() {
+        var card = JobAugmentCatalog.entries().stream().filter(entry -> entry.reviewId().equals("J35-G1"))
+                .findFirst().orElseThrow().definition();
+        assertEquals("semiontd:job_queen_adv_towers_g1", card.id());
+        assertEquals("semion-td:queen_adv_towers", card.requiredJobId());
+        var config = new AugmentConfig(true, true, null, Map.of(card.id(), Map.of("tickets", 2d)), Set.of());
+        assertEquals(3, config.parameter("job_queen_towers_g2", "tickets", -1));
+        assertTrue(AugmentService.offerSummary(card, config).contains("조커 2기"));
+        assertTrue(AugmentDescriptions.describe(card, config).contains("조커 2기"));
+        assertThrows(IllegalArgumentException.class, () -> new AugmentConfig(true, true, null,
+                Map.of(card.id(), Map.of("tickets", 1.5)), Set.of()));
+    }
+
+    @Test
     void everyJobDefaultIsBundledAndPartialConfigurationPreservesExplicitValues() {
         AugmentConfig defaults = AugmentConfig.defaults();
         assertFalse(defaults.enabled());
@@ -75,7 +89,7 @@ class JobAugmentCatalogTest {
         assertFalse(changed.isEnabled("job_mage_towers_p"));
         assertTrue(changed.isEnabled("job_mage_towers_s"));
         assertEquals(changed, AugmentConfig.fromJson(changed.toJson()));
-        assertEquals(130, changed.parameters().keySet().stream().filter(id -> id.startsWith("semiontd:job_")).count());
+        assertEquals(131, changed.parameters().keySet().stream().filter(id -> id.startsWith("semiontd:job_")).count());
     }
 
     @Test

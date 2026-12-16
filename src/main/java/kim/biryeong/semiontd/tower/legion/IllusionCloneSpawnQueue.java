@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.legion;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -31,12 +34,20 @@ public final class IllusionCloneSpawnQueue {
         int spreadTicks = TowerBalanceRuntime.illusionCloneSpawnSpreadTicks();
         for (int index = 0; index < profile.cloneCount(); index++) {
             Vec3 offset = offsets.get(index % offsets.size());
-            int delayTicks = (int) Math.floor(index * (double) spreadTicks / profile.cloneCount());
-            int dueTick = currentTick + delayTicks + (delayTicks > 0 ? 1 : 0);
+            int slot = index;
+            int delay = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.LEGION_DUE,
+                    () -> spawnDelay(slot, spreadTicks, profile.cloneCount()), slot, spreadTicks, profile.cloneCount())
+                    : spawnDelay(slot, spreadTicks, profile.cloneCount());
+            int dueTick = currentTick + delay;
             PENDING_CLONE_SPAWNS
                     .computeIfAbsent(dueTick, ignored -> new ArrayDeque<>())
                     .add(new PendingCloneSpawn(owner, lane, sourceTower, profile, offset));
         }
+    }
+
+    private static int spawnDelay(int slot, int spreadTicks, int count) {
+        int delay = (int) Math.floor(slot * (double) spreadTicks / count);
+        return delay + (delay > 0 ? 1 : 0);
     }
 
     public static void tick() {

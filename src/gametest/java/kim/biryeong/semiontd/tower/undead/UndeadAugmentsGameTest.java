@@ -20,6 +20,7 @@ import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalogs;
 import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.area.AreaEffectLaneIndex;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -74,14 +75,116 @@ public final class UndeadAugmentsGameTest {
             require(close(otherLane.runtimeMonster().health(), 10_000), "Bone shots cannot cross lanes.");
             context.succeed();
         } finally {
-            for (Monster monster : lane.activeMonsters()) {
-                var entity = lane.arenaWorld().getEntity(monster.minecraftEntityId());
-                if (entity != null) entity.discard();
-            }
-            lane.activeMonsters().clear();
-            lane.clearTowers();
-            AreaEffectLaneIndex.unregister(lane);
+            clearBattle(lane);
         }
+    }
+
+    @GameTest
+    public void advHorseGainsSplashFromEitherSkeletonButOnlyStrayRaisesAttack(GameTestHelper context) {
+        checkLegacyAttacks(context, AdvTowers.T3_RANGED_SKELETON_TOWER, 90, 1.08);
+        checkLegacyAttacks(context, AdvTowers.T3_MELEE_TOWER, 67.5, 1.0);
+        context.succeed();
+    }
+
+    private static void checkLegacyAttacks(GameTestHelper context, AdvTowers skeleton, double initialSideDamage,
+                                           double attackMultiplier) {
+        PlayerLane lane = lane(context);
+        try {
+            var donor = tower(lane, skeleton.type(), context, 4);
+            var drowned = tower(lane, AdvTowers.T3_ZOMBIE_TOWER.type(), context, 5);
+            var horse = tower(lane, AdvTowers.T2_UNDEAD_ANIMAL_TOWER.type(), context, 6);
+            lane.markWaveStarted(1);
+            var center = drowned.runtimeEntity(lane).orElseThrow().position().add(0, 0, 1);
+            // Keep float health rounding across repeated fractional hits below the 0.001 assertion tolerance.
+            int hp = 1_500;
+            var primary = monster(context, lane, center, 1, hp);
+            var near = monster(context, lane, center.add(.75, 0, 0), 1, hp);
+            var next = monster(context, lane, center.add(-1, 0, 0), 1, hp);
+
+            // Resolve a 60-tick attack budget without ticking AI, incoming hits or debuff scans.
+            attackForThreeSeconds(lane, primary, drowned, horse);
+            require(close(near.runtimeMonster().health(), hp) && close(next.runtimeMonster().health(), hp),
+                    "A fresh horse has no splash.");
+            attackForThreeSeconds(lane, primary, donor);
+            require(close(primary.runtimeMonster().health(), hp - 264), "Unexpected starting single-target output.");
+            for (var side : List.of(near, next)) {
+                require(close(side.runtimeMonster().health(), hp - initialSideDamage), "Wrong skeleton side damage.");
+            }
+
+            boolean attackStacks = skeleton == AdvTowers.T3_RANGED_SKELETON_TOWER;
+            var original = drowned.runtimeEntity(lane).orElseThrow();
+            drowned.syncHealth(125);
+            original.syncTowerState(drowned);
+            lane.killTower(donor);
+            require(close(original.getHealth(), attackStacks ? 125 : 175)
+                    && close(original.getMaxHealth(), attackStacks ? 400 : 450),
+                    "The flat health grant must update actual and max HP by the same amount");
+            var third = monster(context, lane, center.add(0, 0, 2), 1, hp);
+            var otherLane = monster(context, lane, center.add(.1, 0, 0), 2, hp);
+            var source = horse.runtimeEntity(lane).orElseThrow();
+            source.recordAttack(primary, source.attackDamageAmount(primary), 0, 0, false);
+            attackForThreeSeconds(lane, primary, drowned, horse);
+            double horseHits = 5 * (attackStacks ? 28.5 : 18);
+            require(close(primary.runtimeMonster().health(), hp - 264 - 84 * attackMultiplier - horseHits),
+                    "Unexpected primary HP after " + skeleton + " died: " + primary.runtimeMonster().health());
+            for (var side : List.of(near, next)) {
+                require(close(side.runtimeMonster().health(), hp - initialSideDamage - horseHits * .12),
+                        "Unexpected secondary HP after " + skeleton + " died: " + side.runtimeMonster().health());
+            }
+            require(close(third.runtimeMonster().health(), hp) && close(otherLane.runtimeMonster().health(), hp),
+                    "Extra damage must respect the target limit and lane.");
+
+            for (int round = 2; round <= 8; round++) {
+                lane.resetForRound();
+                lane.markWaveStarted(round);
+                lane.killTower(donor);
+            }
+            double cappedHorseHits = 5 * (attackStacks ? 102 : 18);
+            double cappedMultiplier = attackStacks ? 1.64 : 1.0;
+            require(close(drowned.currentMaxHealth(), attackStacks ? 400 : 800),
+                    "Unexpected drowned health after eight battles");
+            double primaryBefore = primary.runtimeMonster().health();
+            double sideBefore = near.runtimeMonster().health();
+            attackForThreeSeconds(lane, primary, drowned, horse);
+            require(close(primaryBefore - primary.runtimeMonster().health(), 84 * cappedMultiplier + cappedHorseHits),
+                    "Unexpected primary damage at the stack cap");
+            for (var side : List.of(near, next)) {
+                require(close(sideBefore - side.runtimeMonster().health(), cappedHorseHits * .96),
+                        "Horse splash must reach 96% after eight tier 3 stacks");
+            }
+            require(close(third.runtimeMonster().health(), hp) && close(otherLane.runtimeMonster().health(), hp),
+                    "More stacks must not increase the target count or cross lanes");
+
+            var front = drowned.runtimeEntity(lane).orElseThrow();
+            require(close(front.attackDamageAmount(primary), 21 * cappedMultiplier), "Wrong base attack for ADV drowned");
+            require(front.hurtServer(context.getLevel(), front.damageSources().generic(), 10.0F),
+                    "ADV drowned should take the triggering hit");
+            require(close(front.attackDamageAmount(primary), 21 * cappedMultiplier + 8),
+                    "Being hit should add a single flat +8 after the permanent attack bonus");
+            require(TowerBalanceRuntime.abilityTicks(drowned.type().id(), "damageBoostTicks") == 100,
+                    "The on-hit damage boost should still last five seconds");
+        } finally {
+            clearBattle(lane);
+        }
+    }
+
+    private static void attackForThreeSeconds(PlayerLane lane, SemionMonsterEntity primary, EntityBackedTower... towers) {
+        for (var tower : towers) {
+            var source = tower.runtimeEntity(lane).orElseThrow();
+            for (int tick = 0; tick < 60; tick += source.attackIntervalTicks()) {
+                attack(source, primary);
+            }
+        }
+    }
+
+    private static void clearBattle(PlayerLane lane) {
+        for (Monster monster : lane.activeMonsters()) {
+            var entity = lane.arenaWorld().getEntity(monster.minecraftEntityId());
+            if (entity != null) entity.discard();
+        }
+        lane.activeMonsters().clear();
+        lane.clearTowers();
+        AreaEffectLaneIndex.unregister(lane);
     }
 
     @GameTest
@@ -196,8 +299,12 @@ public final class UndeadAugmentsGameTest {
     }
 
     private static SemionMonsterEntity monster(GameTestHelper context, PlayerLane lane, Vec3 position, int laneId) {
+        return monster(context, lane, position, laneId, 10_000);
+    }
+
+    private static SemionMonsterEntity monster(GameTestHelper context, PlayerLane lane, Vec3 position, int laneId, int hp) {
         Monster monster = new Monster("bone_target_" + UUID.randomUUID(), TeamId.RED, laneId,
-                Optional.empty(), Optional.empty(), 10_000, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
+                Optional.empty(), Optional.empty(), hp, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(monster, null);
         entity.setNoAi(true);

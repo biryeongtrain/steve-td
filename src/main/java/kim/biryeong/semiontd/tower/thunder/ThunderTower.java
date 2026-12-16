@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.thunder;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -133,6 +135,14 @@ public class ThunderTower extends ProductionTower {
         if (!drawsPower()) {
             return damage;
         }
+        if (CombatRuntime.enabled()) {
+            var factors = grid.factors();
+            double peak = ThunderTowers.isSurge(type()) ? ThunderBalance.surgeMaxMultiplier(type().id()) : 1.0;
+            double base = damage;
+            return CombatRuntime.decide(CombatRule.SURGE,
+                    () -> base * factors.damage() * (1.0 + (peak - 1.0) * factors.headroom()),
+                    base, factors.damage(), peak, factors.headroom());
+        }
         damage *= grid.damageMultiplier();
 
         if (ThunderTowers.isSurge(type())) {
@@ -150,11 +160,15 @@ public class ThunderTower extends ProductionTower {
         if (!drawsPower()) {
             return interval;
         }
-        double speed = grid.attackSpeedMultiplier();
+        double speed = CombatRuntime.enabled() ? grid.factors().speed() : grid.attackSpeedMultiplier();
         if (speed >= 1.0) {
             return interval;
         }
         // A slower tower has a longer interval, so divide.
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.POWER_INTERVAL,
+                    () -> (int) Math.max(1, Math.round(interval / Math.max(0.1, speed))), interval, speed);
+        }
         return (int) Math.max(1, Math.round(interval / Math.max(0.1, speed)));
     }
 
@@ -353,10 +367,11 @@ public class ThunderTower extends ProductionTower {
             idleChargeTicks = 0;
             return;
         }
-        if (++idleChargeTicks >= augmentSnapshot().parameter("job_thunder_s", "chargeTicks", 20)) {
-            idleChargeTicks = 0;
-            storedShots = Math.min((int) augmentSnapshot().parameter("job_thunder_s", "maxShots", 3), storedShots + 1);
-        }
+        var charged = CombatRuntime.charge(idleChargeTicks, storedShots,
+                augmentSnapshot().parameter("job_thunder_s", "chargeTicks", 20),
+                (int) augmentSnapshot().parameter("job_thunder_s", "maxShots", 3));
+        idleChargeTicks = charged.idle();
+        storedShots = charged.shots();
     }
 
     private static List<SemionMonsterEntity> nearbyEnemies(SemionTowerEntity source) {

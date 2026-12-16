@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.List;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.tower.LogarithmicScaling;
@@ -126,7 +128,9 @@ public final class EndConfig {
             if (disabled()) {
                 return 0.0;
             }
-            return LogarithmicScaling.logarithmicBonus(rawBonus, threshold, scale);
+            if (!CombatRuntime.enabled()) return LogarithmicScaling.logarithmicBonus(rawBonus, threshold, scale);
+            return CombatRuntime.decide(CombatRule.END_SCALE,
+                    () -> LogarithmicScaling.logarithmicBonus(rawBonus, threshold, scale), rawBonus, threshold, scale);
         }
     }
 

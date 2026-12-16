@@ -174,13 +174,13 @@ public final class EndAugmentGameTest {
         }
     }
 
-    private static final class Fixture implements AutoCloseable {
+    public static final class Fixture implements AutoCloseable {
         private final GameTestHelper context;
-        private final UUID owner = UUID.randomUUID();
-        private final PlayerLane lane;
+        public final UUID owner = UUID.randomUUID();
+        public final PlayerLane lane;
         private final List<SemionMonsterEntity> monsters = new ArrayList<>();
 
-        private Fixture(GameTestHelper context, String... ids) {
+        public Fixture(GameTestHelper context, String... ids) {
             this.context = context;
             var layout = new LaneRegionLayout(1, Vec3.atCenterOf(context.absolutePos(new BlockPos(1, 2, 1))),
                     List.of(Vec3.atCenterOf(context.absolutePos(new BlockPos(7, 2, 7)))),
@@ -197,20 +197,20 @@ public final class EndAugmentGameTest {
             AreaEffectLaneIndex.register(lane);
         }
 
-        private GridPosition position(int offset) {return GridPosition.from(context.absolutePos(new BlockPos(3 + offset, 2, 3)));}
-        private SemionTowerEntity entity(EntityBackedTower tower) {return tower.runtimeEntity(lane).orElseThrow();}
-        private void add(EntityBackedTower tower) {lane.addTower(tower); entity(tower).setNoAi(true);}
+        public GridPosition position(int offset) {return GridPosition.from(context.absolutePos(new BlockPos(3 + offset, 2, 3)));}
+        public SemionTowerEntity entity(EntityBackedTower tower) {return tower.runtimeEntity(lane).orElseThrow();}
+        public void add(EntityBackedTower tower) {lane.addTower(tower); entity(tower).setNoAi(true);}
         private WarlockTower warlock(int offset) {
             WarlockTower tower = new WarlockTower(WarlockTowers.RANGED_WARLOCK_TOWER, owner, TeamId.RED, 1, position(offset));
             add(tower);
             return tower;
         }
-        private EndTower end(TowerType type) {
+        EndTower end(TowerType type) {
             EndTower tower = new EndTower(type, owner, TeamId.RED, 1, position(0));
             add(tower);
             return tower;
         }
-        private SemionMonsterEntity target(Vec3 position, double health) {
+        public SemionMonsterEntity target(Vec3 position, double health) {
             Monster monster = new Monster("augment_target", TeamId.RED, 1, Optional.empty(), Optional.empty(), health, 0, 1,
                     AttackKind.MELEE, "minecraft:zombie", 0);
             monster.setOrigin(MonsterOrigin.NATURAL_WAVE);

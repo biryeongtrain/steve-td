@@ -183,7 +183,7 @@ public final class IllagerAugmentsGameTest {
         } finally {cleanup(lane, targets);}
     }
 
-    private static PlayerLane lane(GameTestHelper context) {
+    static PlayerLane lane(GameTestHelper context) {
         TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
         var layout = new LaneRegionLayout(1, Vec3.atCenterOf(context.absolutePos(new BlockPos(1, 2, 1))),
                 List.of(Vec3.atCenterOf(context.absolutePos(new BlockPos(7, 2, 7)))),
@@ -204,8 +204,14 @@ public final class IllagerAugmentsGameTest {
     }
 
     private static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position) {
-        Monster runtime = new Monster("illager_augment_target", TeamId.RED, 1, Optional.empty(), Optional.empty(),
-                10000, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
+        return target(context, lane, position, 10000, false);
+    }
+
+    static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position, double hp, boolean income) {
+        Monster runtime = new Monster("illager_augment_target", TeamId.RED, 1,
+                income ? Optional.of(new UUID(26, 1)) : Optional.empty(),
+                income ? Optional.of(TeamId.BLUE) : Optional.empty(),
+                hp, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
         var target = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         target.configureFrom(runtime, lane.laneLayout());
         target.setNoAi(true);
@@ -222,7 +228,7 @@ public final class IllagerAugmentsGameTest {
                 5, AugmentRarity.GOLD, card, PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none()))));
     }
 
-    private static void cleanup(PlayerLane lane, List<SemionMonsterEntity> targets) {
+    static void cleanup(PlayerLane lane, List<SemionMonsterEntity> targets) {
         targets.forEach(SemionMonsterEntity::discard);
         lane.clearTowers();
         AreaEffectLaneIndex.unregister(lane);

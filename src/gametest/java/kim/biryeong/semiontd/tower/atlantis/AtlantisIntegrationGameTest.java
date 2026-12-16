@@ -424,6 +424,43 @@ public final class AtlantisIntegrationGameTest {
      * reads {@link PressureZone#allyDamageReduction()}, so without this the promise is silent.
      */
     @GameTest(structure = "semion-td-gametest:combat_arena")
+    public void overlappingPressureZonesCapTheActualMovementPenalty(GameTestHelper context) {
+        TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
+        UUID owner = stableUuid("atlantis-slow-overlap");
+        PlayerLane lane = testLane(context, owner, 1, 0);
+        var group = new TeamLaneGroup(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));
+        group.addLane(lane);
+        var turtle = atlantisTower(AtlantisTowers.TURTLE_T3, owner, position(context, 3, 2, 8));
+        try {
+            lane.addTower(turtle);
+            var zones = AtlantisStates.zones(owner);
+            require(zones.size() >= 2, "The overlap test needs two zones.");
+            var midpoint = zones.get(0).center().lerp(zones.get(1).center(), .5);
+            var carrier = spawnMonster(context, lane, "overlap", position(context, 5, 2, 8));
+            var source = entity(context, carrier);
+            source.setPos(midpoint);
+            carrier.markMinecraftEntitySpawned(source.getId(), midpoint.x, midpoint.y, midpoint.z);
+            require(AtlantisStates.overlapCount(owner, midpoint) == 2, "Carrier must be in two zones");
+            double speed = source.movementSpeedMultiplier();
+            AtlantisPressure.addStacks(source.getUUID(), owner, turtle.originalPosition(),
+                    9, 10, 10, AtlantisBalance.stackDurationTicks());
+            turtle.tick(lane);
+            requireClose(AtlantisBalance.maxSlow(), source.activeTimedEffectMagnitude(
+                    kim.biryeong.semiontd.effect.TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION),
+                    "Sourced slows must share the cap.");
+            requireClose(speed * (1.0 - AtlantisBalance.maxSlow()), source.movementSpeedMultiplier(),
+                    "Movement must use the capped, combined slow.");
+            require(AtlantisPressure.insideZone(owner, source.getUUID()), "Slow must not consume pressure.");
+            require(AtlantisPressure.stacks(owner, source.getUUID()) == 9, "A scan must not change stacks.");
+            context.succeed();
+        } finally {
+            group.closeRuntime();
+            AtlantisPressure.clearPlayer(owner);
+            AtlantisStates.clear(owner);
+        }
+    }
+
+    @GameTest(structure = "semion-td-gametest:combat_arena")
     public void zonesShieldFriendlyTowersStandingInsideThem(GameTestHelper context) {
         TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
         AtlantisStates.clearAll();

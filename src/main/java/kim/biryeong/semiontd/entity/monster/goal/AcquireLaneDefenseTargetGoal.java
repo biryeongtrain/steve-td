@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.entity.monster.goal;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -103,6 +104,14 @@ public final class AcquireLaneDefenseTargetGoal extends Goal {
                         || towerEntity.runtimeTower() == null
                         || towerEntity.runtimeTower().targetableByMonsters())
                 .toList();
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().defense(monster, candidates, AcquireLaneDefenseTargetGoal::prefersEqualDistance,
+                    () -> chooseDefense(candidates));
+        }
+        return chooseDefense(candidates);
+    }
+
+    private LivingEntity chooseDefense(List<LivingEntity> candidates) {
         Comparator<LivingEntity> priority = Comparator
                 .comparingInt((LivingEntity entity) -> ((LaneDefenseEntity) entity).aggroPriority()).reversed()
                 .thenComparingDouble(monster::distanceToSqr);

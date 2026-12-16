@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.undead;
 
+import kim.biryeong.semiontd.combat.DeathGrowth;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.UUID;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.Monster;
@@ -13,7 +15,7 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import net.minecraft.world.phys.Vec3;
 
-public class UndeadMeleeSkeletonTower extends SplashTower {
+public class UndeadMeleeSkeletonTower extends SplashTower implements DeathGrowth.Listener {
     private int killStacks;
 
     public UndeadMeleeSkeletonTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -33,16 +35,37 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     protected double builderCurrentMaxHealth() {
+        if (LegacyRecipientTower.advanced(this)) return super.builderCurrentMaxHealth();
         return UndeadAugments.copyHealth(this, applyTraitMaxHealth(maxHealth() + killStacks * healthPerStack()));
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        return UndeadAugments.copyDamage(this, damageAmount + killStacks * damagePerStack());
+        if (LegacyRecipientTower.advanced(this)) return damageAmount;
+        return UndeadAugments.copyDamage(this, CombatRuntime.stackDamage(damageAmount, killStacks, damagePerStack(), 0));
+    }
+
+    @Override
+    public void onWaveStarted(PlayerLane lane, int round) {
+        super.onWaveStarted(lane, round);
+        LegacyRecipientTower.armGift(this);
+    }
+
+    @Override
+    public void onDeath(PlayerLane lane) {
+        super.onDeath(lane);
+        LegacyRecipientTower.give(this, lane, false);
+    }
+
+    @Override
+    public void resetForRound(PlayerLane lane) {
+        LegacyRecipientTower.resetGift(this);
+        super.resetForRound(lane);
     }
 
     @Override
     public java.util.List<String> runtimeDetailLines() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.donorDetails(this);
         return java.util.List.of("사망 스택 " + killStacks + "/" + stackCap()
                 + " (공격력 +" + oneDecimal(killStacks * damagePerStack())
                 + ", 체력 +" + oneDecimal(killStacks * healthPerStack()) + ")");
@@ -77,8 +100,28 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
     }
 
     @Override
+    public DeathGrowth.Stack deathStack() {
+        if (getClass() != UndeadMeleeSkeletonTower.class || LegacyRecipientTower.advanced(this) || isTemporaryCopy()) return null;
+        return new DeathGrowth.Stack(position(), value("deathStackRange"), false, killStacks, 1, stackCap());
+    }
+
+    @Override
+    public boolean acceptsDeathAt(Vec3 position) {
+        return isWithinDeathStackRange(position);
+    }
+
+    @Override
+    public void applyDeathStack(PlayerLane lane, Monster monster, double next) {
+        if (monster != null) UndeadAugments.onMonsterDeath(this, lane, monster, killStacks >= stackCap());
+        if (killStacks >= stackCap()) return;
+        killStacks = (int) next;
+        syncHealth(health() + healthPerStack());
+        if (lane != null) onStateChanged(lane);
+    }
+
+    @Override
     public void onNearbyMonsterDeath(PlayerLane lane, Monster monster, Vec3 deathPosition) {
-        if (!isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
             UndeadAugments.onMonsterDeath(this, lane, monster, killStacks >= stackCap());
             incrementDeathStack(lane);
         }
@@ -86,7 +129,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     public void onNearbyTowerDeath(PlayerLane lane, Tower destroyedTower) {
-        if (!isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
                 && isWithinDeathStackRange(destroyedTower.position())) {
             incrementDeathStack(lane);
         }
@@ -109,7 +152,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
         if (killStacks >= stackCap()) {
             return;
         }
-        killStacks++;
+        killStacks = (int) CombatRuntime.cappedStack(killStacks, 1, stackCap());
         syncHealth(health() + healthPerStack());
         if (lane != null) {
             onStateChanged(lane);
@@ -118,6 +161,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     protected void copyRuntimeStateFrom(Tower previousTower) {
+        if (LegacyRecipientTower.advanced(this)) return;
         if (previousTower instanceof UndeadMeleeSkeletonTower skeletonTower) {
             killStacks = Math.min(stackCap(), skeletonTower.killStacks);
         }

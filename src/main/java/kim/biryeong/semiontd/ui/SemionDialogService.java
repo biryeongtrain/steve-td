@@ -1,6 +1,10 @@
 package kim.biryeong.semiontd.ui;
 
 import eu.pb4.polymer.resourcepack.api.PolymerResourcePackUtils;
+import kim.biryeong.semiontd.tower.queen.QueenPoker;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
+import kim.biryeong.semiontd.tower.insect.InsectBalance;
+import kim.biryeong.semiontd.tower.insect.InsectUnitTower;
 import kim.biryeong.semiontd.ui.rp.AugmentTextShader;
 import kim.biryeong.semiontd.tower.gamble.PokerTableTower;
 import kim.biryeong.semiontd.tower.gamble.GamblerTower;
@@ -290,6 +294,11 @@ public final class SemionDialogService {
                         jobCategoryLabel("창작 빌더", JobRegistry.creativeBuilders()),
                         "/semiontd job ui creative",
                         "색다른 규칙과 운영을 담은 빌더입니다."
+                ),
+                actionButton(
+                        jobCategoryLabel("실험 빌더", JobRegistry.experimentalBuilders()),
+                        "/semiontd job ui experimental",
+                        "동물·언데드·붉은 여왕·벌레의 ADV 전용 타워를 시험해 보세요."
                 )
         );
 
@@ -297,13 +306,17 @@ public final class SemionDialogService {
     }
 
     public void showJobSelection(ServerPlayer player, SemionGame game, boolean official) {
+        showJobSelection(player, game, official ? JobRegistry.Category.OFFICIAL : JobRegistry.Category.CREATIVE);
+    }
+
+    public void showJobSelection(ServerPlayer player, SemionGame game, JobRegistry.Category group) {
         SemionJob currentJob = displayedJob(player, game);
-        String category = official ? "공식 빌더" : "창작 빌더";
+        String category = group.label();
         String body = "<gradient:#67e8f9:#a78bfa><bold>" + category + "</bold></gradient>\n"
                 + "<gray>현재 선택</gray> <yellow>" + currentJob.displayName().getString() + "</yellow>\n"
                 + "<gray>버튼에 마우스를 올려 운영 방법을 확인하세요.</gray>";
         ArrayList<ActionButton> actions = new ArrayList<>();
-        List<SemionJob> jobs = official ? JobRegistry.officialBuilders() : JobRegistry.creativeBuilders();
+        List<SemionJob> jobs = group.builders();
         for (SemionJob job : jobs) {
             actions.add(jobButton(job, currentJob.id().equals(job.id())));
         }
@@ -330,6 +343,11 @@ public final class SemionDialogService {
                         jobCategoryLabel("창작 빌더", JobRegistry.creativeBuilders()),
                         "/semiontd job manage creative",
                         "창작 빌더 킬스위치를 관리합니다."
+                ),
+                actionButton(
+                        jobCategoryLabel("실험 빌더", JobRegistry.experimentalBuilders()),
+                        "/semiontd job manage experimental",
+                        "실험 빌더의 활성 상태를 관리합니다."
                 )
         );
         showActions(
@@ -343,8 +361,12 @@ public final class SemionDialogService {
     }
 
     public void showJobManagement(ServerPlayer player, boolean official) {
-        String category = official ? "공식 빌더" : "창작 빌더";
-        List<SemionJob> jobs = official ? JobRegistry.officialBuilders() : JobRegistry.creativeBuilders();
+        showJobManagement(player, official ? JobRegistry.Category.OFFICIAL : JobRegistry.Category.CREATIVE);
+    }
+
+    public void showJobManagement(ServerPlayer player, JobRegistry.Category group) {
+        String category = group.label();
+        List<SemionJob> jobs = group.builders();
         ArrayList<ActionButton> actions = new ArrayList<>();
         for (SemionJob job : jobs) {
             actions.add(jobManagementButton(job));
@@ -396,6 +418,11 @@ public final class SemionDialogService {
                         jobCategoryLabel("창작 빌더", JobRegistry.creativeBuilders()),
                         "/semiontd job stats creative",
                         "창작 빌더의 직업 통계를 표시합니다."
+                ),
+                actionButton(
+                        jobCategoryLabel("실험 빌더", JobRegistry.experimentalBuilders()),
+                        "/semiontd job stats experimental",
+                        "실험 빌더의 직업 통계를 표시합니다."
                 )
         );
         showActions(player, "세미온 TD 직업 통계", bodies, actions, 2);
@@ -407,6 +434,15 @@ public final class SemionDialogService {
             JobStatisticsState state,
             boolean official
     ) {
+        showJobStatistics(player, snapshot, state, official ? JobRegistry.Category.OFFICIAL : JobRegistry.Category.CREATIVE);
+    }
+
+    public void showJobStatistics(
+            ServerPlayer player,
+            JobStatisticsSnapshot snapshot,
+            JobStatisticsState state,
+            JobRegistry.Category group
+    ) {
         if (snapshot.participantAppearances() == 0L && state == JobStatisticsState.LOADING) {
             show(player, "세미온 TD 직업 통계", "<yellow>직업 통계를 집계하고 있습니다.</yellow>");
             return;
@@ -416,7 +452,7 @@ public final class SemionDialogService {
             return;
         }
 
-        String category = official ? "공식 빌더" : "창작 빌더";
+        String category = group.label();
         ArrayList<DialogBody> bodies = new ArrayList<>();
         bodies.add(jobStatisticsHeader(
                 miniMessage("<gradient:#67e8f9:#facc15><bold>" + category + " 통계</bold></gradient>")
@@ -424,7 +460,7 @@ public final class SemionDialogService {
         bodies.add(new PlainMessage(jobStatisticsCategoryOverview(snapshot), JOB_STATISTICS_WIDTH));
         appendJobStatisticsState(bodies, state);
 
-        List<JobStatisticsRow> rows = jobStatisticsCategoryRows(snapshot, official);
+        List<JobStatisticsRow> rows = jobStatisticsCategoryRows(snapshot, group);
         addJobStatisticsSummary(bodies, snapshot, rows);
         ArrayList<ActionButton> actions = new ArrayList<>();
         for (JobStatisticsRow row : rows) {
@@ -541,9 +577,11 @@ public final class SemionDialogService {
     }
 
     static List<JobStatisticsRow> jobStatisticsCategoryRows(JobStatisticsSnapshot snapshot, boolean official) {
-        java.util.Set<String> categoryIds = (official
-                ? JobRegistry.officialBuilders()
-                : JobRegistry.creativeBuilders()).stream()
+        return jobStatisticsCategoryRows(snapshot, official ? JobRegistry.Category.OFFICIAL : JobRegistry.Category.CREATIVE);
+    }
+
+    static List<JobStatisticsRow> jobStatisticsCategoryRows(JobStatisticsSnapshot snapshot, JobRegistry.Category group) {
+        java.util.Set<String> categoryIds = group.builders().stream()
                 .map(job -> job.id().toString())
                 .collect(java.util.stream.Collectors.toSet());
         return jobStatisticsRows(snapshot).stream()
@@ -758,7 +796,7 @@ public final class SemionDialogService {
             body.append("<gray>아래 버튼에서 업그레이드를 선택하세요.</gray>\n");
             body.append("<white> </white>\n");
         } else if (selectedTower != null) {
-            body.append("<gray>현재 위치 타워는 더 이상 업그레이드할 수 없습니다.</gray>\n");
+            body.append(unavailableUpgradeMessage(selectedTower)).append("\n");
         } else if (showGroupPicker) {
             body.append("<gray>먼저 분류를 고르세요.</gray> <yellow>").append(groups.size()).append("</yellow><gray>개 계열</gray>\n");
         } else if (entries.isEmpty() && job instanceof kim.biryeong.semiontd.job.BlueprintTowerJob) {
@@ -769,10 +807,19 @@ public final class SemionDialogService {
             body.append(towerConstructionCandidateSummary(group, entries.size()));
         }
         if (selectedTower == null && entries.stream()
-                .anyMatch(entry -> entry.type().id().equals(QueenTowers.RANDOM_CARD_SOLDIER.id()))) {
-            QueenCard nextCard = QueenStates.state(player.getUUID()).peekNextCard();
+                .anyMatch(entry -> AdvTowers.roleOf(entry.type()).id().equals(QueenTowers.RANDOM_CARD_SOLDIER.id()))) {
+            var queenState = QueenStates.state(player.getUUID());
+            QueenCard nextCard = queenState.peekNextCard();
             body.append("<light_purple>다음 카드</light_purple> <white>")
                     .append(nextCard.label()).append(" (").append(nextCard.suit().displayName()).append(")</white>\n");
+            if (queenState.jokerTickets() > 0) {
+                body.append("<gold>남은 조커 배치권 ").append(queenState.jokerTickets()).append("장</gold>\n");
+            }
+            if (entries.stream().anyMatch(entry -> AdvTowers.find(entry.type()) == AdvTowers.RANDOM_CARD_SOLDIER)) {
+                game.playerLane(player.getUUID()).flatMap(lane -> TowerPlacementPositions.resolveGrid(lane, player.blockPosition())
+                        .map(position -> QueenPoker.previewLow(lane, position, nextCard)))
+                        .ifPresent(preview -> body.append("<gold>").append(preview).append("</gold>\n"));
+            }
         }
 
         ArrayList<ActionButton> actions = new ArrayList<>();
@@ -1019,7 +1066,7 @@ public final class SemionDialogService {
                         .map(SemionTowerEntity::attackIntervalTicks)
                         .orElseGet(() -> tower.adjustAttackInterval(tower.type().attackIntervalTicks()));
         double currentMaxHealth = previewEndTower != null
-                ? previewEndTower.previewHatchedMaxHealth()
+                ? previewEndTower.previewHatchedMaxHealthWithBonuses()
                 : tower.currentMaxHealth();
 
         StringBuilder body = new StringBuilder();
@@ -2134,7 +2181,7 @@ public final class SemionDialogService {
         boolean enabled = JobRegistry.isEnabled(job);
         Component label = Component.literal((enabled ? "켜짐 · " : "꺼짐 · ") + job.displayName().getString())
                 .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED);
-        String command = "/semiontd job " + (enabled ? "disable " : "enable ") + job.id();
+        String command = jobManagementCommand(job, enabled);
         String tooltip = enabled
                 ? "클릭하면 이 직업을 비활성화합니다. 진행 중인 경기는 유지됩니다."
                 : "클릭하면 이 직업을 다시 활성화합니다.";
@@ -2148,6 +2195,10 @@ public final class SemionDialogService {
                 traitTooltip(trait, slot),
                 TRAIT_BUTTON_WIDTH
         );
+    }
+
+    static String jobManagementCommand(SemionJob job, boolean enabled) {
+        return "/semiontd job " + (enabled ? "disable " : "enable ") + job.id().getPath();
     }
 
     public static String jobSelectionCommand(SemionJob job) {
@@ -2246,14 +2297,32 @@ public final class SemionDialogService {
                         .withBold(true));
     }
 
-    private static Component towerTooltip(ProductionTowerCatalog.CatalogEntry entry, long mineralCost, boolean affordable, boolean recommended, int slotCost) {
+    static String unavailableUpgradeMessage(Tower tower) {
+        if (tower instanceof InsectUnitTower insect && insect.awaitingFirstWave()) {
+            return "<yellow>" + InsectUnitTower.FIRST_UPGRADE_HINT + "</yellow>";
+        }
+        return "<gray>현재 위치 타워는 더 이상 업그레이드할 수 없습니다.</gray>";
+    }
+
+    static String towerHealthPreview(TowerType type) {
+        AdvTowers unit = AdvTowers.find(type);
+        if (unit == null || unit.family() != AdvTowers.Family.INSECT || unit == AdvTowers.SPAWNER) {
+            return formatHealth(type.maxHealth(), "");
+        }
+        double first = Math.max(1.0, type.maxHealth() * InsectBalance.moltingMultiplier(type, 0));
+        double last = Math.max(1.0, type.maxHealth() * InsectBalance.moltingMultiplier(type, unit.tier()));
+        return formatHealth(first, "") + " <gray>→ 탈피 " + unit.tier() + "회 후 " + formatNumber(last) + "</gray>";
+    }
+
+    static Component towerTooltip(ProductionTowerCatalog.CatalogEntry entry, long mineralCost, boolean affordable, boolean recommended, int slotCost) {
         var type = entry.type();
         double attacksPerSecond = 20.0 / Math.max(1, type.attackIntervalTicks());
         MutableComponent tooltip = mutableMiniMessage("<white><bold>" + type.displayName() + "</bold></white>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n<yellow>타워 수 " + slotCost + "</yellow>\n");
         tooltip.append(dividerComponent(160)).append(Component.literal("\n"));
-        tooltip.append(mutableMiniMessage(formatHealth(type.maxHealth(), "") + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
+        tooltip.append(mutableMiniMessage(towerHealthPreview(type) + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
         tooltip.append(dividerComponent(160));
-        appendTowerDescription(tooltip, PirateTowers.isPirateTower(type) ? type.description() : type.description().stream().limit(2).toList());
+        appendTowerDescription(tooltip, PirateTowers.isPirateTower(type) || AdvTowers.find(type) != null
+                ? type.description() : type.description().stream().limit(2).toList());
         return tooltip;
     }
 
@@ -2273,9 +2342,9 @@ public final class SemionDialogService {
         MutableComponent tooltip = mutableMiniMessage("<yellow><bold>" + option.displayName() + "</bold></yellow>\n" + (recommended ? "<blue>빌드 추천</blue>\n" : "") + "<gray>대상</gray> <white>" + type.displayName() + "</white>\n" + DIAMOND_GRADIENT + "\uD83D\uDC8E " + mineralCost + " 다이아" + GRADIENT_CLOSE + (affordable ? " <green>(구매 가능)</green>" : " <red>(부족)</red>") + "\n" + capacityLine + advExperienceRequirementLine(currentTower, option));
         if (!actionOnly) {
             tooltip.append(dividerComponent(160)).append(Component.literal("\n"));
-            double maxHealth = currentTower instanceof FutureAgencyAgentTower agent
-                    ? agent.previewUpgradeMaxHealth(type) : type.maxHealth();
-            tooltip.append(mutableMiniMessage(formatHealth(maxHealth, "") + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
+            String health = currentTower instanceof FutureAgencyAgentTower agent
+                    ? formatHealth(agent.previewUpgradeMaxHealth(type), "") : towerHealthPreview(type);
+            tooltip.append(mutableMiniMessage(health + "\n" + formatTowerTypePrimaryDamage(type) + "\n" + formatAttackSpeed(attacksPerSecond, type.attackIntervalTicks(), "") + "\n" + formatAttackRange(type.range(), "") + " <dark_gray>|</dark_gray> " + formatAggroPriority(type.aggroPriority(), "") + "\n"));
             tooltip.append(dividerComponent(160));
             appendTowerDescription(tooltip, type.description());
         }

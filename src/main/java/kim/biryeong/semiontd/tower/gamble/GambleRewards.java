@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Arrays;
 import java.util.List;
 
@@ -59,11 +61,16 @@ public final class GambleRewards {
         if (delta >= 0.0 || state == null || !state.has(GambleAbility.LOSS_INSURANCE)) {
             return delta;
         }
-        return delta * Math.max(0.0, 1.0 - GambleBalance.lossInsuranceReduction());
+        double reduction = GambleBalance.lossInsuranceReduction();
+        if (!CombatRuntime.enabled()) return delta * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.GAMBLE_INSURANCE, () -> delta * Math.max(0.0, 1.0 - reduction),
+                delta, 1, reduction);
     }
 
     public static double settledScore(double score, double failureMultiplier) {
-        return score < 0.0 ? score * failureMultiplier : score;
+        if (!CombatRuntime.enabled()) return score < 0.0 ? score * failureMultiplier : score;
+        return CombatRuntime.decide(CombatRule.GAMBLE_SCORE, () -> score < 0.0 ? score * failureMultiplier : score,
+                score, failureMultiplier);
     }
 
     public static double settledStatDelta(GambleState state, double delta, boolean reverseLoss) {

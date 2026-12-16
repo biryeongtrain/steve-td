@@ -450,10 +450,10 @@ public class GardenerTower extends PlantCombatTower {
                 hurt.add(tower);
             }
         }
-        double pool = dealt * value(Skill.DRAIN, "drainHealRatio", 0.5);
+        double healRatio = value(Skill.DRAIN, "drainHealRatio", 0.5);
         List<Vector3f> targets = new ArrayList<>();
-        if (pool > 0.0 && !hurt.isEmpty()) {
-            double share = pool / hurt.size();
+        if (dealt * healRatio > 0.0 && !hurt.isEmpty()) {
+            double share = PlantCombat.pool(dealt, healRatio, hurt.size());
             for (Tower tower : hurt) {
                 SemionTowerEntity entity = towerEntityOf(lane, tower);
                 entity.healTarget(entity, share);
@@ -518,7 +518,7 @@ public class GardenerTower extends PlantCombatTower {
 
     private static List<SemionMonsterEntity> monstersNear(PlayerLane lane, Vec3 centre, double radius) {
         List<SemionMonsterEntity> found = new ArrayList<>();
-        double radiusSqr = radius * radius;
+        double radiusSqr = PlantCombat.square(radius);
         for (Monster monster : List.copyOf(lane.activeMonsters())) {
             if (monster == null || !monster.isAlive() || !monster.hasMinecraftEntity()) {
                 continue;
@@ -537,7 +537,7 @@ public class GardenerTower extends PlantCombatTower {
      * 엔티티를 찾고, 적이 노리는 팀으로 편을 가립니다. 은신·지배당한 몹은 뺍니다.
      */
     private List<SemionMonsterEntity> enemiesNear(SemionTowerEntity source, Vec3 centre, double radius) {
-        double radiusSqr = radius * radius;
+        double radiusSqr = PlantCombat.square(radius);
         return source.level().getEntitiesOfClass(SemionMonsterEntity.class,
                 new net.minecraft.world.phys.AABB(centre, centre).inflate(radius, 3.0, radius),
                 entity -> entity.isAlive() && !entity.isRemoved() && !entity.isStealthed() && !entity.isDominated()

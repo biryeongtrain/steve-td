@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Optional;
 import java.util.UUID;
 import kim.biryeong.semiontd.SemionTd;
@@ -202,12 +204,18 @@ public class AllayTower extends SupportTower {
         return baseAmount * (1.0 + activeEffect(lane, TimedEffectType.TOWER_HEAL_AMOUNT_BONUS));
     }
 
-    private int supportBlockTicks(PlayerLane lane) {
+    public int supportPeriod(PlayerLane lane) { return cooldownTicksAfterExecute(lane); }
+
+    public int supportBlockTicks(PlayerLane lane) {
         return reducedTicks(ticks("supportBlockTicks"), intervalReduction(lane), minimumReducedIntervalTicks());
     }
 
     static int reducedTicks(int baseTicks, double reduction, int minimumTicks) {
-        return Math.max(minimumTicks, (int) Math.ceil(baseTicks * Math.max(0.01, 1.0 - reduction)));
+        return CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.VILLAGE_DELAY,
+                        () -> Math.max(minimumTicks, (int) Math.ceil(baseTicks * Math.max(0.01, 1.0 - reduction))),
+                        baseTicks, reduction, minimumTicks)
+                : Math.max(minimumTicks, (int) Math.ceil(baseTicks * Math.max(0.01, 1.0 - reduction)));
     }
 
     private int minimumReducedIntervalTicks() {

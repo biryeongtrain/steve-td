@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.adversary;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.Locale;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
@@ -306,15 +309,24 @@ public final class AdversaryBalance {
     }
 
     public static double rivalRoundHealthMultiplier(int round) {
-        return 1.0 + rivalRoundHealthGrowth() * (Math.max(1, round) - 1);
+        return rivalGrowth(round, rivalRoundHealthGrowth());
     }
 
     public static double rivalRoundDamageMultiplier(int round) {
-        return 1.0 + rivalRoundDamageGrowth() * (Math.max(1, round) - 1);
+        return rivalGrowth(round, rivalRoundDamageGrowth());
+    }
+
+    private static double rivalGrowth(int round, double growth) {
+        if (!CombatRuntime.enabled()) return 1.0 + growth * (Math.max(1, round) - 1);
+        return CombatRuntime.decide(CombatRule.FOX_GROWTH,
+                () -> 1.0 + growth * (Math.max(1, round) - 1), round, growth);
     }
 
     public static int rivalRoundArmorBonus(int round) {
-        return (Math.max(1, round) - 1) / Math.max(1, rivalArmorRoundInterval());
+        int interval = Math.max(1, rivalArmorRoundInterval());
+        if (!CombatRuntime.enabled()) return (Math.max(1, round) - 1) / interval;
+        return (int) CombatRuntime.decide(CombatRule.FOX_ARMOR,
+                () -> (Math.max(1, round) - 1) / interval, round, interval);
     }
 
     public static double[] fireworkTargetDamageRatios() {

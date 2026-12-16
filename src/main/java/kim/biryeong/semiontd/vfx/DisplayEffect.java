@@ -66,6 +66,25 @@ public final class DisplayEffect {
         }
     }
     private static final float CULL_SIZE = 32.0F;
+    private static final ScopedValue<List<Runtime>> TEMPORARY = ScopedValue.newInstance();
+
+    /** 동기식 미리보기나 전투 비교가 끝나면 그 안에서 생성한 연출만 회수합니다. */
+    public static void withTemporaryEffects(Runnable action) {
+        List<Runtime> effects = new ArrayList<>();
+        try {
+            ScopedValue.where(TEMPORARY, effects).run(action);
+        } finally {
+            for (Runtime effect : effects) {
+                if (!effect.released) effect.destroy();
+            }
+        }
+    }
+
+    private Runtime createRuntime() {
+        Runtime runtime = new Runtime(this);
+        if (TEMPORARY.isBound()) TEMPORARY.get().add(runtime);
+        return runtime;
+    }
 
     private final String id;
     private final int lifetime;
@@ -153,7 +172,7 @@ public final class DisplayEffect {
         if (parts.isEmpty() || !reserve(budget)) {
             return false;
         }
-        ChunkAttachment.ofTicking(new Runtime(this), level, origin);
+        ChunkAttachment.ofTicking(createRuntime(), level, origin);
         return true;
     }
 
@@ -162,7 +181,7 @@ public final class DisplayEffect {
         if (parts.isEmpty() || !reserve(budget)) {
             return false;
         }
-        EntityAttachment.ofTicking(new Runtime(this), entity);
+        EntityAttachment.ofTicking(createRuntime(), entity);
         return true;
     }
 

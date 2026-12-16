@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.futureagency;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -31,10 +33,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.phys.Vec3;
 
 public final class FutureAgencyAgentTower extends ProductionTower {
-    private static final String CROSSFIRE = "job_future_agency_towers_s";
-    private static final String RETURN = "job_future_agency_towers_g1";
-    private static final String RESCUE = "job_future_agency_towers_g2";
-    private static final String LOOP = "job_future_agency_towers_p";
+    static final String CROSSFIRE = "job_future_agency_towers_s";
+    static final String RETURN = "job_future_agency_towers_g1";
+    static final String RESCUE = "job_future_agency_towers_g2";
+    static final String LOOP = "job_future_agency_towers_p";
     private transient PlayerLane lane;
     private boolean withdrawn;
     private GridPosition carriedPosition;
@@ -44,6 +46,15 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     private boolean carriedCopy;
     private boolean waveActive;
     private int waveTicks;
+    private Long replayTime;
+
+    void replayTime(long time) {
+        replayTime = time;
+    }
+
+    boolean usedTimeLoop() {
+        return timeLoopUsed;
+    }
     private double waveStartHealth;
     private boolean timeLoopUsed;
     private List<FutureAgencyAgentTower> waveSurvivors = List.of();
@@ -120,6 +131,7 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
         this.lane = lane;
+        replayTime = null;
         // Observe the entity before syncing opening modifiers; a dead survivor must stay dead.
         boolean destroyed = isDestroyed(lane);
         waveActive = true;
@@ -230,7 +242,7 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     @Override
     public double adjustMovementSpeed(double baseSpeed) {
         FutureAgencyStates.PlayerState state = FutureAgencyStates.state(ownerPlayer());
-        return Math.max(baseSpeed, 0.30) * (1.0 + FutureAgencyBalance.stacked(state, FutureAgencyPolicy.FORWARD_DEPLOYMENT));
+        return AgencyCombat.walk(baseSpeed, FutureAgencyBalance.stacked(state, FutureAgencyPolicy.FORWARD_DEPLOYMENT));
     }
 
     @Override
@@ -240,7 +252,8 @@ public final class FutureAgencyAgentTower extends ProductionTower {
                     .distSqr(lane.laneLayout().laneArea().max())) + 2);
         }
         if (FutureAgencyTowers.role(type()) != FutureAgencyRole.COMBAT) return baseRange;
-        return baseRange + FutureAgencyBalance.stacked(FutureAgencyStates.state(ownerPlayer()), FutureAgencyPolicy.LONG_RANGE_OPTICS);
+        return AgencyCombat.range(baseRange, FutureAgencyBalance.stacked(
+                FutureAgencyStates.state(ownerPlayer()), FutureAgencyPolicy.LONG_RANGE_OPTICS));
     }
 
     @Override
@@ -251,7 +264,7 @@ public final class FutureAgencyAgentTower extends ProductionTower {
         if (FutureAgencyTowers.role(type()) == FutureAgencyRole.COMBAT) {
             bonus += FutureAgencyBalance.stacked(state, FutureAgencyPolicy.FAST_RELOAD);
         }
-        return Math.max(1, (int) Math.ceil(baseIntervalTicks / (1.0 + bonus)));
+        return AgencyCombat.period(baseIntervalTicks, bonus);
     }
 
     @Override
@@ -265,6 +278,10 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     @Override
     public Optional<SemionMonsterEntity> selectAttackTarget(SemionTowerEntity source, List<SemionMonsterEntity> candidates) {
         if (FutureAgencyTowers.role(type()) != FutureAgencyRole.COMBAT) return Optional.empty();
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.FRONT, source, candidates,
+                    () -> candidates.stream().max(Comparator.comparingDouble(target -> target.runtimeMonster().laneProgress())));
+        }
         return candidates.stream().max(Comparator.comparingDouble(target -> target.runtimeMonster().laneProgress()));
     }
 
@@ -292,11 +309,11 @@ public final class FutureAgencyAgentTower extends ProductionTower {
             if (role == FutureAgencyRole.SUPPRESSION && state.stacks(FutureAgencyPolicy.DENSE_CONTROL) > 0) {
                 long nearby = targets(lane, target.position(), FutureAgencyBalance.suppressionDenseRadius())
                         .stream().filter(other -> other != target).count();
-                bonus += Math.min(FutureAgencyBalance.suppressionDenseCap(),
-                        nearby * FutureAgencyBalance.policy(FutureAgencyPolicy.DENSE_CONTROL));
+                bonus += AgencyCombat.dense(nearby, FutureAgencyBalance.policy(FutureAgencyPolicy.DENSE_CONTROL),
+                        FutureAgencyBalance.suppressionDenseCap());
             }
         }
-        double amount = damage * (1.0 + bonus);
+        double amount = AgencyCombat.power(damage, bonus);
         return openingReturn() ? amount * (1 + augmentSnapshot().parameter(RETURN, "damageBonus", .6)) : amount;
     }
 
@@ -323,7 +340,7 @@ public final class FutureAgencyAgentTower extends ProductionTower {
         } else if (hasEscort()) {
             reduction += FutureAgencyBalance.stacked(state, FutureAgencyPolicy.ESCORT_FORMATION);
         }
-        double amount = damage * (1.0 - Math.min(FutureAgencyBalance.damageReductionCap(), reduction));
+        double amount = AgencyCombat.block(damage, reduction, FutureAgencyBalance.damageReductionCap());
         if (!carriedCopy && augmentSnapshot().has(RESCUE) && lane != null
                 && linkedSurvivors(lane).stream().anyMatch(survivor -> !survivor.withdrawn && !survivor.isDestroyed(lane))) {
             amount *= 1 - augmentSnapshot().parameter(RESCUE, "damageReduction", .25);
@@ -385,19 +402,18 @@ public final class FutureAgencyAgentTower extends ProductionTower {
         double ratio = FutureAgencyBalance.agentAbility(type(), "suppressionDamageRatio",
                 switch (grade) {case 5 -> .40; case 4 -> .45; case 3 -> .50; case 2 -> .55; default -> .60;})
                 + FutureAgencyBalance.stacked(state, FutureAgencyPolicy.DISPERSION_WARHEAD);
-        double slow = Math.min(FutureAgencyBalance.slowCap(),
-                FutureAgencyBalance.agentAbility(type(), "suppressionSlow",
-                        switch (grade) {case 5 -> .08; case 4 -> .12; case 3 -> .16; case 2 -> .20; default -> .25;})
-                        + FutureAgencyBalance.stacked(state, FutureAgencyPolicy.RESTRAINT_ROUNDS));
+        double slow = AgencyCombat.slow(FutureAgencyBalance.agentAbility(type(), "suppressionSlow",
+                switch (grade) {case 5 -> .08; case 4 -> .12; case 3 -> .16; case 2 -> .20; default -> .25;}),
+                FutureAgencyBalance.stacked(state, FutureAgencyPolicy.RESTRAINT_ROUNDS), FutureAgencyBalance.slowCap());
         applySuppression(primary, slow);
         Set<UUID> selected = targets(lane, primary.position(), radius).stream().filter(target -> target != primary)
-                .limit(Math.max(0, cap - 1L)).map(SemionMonsterEntity::getUUID)
+                .limit(AgencyCombat.extra(cap)).map(SemionMonsterEntity::getUUID)
                 .collect(java.util.stream.Collectors.toCollection(HashSet::new));
         if (selected.isEmpty()) return;
         MonsterAreaEffectRequest request = MonsterAreaEffectRequest.aroundTarget(
                 AreaEffectIds.tower(this, "future_suppression"), source, primary, radius,
                 AreaVfxSpec.onTrigger(AreaVfxStyles.DEBUFF)).withFilter(target -> selected.contains(target.getUUID()));
-        TowerAreaDamage.applyResolved(this, source, request, ignored -> outgoing * Math.min(1.0, ratio), true,
+        TowerAreaDamage.applyResolved(this, source, request, ignored -> AgencyCombat.area(outgoing, ratio), true,
                 (target, amount, secondaryKilled) -> {applySuppression(target, slow); TowerVfxService.showSecondaryAttack(source, target);});
     }
 
@@ -409,13 +425,14 @@ public final class FutureAgencyAgentTower extends ProductionTower {
                         && laneId() == agent.laneId()
                         && originalPosition().equals(agent.originalPosition())).findFirst().orElse(null) : this;
         if (original == null) return;
-        long now = lane.arenaWorld().getGameTime();
+        long now = replayTime == null ? lane.arenaWorld().getGameTime() : replayTime;
         Crossfire previous = original.crossfire.getOrDefault(target.getUUID(), new Crossfire(-1_000_000, -1_000_000, -1_000_000));
         long originalHit = carriedCopy ? previous.originalHit : now;
         long survivorHit = carriedCopy ? now : previous.survivorHit;
         long rooted = previous.rooted;
-        if (Math.abs(originalHit - survivorHit) <= augmentSnapshot().parameter(CROSSFIRE, "windowTicks", 40)
-                && now - rooted >= augmentSnapshot().parameter(CROSSFIRE, "cooldownTicks", 160)) {
+        if (AgencyCombat.link(originalHit - survivorHit, now - rooted,
+                augmentSnapshot().parameter(CROSSFIRE, "windowTicks", 40),
+                augmentSnapshot().parameter(CROSSFIRE, "cooldownTicks", 160))) {
             target.applyTimedEffect(TimedEffectType.MONSTER_ROOT, 1,
                     (int) augmentSnapshot().parameter(CROSSFIRE, "durationTicks", 40));
             rooted = now;
@@ -467,9 +484,8 @@ public final class FutureAgencyAgentTower extends ProductionTower {
         if (withdrawn || isDestroyed(lane)) return;
         boolean worldSaved = FutureAgencyStates.state(ownerPlayer()).worldSaved();
         GridPosition survivalPosition = position();
-        double heal = currentMaxHealth() * FutureAgencyBalance.stacked(
-                FutureAgencyStates.state(ownerPlayer()), FutureAgencyPolicy.EVAC_MEDICS);
-        double survivalHealth = Math.min(currentMaxHealth(), health() + heal);
+        double survivalHealth = AgencyCombat.carry(health(), currentMaxHealth(), FutureAgencyBalance.stacked(
+                FutureAgencyStates.state(ownerPlayer()), FutureAgencyPolicy.EVAC_MEDICS));
         if (!carriedCopy && lane != null) {
             List<FutureAgencyAgentTower> linked = linkedSurvivors(lane);
             List<FutureAgencyAgentTower> surviving = linked.stream().filter(candidate -> !candidate.isDestroyed(lane))
@@ -535,7 +551,7 @@ public final class FutureAgencyAgentTower extends ProductionTower {
     }
 
     private static double distanceSquared(GridPosition a, GridPosition b) {
-        double x=a.x()-b.x(), y=a.y()-b.y(), z=a.z()-b.z(); return x*x+y*y+z*z;
+        return AgencyCombat.ward(a.x() - b.x(), a.y() - b.y(), a.z() - b.z());
     }
 
     private static void applySuppression(SemionMonsterEntity target, double slow) {

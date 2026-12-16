@@ -1,5 +1,6 @@
 package kim.biryeong.semiontd.entity.monster.goal;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.EnumSet;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.visual.SemionAnimationState;
@@ -36,7 +37,7 @@ public final class MonsterAttackTargetGoal extends Goal {
             return;
         }
         if (cooldownTicks > 0) {
-            cooldownTicks--;
+            cooldownTicks = CombatRuntime.countdown(cooldownTicks);
         }
         if (monster.isStunned()) {
             monster.getNavigation().stop();

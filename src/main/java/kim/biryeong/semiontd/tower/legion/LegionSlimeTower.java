@@ -10,6 +10,10 @@ import kim.biryeong.semiontd.tower.TowerType;
 public class LegionSlimeTower extends IllusionSummonerTower {
     private int regenTicks;
 
+    int regenTicks() {
+        return regenTicks;
+    }
+
     public LegionSlimeTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
         super(type, ownerPlayer, teamId, laneId, position);
     }

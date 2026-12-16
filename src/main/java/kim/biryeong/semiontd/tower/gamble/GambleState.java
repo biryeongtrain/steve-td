@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.gamble;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -37,7 +39,10 @@ public record GambleState(
 
     public double resolvedValue(GambleStat stat, double baseValue) {
         double safeBase = Math.max(0.0, baseValue);
-        return Math.max(safeBase * 0.20, safeBase + delta(stat));
+        double amount = delta(stat);
+        if (!CombatRuntime.enabled()) return Math.max(safeBase * 0.20, safeBase + amount);
+        return CombatRuntime.decide(CombatRule.GAMBLE_VALUE, () -> Math.max(safeBase * .20, safeBase + amount),
+                safeBase, amount);
     }
 
     public double delta(GambleStat stat) {
@@ -153,7 +158,10 @@ public record GambleState(
     }
 
     private static double clampDelta(double value, double minimum, double maximum) {
-        return Math.min(maximum, Math.max(minimum, sanitizeDelta(value)));
+        double safe = sanitizeDelta(value);
+        if (!CombatRuntime.enabled()) return Math.min(maximum, Math.max(minimum, safe));
+        return CombatRuntime.decide(CombatRule.GAMBLE_CLAMP, () -> Math.min(maximum, Math.max(minimum, safe)),
+                safe, minimum, maximum);
     }
 
     public record StatChange(GambleStat stat, double amount, double baseValue) {

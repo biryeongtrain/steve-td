@@ -8,6 +8,8 @@ import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.Monster;
 import kim.biryeong.semiontd.game.GridPosition;
@@ -149,7 +151,10 @@ public final class AncientCityStates {
         int maxSculk = Math.max(1, abilityInt("maxSculk"));
         int fullAt = Math.min(maxSculk, Math.max(1, abilityInt("resonanceFullAt")));
         double cap = Math.max(0.0, ability("resonanceDamageCap"));
-        return Math.min(cap, Math.max(0, territoryCount) / (double) fullAt * cap);
+        if (!CombatRuntime.enabled()) return Math.min(cap, Math.max(0, territoryCount) / (double) fullAt * cap);
+        return CombatRuntime.decide(CombatRule.CITY_RESONANCE,
+                () -> Math.min(cap, Math.max(0, territoryCount) / (double) fullAt * cap),
+                territoryCount, fullAt, maxSculk, cap);
     }
 
     public static int territoryCount(UUID playerId) {
@@ -178,10 +183,17 @@ public final class AncientCityStates {
 
     static boolean claimCityPulse(UUID owner, long tick, int cooldownTicks) {
         AncientCityState state = STATES.get(owner);
-        if (state == null || tick < state.nextCityPulseTick) {
-            return false;
+        if (state == null) return false;
+        long ready = state.nextCityPulseTick;
+        if (CombatRuntime.enabled() && tick >= 0 && tick < (1L << 52) && ready < (1L << 52) && cooldownTicks >= 0) {
+            long next = (long) CombatRuntime.decide(CombatRule.CITY_PULSE,
+                    () -> tick < ready ? -1 : tick + cooldownTicks, tick, ready, cooldownTicks);
+            if (next < 0) return false;
+            state.nextCityPulseTick = next;
+        } else {
+            if (tick < ready) return false;
+            state.nextCityPulseTick = tick + cooldownTicks;
         }
-        state.nextCityPulseTick = tick + cooldownTicks;
         return true;
     }
 
@@ -273,7 +285,17 @@ public final class AncientCityStates {
         return true;
     }
 
-    private static Optional<BlockPos> floorAt(PlayerLane lane, GridPosition position) {
+    static int priorGrowth(UUID owner) {
+        AncientCityState state = STATES.get(owner);
+        return state == null ? 0 : state.deathSpreadsThisRound;
+    }
+
+    static Set<BlockPos> finalTerritory(UUID owner) {
+        AncientCityState state = STATES.get(owner);
+        return state == null ? Set.of() : Set.copyOf(state.finalDefenseTerritory);
+    }
+
+    static Optional<BlockPos> floorAt(PlayerLane lane, GridPosition position) {
         if (lane == null || position == null) {
             return Optional.empty();
         }

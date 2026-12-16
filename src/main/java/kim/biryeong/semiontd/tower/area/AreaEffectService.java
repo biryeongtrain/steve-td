@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.area;
 
+import kim.biryeong.semiontd.combat.AreaBatch;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -54,6 +56,7 @@ public final class AreaEffectService implements AreaEffectApi {
 
         AABB box = searchBox(request.center(), request.radius());
         double radiusSqr = request.radius() * request.radius();
+        boolean batch = CombatRuntime.enabled();
         List<SemionMonsterEntity> candidates = level.getEntities(request.source(), box, entity ->
                         entity instanceof SemionMonsterEntity monster
                                 && monster.isAlive()
@@ -62,13 +65,16 @@ public final class AreaEffectService implements AreaEffectApi {
                                 && (request.crossLane()
                                         || request.source().defendsLane(monster.runtimeMonster().targetLaneId()))
                                 && !request.excludedTargetIds().contains(monster.getUUID())
-                                && monster.position().distanceToSqr(request.center()) <= radiusSqr
-                                && request.targetFilter().test(monster))
+                                && (batch || monster.position().distanceToSqr(request.center()) <= radiusSqr
+                                        && request.targetFilter().test(monster)))
                 .stream()
                 .filter(SemionMonsterEntity.class::isInstance)
                 .map(SemionMonsterEntity.class::cast)
                 .toList();
-        if (request.maxTargets() != Integer.MAX_VALUE && candidates.size() > request.maxTargets()) {
+        if (batch) {
+            candidates = AreaBatch.select(candidates, request.center(), radiusSqr, request.maxTargets(),
+                    SemionMonsterEntity::position, target -> target.runtimeMonster().logicalId(), request.targetFilter());
+        } else if (request.maxTargets() != Integer.MAX_VALUE && candidates.size() > request.maxTargets()) {
             candidates = candidates.stream()
                     .sorted(Comparator.comparingDouble((SemionMonsterEntity monster) -> monster.position().distanceToSqr(request.center()))
                             .thenComparing(monster -> monster.runtimeMonster().logicalId()))
@@ -114,12 +120,14 @@ public final class AreaEffectService implements AreaEffectApi {
         }
 
         double radiusSqr = request.radius() * request.radius();
-        List<AreaTowerTarget> filtered = candidates.values().stream()
+        var eligible = candidates.values().stream()
                 .filter(target -> request.includeSource() || target.tower() != request.source().runtimeTower())
-                .filter(target -> validTowerTarget(request.source(), target))
-                .filter(target -> towerPosition(target).distanceToSqr(request.center()) <= radiusSqr)
-                .filter(request.targetFilter())
-                .toList();
+                .filter(target -> validTowerTarget(request.source(), target));
+        List<AreaTowerTarget> filtered = CombatRuntime.enabled()
+                ? AreaBatch.select(eligible.toList(), request.center(), radiusSqr, Integer.MAX_VALUE,
+                        AreaEffectService::towerPosition, target -> target.tower().logicalId(), request.targetFilter())
+                : eligible.filter(target -> towerPosition(target).distanceToSqr(request.center()) <= radiusSqr)
+                        .filter(request.targetFilter()).toList();
         return apply(request.source(), request.effectId(), request.center(), request.radius(), request.vfx(), filtered,
                 AreaEffectService::towerPosition, action);
     }

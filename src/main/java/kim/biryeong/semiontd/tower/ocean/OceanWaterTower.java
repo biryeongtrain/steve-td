@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import kim.biryeong.semiontd.SemionTd;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.game.GridPosition;
@@ -177,12 +179,15 @@ public final class OceanWaterTower extends EntityBackedTower {
                 augmentSnapshot().has("job_ocean_s"));
         for (Map.Entry<OceanTower, Double> allocation : allocations.entrySet()) {
             OceanTower target = allocation.getKey();
-            double remainingCapacity = Math.max(0.0, global("waterSupplyStopThreshold") - target.water());
-            double supplied = Math.min(
-                    remainingCapacity,
-                    allocation.getValue() * supplyStackMultiplier(lane, target)
-                            * supplyEfficiency(target.water(), target.waterSoftCap())
-            );
+            double allocated = allocation.getValue();
+            double stack = supplyStackMultiplier(lane, target);
+            double water = target.water();
+            double cap = target.waterSoftCap();
+            double stop = global("waterSupplyStopThreshold");
+            double supplied = CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.OCEAN_SUPPLY, () -> supplyAmount(allocated, stack, water, cap, stop),
+                            allocated, stack, water, cap, stop)
+                    : supplyAmount(allocated, stack, water, cap, stop);
             if (supplied > EPSILON) {
                 target.addWater(supplied);
                 suppliedTargets.add(target);
@@ -250,6 +255,11 @@ public final class OceanWaterTower extends EntityBackedTower {
     }
 
     static double stackedSupplyMultiplier(int sourceCount, double decay) {
+        if (!CombatRuntime.enabled()) return stackMultiplier(sourceCount, decay);
+        return CombatRuntime.decide(CombatRule.OCEAN_STACK, () -> stackMultiplier(sourceCount, decay), sourceCount, decay);
+    }
+
+    private static double stackMultiplier(int sourceCount, double decay) {
         int sources = Math.max(1, sourceCount);
         double clampedDecay = Math.max(0.0, Math.min(1.0, decay));
         if (sources == 1 || 1.0 - clampedDecay <= EPSILON) {
@@ -258,10 +268,9 @@ public final class OceanWaterTower extends EntityBackedTower {
         return (1.0 - Math.pow(clampedDecay, sources)) / (sources * (1.0 - clampedDecay));
     }
 
-    private double supplyEfficiency(double water, double softCap) {
-        double stopThreshold = global("waterSupplyStopThreshold");
-        double efficiency = (stopThreshold - water) / Math.max(EPSILON, stopThreshold - softCap);
-        return Math.max(0.0, Math.min(1.0, efficiency));
+    private static double supplyAmount(double amount, double stack, double water, double cap, double stop) {
+        double efficiency = (stop - water) / Math.max(EPSILON, stop - cap);
+        return Math.min(Math.max(0.0, stop - water), amount * stack * Math.max(0.0, Math.min(1.0, efficiency)));
     }
 
     private void placeWater(PlayerLane lane) {

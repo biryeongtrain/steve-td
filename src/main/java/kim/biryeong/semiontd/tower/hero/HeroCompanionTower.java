@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.hero;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -111,6 +113,19 @@ public final class HeroCompanionTower extends HeroPartyTower {
                     .thenComparingDouble(target -> target.distanceToSqr(towerEntity));
             default -> Comparator.comparingDouble(target -> target.distanceToSqr(towerEntity));
         };
+        if (CombatRuntime.enabled() && candidates.stream().allMatch(t -> t != null && t.runtimeMonster() != null)) {
+            var priority = switch (role().orElse(HeroCompanionRole.KNIGHT)) {
+                case ARCHER -> Policy.ARCHER;
+                case ROGUE -> Policy.ROGUE;
+                case MAGE -> Policy.CLUSTER;
+                default -> Policy.NEAREST;
+            };
+            return CombatRuntime.targets().select(priority, towerEntity, candidates, 0, target -> switch (priority) {
+                case ARCHER -> isBoss(target) ? 1 : 0;
+                case CLUSTER -> nearbyCount(target, candidates);
+                default -> 0;
+            }, null, () -> candidates.stream().min(comparator));
+        }
         return candidates.stream().min(comparator);
     }
 
@@ -315,8 +330,8 @@ public final class HeroCompanionTower extends HeroPartyTower {
         SemionMonsterEntity secondary = nearestExtraTarget(source, primary);
         if (secondary != null && ratio > 0.0) {
             double primaryMultiplier = archerTargetMultiplier(primary);
-            double secondaryDamage = attemptedDamage / Math.max(0.01, primaryMultiplier)
-                    * ratio * archerTargetMultiplier(secondary);
+            double secondaryDamage = HeroCombat.pierce(attemptedDamage, primaryMultiplier,
+                    ratio, archerTargetMultiplier(secondary));
             DamageResult result = damageBasicAttackTargetResult(
                     source, secondary, secondaryDamage, primaryDamageType()
             );
@@ -590,7 +605,7 @@ public final class HeroCompanionTower extends HeroPartyTower {
         double dx = tower.position().x() - position().x();
         double dy = tower.position().y() - position().y();
         double dz = tower.position().z() - position().z();
-        return dx * dx + dy * dy + dz * dz;
+        return HeroCombat.cover(dx, dy, dz);
     }
 
     private HeroCompanionTower strongestProvider(
@@ -614,7 +629,7 @@ public final class HeroCompanionTower extends HeroPartyTower {
         double radius = providerRole == HeroCompanionRole.KNIGHT
                 ? value("guardRadius", KNIGHT_GUARD_RADIUS[index()])
                 : value("auraRadius", BARD_RADIUS[index()]);
-        return radius > 0.0 && gridDistanceSqr(target) <= radius * radius;
+        return radius > 0.0 && gridDistanceSqr(target) <= HeroCombat.reach(radius);
     }
 
     private SemionMonsterEntity nearestExtraTarget(SemionTowerEntity source, SemionMonsterEntity primary) {
@@ -642,6 +657,10 @@ public final class HeroCompanionTower extends HeroPartyTower {
         }
         return 1.0 + bonus;
     }
+
+    int attacks() { return attackCount; }
+    int supportCooldown() { return supportCooldown; }
+    int pulses() { return supportPulseCount; }
 
     private Optional<HeroCompanionRole> role() {
         return HeroPartyTowers.role(type());
@@ -757,7 +776,7 @@ public final class HeroCompanionTower extends HeroPartyTower {
         if (target == null || target.runtimeMonster() == null) {
             return 1.0;
         }
-        return target.runtimeMonster().health() / Math.max(1.0, target.runtimeMonster().maxHealth());
+        return HeroCombat.ratio(target.runtimeMonster().health(), target.runtimeMonster().maxHealth());
     }
 
     private static boolean isBoss(SemionMonsterEntity target) {

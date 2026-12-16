@@ -149,7 +149,9 @@ class BalanceChangeServiceTest {
         try (var service = service(new FakeRuntime())) {
             var fields = service.fields().stream().filter(field ->
                     field.id().startsWith("augment:/parameters/") || field.domain().equals("trait")).toList();
-            assertEquals(443, fields.stream().filter(field -> field.domain().equals("augment")).count());
+            assertEquals(444, fields.stream().filter(field -> field.domain().equals("augment")).count());
+            assertTrue(fields.stream().anyMatch(field -> field.id().equals("augment:/parameters/semiontd:job_queen_adv_towers_g1/tickets")
+                    && field.numberType().equals("integer") && field.value() == 3));
             assertEquals(32, fields.stream().filter(field -> field.domain().equals("trait")).count());
             var changes = fields.stream().map(field -> {
                 assertTrue(field.editable(), field.id());

@@ -43,20 +43,20 @@ public final class InsectSpawnerTower extends ProductionTower {
     public void onPlaced(PlayerLane lane) {
         super.onPlaced(lane);
         showReviveRadius(lane);
-        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks();
+        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks(type());
     }
 
     @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
         waveActive = true;
         showReviveRadius(lane);
-        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks();
+        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks(type());
     }
 
     @Override
     public void resetForRound(PlayerLane lane) {
         waveActive = false;
-        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks();
+        radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks(type());
         super.resetForRound(lane);
     }
 
@@ -68,13 +68,13 @@ public final class InsectSpawnerTower extends ProductionTower {
         }
         if (--radiusPulseTicks <= 0) {
             showReviveRadius(lane);
-            radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks();
+            radiusPulseTicks = InsectBalance.radiusVfxIntervalTicks(type());
         }
     }
 
     @Override
     public List<String> runtimeDetailLines() {
-        return List.of("<light_purple>부활 반경</light_purple> <white>" + oneDecimal(InsectBalance.spawnerRadius()) + "블록</white>");
+        return List.of("<light_purple>부활 반경</light_purple> <white>" + oneDecimal(InsectBalance.spawnerRadius(type())) + "블록</white>");
     }
 
     public boolean showDebugRadiusVfx(PlayerLane lane) {
@@ -97,7 +97,7 @@ public final class InsectSpawnerTower extends ProductionTower {
                             AreaEffectIds.tower(this, "revive_radius"),
                             AreaVfxStyles.BUFF,
                             new Vec3(position().x() + 0.5, position().y() + 1.08, position().z() + 0.5),
-                            InsectBalance.spawnerRadius(),
+                            InsectBalance.spawnerRadius(type()),
                             List.of(),
                             0,
                             0,

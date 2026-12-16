@@ -10,6 +10,8 @@ import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaTargetMode;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.effect.TimedEffectType;
@@ -80,7 +82,11 @@ public final class ResonanceTower extends EntityBackedTower {
         internetFriend = null;
         double newMaxHealth = currentMaxHealth();
         if (Double.compare(oldMaxHealth, newMaxHealth) != 0) {
-            syncHealth(health() * newMaxHealth / Math.max(1.0, oldMaxHealth));
+            double before = health();
+            syncHealth(CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.RESONANCE_HEALTH,
+                            () -> before * newMaxHealth / Math.max(1, oldMaxHealth), before, oldMaxHealth, newMaxHealth)
+                    : before * newMaxHealth / Math.max(1, oldMaxHealth));
             if (attachedLane() != null) onStateChanged(attachedLane());
         }
     }
@@ -97,8 +103,11 @@ public final class ResonanceTower extends EntityBackedTower {
 
     boolean cycleDue(long now) {
         if (augmentWaveStart < 0) return false;
-        long cycle = (now - augmentWaveStart) / Math.max(1,
-                (long) augmentSnapshot().parameter(CYCLE, "intervalTicks", 120));
+        long elapsed = now - augmentWaveStart;
+        long period = Math.max(1, (long) augmentSnapshot().parameter(CYCLE, "intervalTicks", 120));
+        long cycle = CombatRuntime.enabled() && elapsed >= 0 && elapsed <= (1L << 53) && period <= Integer.MAX_VALUE
+                ? (long) CombatRuntime.decide(CombatRule.RESONANCE_CYCLE, () -> elapsed / period, elapsed, period)
+                : elapsed / period;
         if (cycle <= lastCycle) return false;
         lastCycle = cycle;
         return true;
@@ -117,9 +126,13 @@ public final class ResonanceTower extends EntityBackedTower {
     }
 
     private double remoteBonus(String key) {
-        return augmentSnapshot().has(REMOTE)
-                && resonanceLinks >= (int) augmentSnapshot().parameter(REMOTE, "requiredLinks", 3)
-                ? augmentSnapshot().parameter(REMOTE, key, .50) : 0.0;
+        if (!augmentSnapshot().has(REMOTE)) return 0;
+        int needed = (int) augmentSnapshot().parameter(REMOTE, "requiredLinks", 3);
+        double bonus = augmentSnapshot().parameter(REMOTE, key, .50);
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.RESONANCE_REMOTE,
+                        () -> resonanceLinks >= needed ? bonus : 0, resonanceLinks, needed, bonus)
+                : resonanceLinks >= needed ? bonus : 0;
     }
 
     void updateAuraAttackSpeedBonus(double bonus) {
@@ -166,15 +179,25 @@ public final class ResonanceTower extends EntityBackedTower {
 
     @Override
     public int adjustAttackInterval(int baseIntervalTicks) {
-        double speedBonus = auraAttackSpeedBonus + selfAttackSpeedBonus();
-        return Math.max(1, (int) Math.ceil(baseIntervalTicks / Math.max(0.01, 1.0 + speedBonus)));
+        double personal = selfAttackSpeedBonus();
+        double speedBonus = auraAttackSpeedBonus + personal;
+        if (CombatRuntime.enabled()) {
+            return (int) CombatRuntime.decide(CombatRule.RESONANCE_INTERVAL,
+                    () -> Math.max(1, (int) Math.ceil(baseIntervalTicks / Math.max(.01, 1 + speedBonus))),
+                    baseIntervalTicks, auraAttackSpeedBonus, personal);
+        }
+        return Math.max(1, (int) Math.ceil(baseIntervalTicks / Math.max(.01, 1 + speedBonus)));
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double damageBonus = (aspect() == ResonanceAspect.FOCUS ? focusDamageBonus() : 0.0)
-                + auraDamageVsSlowedBonus(target) + remoteBonus("damageBonus");
-        return damageAmount * Math.max(0.0, 1.0 + damageBonus);
+        double focus = aspect() == ResonanceAspect.FOCUS ? focusDamageBonus() : 0;
+        double aura = auraDamageVsSlowedBonus(target);
+        double remote = remoteBonus("damageBonus");
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.RESONANCE_DAMAGE,
+                        () -> damageAmount * Math.max(0, 1 + (focus + aura + remote)), damageAmount, focus, aura, remote)
+                : damageAmount * Math.max(0, 1 + (focus + aura + remote));
     }
 
     @Override
@@ -183,15 +206,15 @@ public final class ResonanceTower extends EntityBackedTower {
         super.onAttackResolved(source, target, attempted, outgoing, dealt, killed);
         if (!AugmentCombat.allowsTriggers() || dealt <= 0 || !augmentSnapshot().has(HARMONY)
                 || resonanceLevel <= 0 || resonanceLevel < abilityInt("maxResonanceLevel")) return;
-        if (++harmonyCharge < (int) augmentSnapshot().parameter(HARMONY, "everyAttacks", 3)) return;
-        harmonyCharge = 0;
+        harmonyCharge = advance(harmonyCharge, (int) augmentSnapshot().parameter(HARMONY, "everyAttacks", 3));
+        if (harmonyCharge != 0) return;
         if (source == null || target == null) return;
         var request = new MonsterAreaEffectRequest(AreaEffectIds.tower(this, "augment_harmony"), source,
                 target.position(), augmentSnapshot().parameter(HARMONY, "radius", 3), Set.of(), null,
                 AreaVfxSpec.onTrigger(AreaVfxStyles.PULSE))
                 .nearestTargets((int) augmentSnapshot().parameter(HARMONY, "maxTargets", 12));
         AugmentCombat.runWithoutTriggers(() -> TowerAreaDamage.apply(this, source, request,
-                other -> attempted * augmentSnapshot().parameter(HARMONY, "damageRatio", 2.0), true,
+                other -> power(attempted, augmentSnapshot().parameter(HARMONY, "damageRatio", 2.0)), true,
                 (other, amount, dead) -> {}, DamageType.MAGIC));
     }
 
@@ -205,7 +228,10 @@ public final class ResonanceTower extends EntityBackedTower {
             case 2 -> ability("bloomLevel2DamageReduction");
             default -> ability("bloomLevel3DamageReduction");
         };
-        return damageAmount * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.RESONANCE_REDUCTION,
+                        () -> damageAmount * Math.max(0, 1 - reduction), damageAmount, reduction)
+                : damageAmount * Math.max(0, 1 - reduction);
     }
 
     @Override
@@ -256,7 +282,7 @@ public final class ResonanceTower extends EntityBackedTower {
         if (resonanceLevel < 3 || !chargeReady("focusStrikeEveryAttacks")) {
             return;
         }
-        double strikeDamage = damageAmount * ability("focusStrikeDamageRatio");
+        double strikeDamage = power(damageAmount, ability("focusStrikeDamageRatio"));
         if (strikeDamage > 0.0) {
             boolean killed = damageTarget(towerEntity, target, strikeDamage, DamageType.MAGIC);
             TowerVfxService.showSecondaryAttack(towerEntity, target);
@@ -270,14 +296,14 @@ public final class ResonanceTower extends EntityBackedTower {
         if (resonanceLevel >= 2) {
             double splashRadius = resonanceLevel >= 3 ? ability("waveLevel3SplashRadius") : ability("waveLevel2SplashRadius");
             double splashRatio = resonanceLevel >= 3 ? ability("waveLevel3SplashDamageRatio") : ability("waveLevel2SplashDamageRatio");
-            areaDamage(towerEntity, target, splashRadius, damageAmount * splashRatio, false, 0, 0.0, 0.0);
+            areaDamage(towerEntity, target, splashRadius, power(damageAmount, splashRatio), false, 0, 0.0, 0.0);
         }
         if (resonanceLevel >= 3 && chargeReady("wavePulseEveryAttacks")) {
             areaDamage(
                     towerEntity,
                     target,
                     ability("wavePulseRadius"),
-                    damageAmount * ability("wavePulseDamageRatio"),
+                    power(damageAmount, ability("wavePulseDamageRatio")),
                     true,
                     0,
                     0.0,
@@ -293,7 +319,7 @@ public final class ResonanceTower extends EntityBackedTower {
                     towerEntity,
                     target,
                     ability("frostPulseRadius"),
-                    damageAmount * ability("frostPulseDamageRatio"),
+                    power(damageAmount, ability("frostPulseDamageRatio")),
                     true,
                     abilityTicks("frostPulseSlowTicks"),
                     ability("frostPulseSlowMagnitude"),
@@ -307,7 +333,7 @@ public final class ResonanceTower extends EntityBackedTower {
             return;
         }
         double radius = ability("bloomProtectRadius");
-        double healAmount = type().damage() * ability("bloomProtectHealRatio");
+        double healAmount = power(type().damage(), ability("bloomProtectHealRatio"));
         double reduction = ability("bloomProtectDamageReduction");
         int ticks = abilityTicks("bloomProtectTicks");
         TowerAreaEffectRequest request = new TowerAreaEffectRequest(
@@ -367,12 +393,15 @@ public final class ResonanceTower extends EntityBackedTower {
 
     private boolean chargeReady(String abilityKey) {
         int every = Math.max(1, abilityInt(abilityKey));
-        pulseCharge++;
-        if (pulseCharge < every) {
-            return false;
-        }
-        pulseCharge = 0;
-        return true;
+        pulseCharge = advance(pulseCharge, every);
+        return pulseCharge == 0;
+    }
+
+    private static int advance(int previous, int every) {
+        return CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.RESONANCE_CHARGE,
+                        () -> previous + 1 >= every ? 0 : previous + 1, previous, every)
+                : previous + 1 >= every ? 0 : previous + 1;
     }
 
     private void areaDamage(
@@ -426,6 +455,93 @@ public final class ResonanceTower extends EntityBackedTower {
             }
             return changed ? AreaEffectOutcome.APPLIED : AreaEffectOutcome.UNCHANGED;
         });
+    }
+
+    int pulseCharge() {return pulseCharge;}
+
+    int harmonyCharge() {return harmonyCharge;}
+
+    long lastCycle() {return lastCycle;}
+
+    /** Called once for a placed tower, before wave links and remote bonuses are recalculated. */
+    public double[][] combatProfile(int player) {
+        if (attachedLane() == null || !attachedLane().towers().contains(this)) {
+            throw new IllegalStateException("Resonance tower needs a lane");
+        }
+        long order = attachedLane().towers().stream().filter(ResonanceTower.class::isInstance)
+                .filter(t -> t.logicalId().compareTo(logicalId()) < 0).count();
+        int role = switch (aspect()) {
+            case FOCUS -> 1;
+            case WAVE -> 2;
+            case FROST -> 3;
+            case AMPLIFY -> 4;
+        };
+        return new double[][] {
+                {role, player, order},
+                {position().x(), position().y(), position().z()},
+                {health(), super.builderCurrentMaxHealth(), currentMaxHealth()},
+                {ability("linkRange"), abilityInt("maxLinksPerTower"), abilityInt("maxResonanceLevel")},
+                {abilityInt("level1RequiredLinks"), abilityInt("level2RequiredLinks"), abilityInt("level3RequiredLinks")},
+                {ability("focusLevel1AttackSpeedBonus"),
+                        ability("focusLevel2AttackSpeedBonus"),
+                        ability("focusLevel3AttackSpeedBonus")},
+                {ability("focusLevel2DamageBonus"),
+                        ability("focusLevel3DamageBonus"),
+                        ability("waveLevel1AttackSpeedBonus")},
+                {ability("focusStrikeDamageRatio"),
+                        abilityInt("focusStrikeEveryAttacks"),
+                        abilityInt("wavePulseEveryAttacks")},
+                {ability("waveLevel2SplashDamageRatio"),
+                        ability("waveLevel3SplashDamageRatio"),
+                        ability("waveLevel2SplashRadius")},
+                {ability("waveLevel3SplashRadius"), ability("wavePulseRadius"), ability("wavePulseDamageRatio")},
+                {abilityTicks("frostLevel1SlowTicks"),
+                        abilityTicks("frostLevel2SlowTicks"),
+                        abilityTicks("frostLevel3SlowTicks")},
+                {ability("frostLevel1SlowMagnitude"),
+                        ability("frostLevel2SlowMagnitude"),
+                        ability("frostLevel3SlowMagnitude")},
+                {ability("frostLevel1AttackSpeedReductionMagnitude"),
+                        ability("frostLevel2AttackSpeedReductionMagnitude"),
+                        ability("frostLevel3AttackSpeedReductionMagnitude")},
+                {ability("frostAuraRange"),
+                        ability("frostLevel2AuraDamageVsSlowedBonus"),
+                        ability("frostLevel3AuraDamageVsSlowedBonus")},
+                {abilityInt("frostPulseEveryAttacks"), ability("frostPulseRadius"), ability("frostPulseDamageRatio")},
+                {ability("frostPulseSlowMagnitude"),
+                        ability("frostPulseAttackSpeedReductionMagnitude"),
+                        abilityTicks("frostPulseSlowTicks")},
+                {ability("bloomAuraRange"),
+                        ability("bloomLevel2AuraAttackSpeedBonus"),
+                        ability("bloomLevel3AuraAttackSpeedBonus")},
+                {ability("bloomLevel1DamageReduction"),
+                        ability("bloomLevel2DamageReduction"),
+                        ability("bloomLevel3DamageReduction")},
+                {abilityInt("bloomProtectEveryAttacks"), ability("bloomProtectRadius"), ability("bloomProtectHealRatio")},
+                {ability("bloomProtectDamageReduction"), abilityTicks("bloomProtectTicks"), pulseCharge},
+                {augmentSnapshot().has(FRIEND) ? 1 : 0,
+                        augmentSnapshot().has(REMOTE) ? 1 : 0,
+                        (int) selected(REMOTE, "requiredLinks", 3)},
+                {selected(REMOTE, "linkRange", 3),
+                        selected(REMOTE, "maxHealthBonus", .5),
+                        selected(REMOTE, "damageBonus", .5)},
+                {(int) selected(HARMONY, "everyAttacks", 3),
+                        selected(HARMONY, "radius", 3),
+                        selected(HARMONY, "damageRatio", 2)},
+                {(int) selected(HARMONY, "maxTargets", 12),
+                        (int) selected(CYCLE, "intervalTicks", 120),
+                        (int) selected(CYCLE, "maxTowers", 5)}
+        };
+    }
+
+    private double selected(String card, String key, double fallback) {
+        return augmentSnapshot().has(card) ? augmentSnapshot().parameter(card, key, fallback) : 0;
+    }
+
+    private static double power(double base, double ratio) {
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.RESONANCE_POWER, () -> base * ratio, base, ratio)
+                : base * ratio;
     }
 
     private double ability(String key) {

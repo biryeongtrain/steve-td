@@ -5,10 +5,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import kim.biryeong.semiontd.entity.visual.BlockDisplayVisual;
 import kim.biryeong.semiontd.entity.visual.EntityVisual;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
+import kim.biryeong.semiontd.tower.undead.UndeadTowers;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * 설계도가 고를 수 있는 겉모습: 지금 게임에 있는 빌더 타워의 겉모습 전부(바닐라 몹, 전용 모델, 블록).
@@ -44,8 +47,8 @@ public final class BlueprintVisuals {
 
     /** 편집 창에 보일 아이콘: 블록 겉모습은 그 블록, 전용 모델은 갑옷 거치대, 몹은 스폰 알. */
     public static net.minecraft.world.item.ItemStack icon(EntityVisual visual) {
-        if (kim.biryeong.semiontd.entity.visual.BlockDisplayVisual.matches(visual)) {
-            var state = kim.biryeong.semiontd.entity.visual.BlockDisplayVisual.blockState(visual);
+        if (BlockDisplayVisual.matches(visual)) {
+            var state = BlockDisplayVisual.blockState(visual);
             if (state != null && state.getBlock().asItem() != net.minecraft.world.item.Items.AIR) {
                 return new net.minecraft.world.item.ItemStack(state.getBlock());
             }
@@ -60,7 +63,25 @@ public final class BlueprintVisuals {
         return new net.minecraft.world.item.ItemStack(egg.map(net.minecraft.core.Holder::value).orElse(net.minecraft.world.item.Items.EGG));
     }
 
+    // Some towers render a separate overlay. A borrowed light block alone is invisible.
+    private static boolean invisiblePlaceholder(EntityVisual visual) {
+        if (!BlockDisplayVisual.matches(visual)) return false;
+        var state = BlockDisplayVisual.blockState(visual);
+        return state != null && state.is(Blocks.LIGHT) && BlockDisplayVisual.topBlockState(visual) == null;
+    }
+
+    static String savedSourceId(String sourceTowerId) {
+        return ProductionTowerCatalog.find(sourceTowerId)
+                .filter(entry -> isJobVisual(entry) && invisiblePlaceholder(entry.type().visual()))
+                .map(entry -> UndeadTowers.T1_SKELETON_TOWER.id())
+                .orElse(sourceTowerId);
+    }
+
     private static boolean borrowable(ProductionTowerCatalog.CatalogEntry entry) {
+        return isJobVisual(entry) && !invisiblePlaceholder(entry.type().visual());
+    }
+
+    private static boolean isJobVisual(ProductionTowerCatalog.CatalogEntry entry) {
         TowerType type = entry.type();
         return entry.availability() == ProductionTowerCatalog.Availability.JOB
                 && !BlueprintTowers.isBlueprintTower(type)

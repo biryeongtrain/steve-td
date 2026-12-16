@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
@@ -31,7 +33,9 @@ final class EndCombat {
 
     double modifyAttackDamage(TowerType type, double transferredDamageBonus, double damageAmount) {
         if (type.damage() <= 0.0) {return damageAmount;}
-        return damageAmount * (1.0 + transferredDamageBonus / type.damage());
+        if (!CombatRuntime.enabled()) return damageAmount * (1.0 + transferredDamageBonus / type.damage());
+        return CombatRuntime.decide(CombatRule.END_DAMAGE, () -> damageAmount * (1.0 + transferredDamageBonus / type.damage()),
+                type.damage(), transferredDamageBonus, damageAmount);
     }
 
     double lifeStealRatio(EndTransferStacks stacks) {
@@ -115,7 +119,9 @@ final class EndCombat {
 
     private double splashRadiusForSteps(int unlockedSteps) {
         EndConfig.SplashRule splash = config.splash();
-        return Math.min(splash.maximumRadius(), unlockedSteps * splash.radiusPerStep());
+        if (!CombatRuntime.enabled()) return Math.min(splash.maximumRadius(), unlockedSteps * splash.radiusPerStep());
+        return CombatRuntime.decide(CombatRule.END_SPLASH, () -> Math.min(splash.maximumRadius(), unlockedSteps * splash.radiusPerStep()),
+                unlockedSteps, splash.radiusPerStep(), splash.maximumRadius());
     }
 
     private List<SemionMonsterEntity> applySplashDamage(

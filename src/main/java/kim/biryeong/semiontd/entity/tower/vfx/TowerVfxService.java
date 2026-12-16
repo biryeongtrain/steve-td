@@ -21,6 +21,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import kim.biryeong.gcbserver.packet.s2c.GCBParticleS2CPacket;
 import kim.biryeong.gcbserver.player.GCBPlayer;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.api.area.AreaVfxContext;
 import kim.biryeong.semiontd.api.area.AreaVfxOutput;
@@ -610,6 +611,15 @@ public final class TowerVfxService {
     }
 
     public static BuilderPalette paletteFor(TowerType type) {
+        AdvTowers adv = AdvTowers.find(type);
+        if (adv != null) {
+            return switch (adv.family()) {
+                case ANIMAL -> BuilderPalette.ANIMAL_ADV;
+                case UNDEAD -> BuilderPalette.UNDEAD_ADV;
+                case QUEEN -> BuilderPalette.QUEEN_ADV;
+                case INSECT -> BuilderPalette.INSECT_ADV;
+            };
+        }
         if (kim.biryeong.semiontd.tower.augment.AugmentTowers.isAugment(type)) {
             return BuilderPalette.AUGMENT;
         }

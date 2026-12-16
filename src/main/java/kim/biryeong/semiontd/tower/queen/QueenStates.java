@@ -1,10 +1,13 @@
 package kim.biryeong.semiontd.tower.queen;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import kim.biryeong.semiontd.game.TeamLaneGroup;
 import kim.biryeong.semiontd.game.PlayerLane;
+import kim.biryeong.semiontd.augment.AugmentCatalog;
 import kim.biryeong.semiontd.augment.AugmentConfig;
 
 public final class QueenStates {
@@ -17,7 +20,13 @@ public final class QueenStates {
     }
 
     public static void begin(UUID playerId, TeamLaneGroup laneGroup) {
+        begin(playerId, laneGroup, QueenBalance.Rules.NORMAL);
+    }
+
+    public static void begin(UUID playerId, TeamLaneGroup laneGroup, QueenBalance.Rules rules) {
         PlayerState state = new PlayerState();
+        state.rules = rules;
+        state.executionHealth = rules.giantInitialExecutionHealth();
         state.laneGroup = laneGroup;
         STATES.put(playerId, state);
     }
@@ -33,16 +42,32 @@ public final class QueenStates {
     }
 
     public static void onSelected(PlayerLane lane, String cardId, AugmentConfig config) {
-        if (lane != null && ("job_queen_towers_g2".equals(cardId)
-                || "semiontd:job_queen_towers_g2".equals(cardId))) {
-            state(lane.ownerPlayer()).jokerTickets += (int) config.parameter(cardId, "tickets", 3);
-        }
+        if (lane == null || cardId == null || cardId.isBlank()) return;
+        QueenBalance.Rules owner = switch (AugmentCatalog.normalizeId(cardId)) {
+            case "semiontd:job_queen_towers_g2" -> QueenBalance.Rules.NORMAL;
+            case "semiontd:job_queen_adv_towers_g1" -> QueenBalance.Rules.ADV;
+            default -> null;
+        };
+        if (owner == null) return;
+        PlayerState state = state(lane.ownerPlayer());
+        if (state.rules == owner) state.jokerTickets += (int) config.parameter(cardId, "tickets", 3);
     }
 
     public static final class PlayerState {
+        private QueenBalance.Rules rules = QueenBalance.Rules.NORMAL;
+        private int lastLowHandRound = -1;
+
+        public QueenBalance.Rules rules() {return rules;}
+
+        void addLowHandBonus(int round, double bonus) {
+            if (round == lastLowHandRound) return;
+            lastLowHandRound = round;
+            addPokerHealthBonus(bonus);
+        }
+
         private TeamLaneGroup laneGroup;
         private double charge;
-        private double executionHealth = QueenBalance.giantInitialExecutionHealth();
+        private double executionHealth = rules.giantInitialExecutionHealth();
         private double pokerHealthBonus;
         private QueenGiantRunner runner;
         private QueenCard nextCard;
@@ -58,7 +83,7 @@ public final class QueenStates {
         public TeamLaneGroup laneGroup() {return laneGroup;}
         public double charge() {return charge;}
         public double executionHealth() {return executionHealth;}
-        public double pokerHealthBonus() {return Math.min(pokerHealthBonus, QueenBalance.queenPokerHealthBonusCap());}
+        public double pokerHealthBonus() {return Math.min(pokerHealthBonus, rules.queenPokerHealthBonusCap());}
         public boolean runnerActive() {return runner != null && runner.active();}
 
         public QueenCard peekNextCard() {
@@ -79,23 +104,26 @@ public final class QueenStates {
 
         public void addPokerHealthBonus(double amount) {
             if (!Double.isFinite(amount) || amount <= 0.0) return;
-            pokerHealthBonus = Math.min(QueenBalance.queenPokerHealthBonusCap(), pokerHealthBonus + amount);
+            pokerHealthBonus = Math.min(rules.queenPokerHealthBonusCap(), pokerHealthBonus + amount);
         }
 
-        public boolean ready() {return charge >= QueenBalance.giantChargeTicks();}
+        public boolean ready() {return charge >= rules.giantChargeTicks();}
 
         public void consumeCharge() {
-            charge = Math.max(0.0, charge - QueenBalance.giantChargeTicks());
+            charge = Math.max(0.0, charge - rules.giantChargeTicks());
         }
 
         public void growExecutionHealth(double effectiveMaxHealth) {
             if (Double.isFinite(effectiveMaxHealth) && effectiveMaxHealth > 0.0) {
-                double growthBase = Math.min(
-                        effectiveMaxHealth,
-                        executionHealth * QueenBalance.giantGrowthTargetCapMultiplier()
-                );
-                executionHealth += Math.max(QueenBalance.giantInitialExecutionHealth(), growthBase)
-                        * QueenBalance.giantExecutionGrowthRatio();
+                double cap = rules.giantGrowthTargetCapMultiplier();
+                double initial = rules.giantInitialExecutionHealth();
+                double ratio = rules.giantExecutionGrowthRatio();
+                double previous = executionHealth;
+                executionHealth = CombatRuntime.enabled()
+                        ? CombatRuntime.decide(CombatRule.QUEEN_GROW,
+                                () -> previous + Math.max(initial, Math.min(effectiveMaxHealth, previous * cap)) * ratio,
+                                previous, effectiveMaxHealth, cap, initial, ratio)
+                        : previous + Math.max(initial, Math.min(effectiveMaxHealth, previous * cap)) * ratio;
             }
         }
 

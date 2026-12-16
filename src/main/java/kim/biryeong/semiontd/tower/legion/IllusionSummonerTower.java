@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.legion;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -207,16 +210,26 @@ public abstract class IllusionSummonerTower extends SummonerTower {
 
     private TowerType cloneType(Tower sourceTower, IllusionProfile profile) {
         TowerType source = sourceTower.type();
+        double max = sourceTower.currentMaxHealth();
+        double ratio = profile.healthRatio();
+        int base = source.attackIntervalTicks();
+        double multiplier = profile.attackIntervalMultiplier();
+        int aggro = sourceTower.aggroPriority();
+        int bonus = profile.aggroPriorityBonus();
         return new TowerType(
                 source.id(),
                 source.displayName(),
                 source.category() == null ? TowerCategory.DIRECT : source.category(),
                 0,
-                Math.max(0.01, sourceTower.currentMaxHealth() * profile.healthRatio()),
+                CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.LEGION_DURABILITY,
+                        () -> Math.max(.01, max * ratio), max, ratio) : Math.max(.01, max * ratio),
                 Math.max(0.0, source.range() * profile.rangeRatio()),
-                Math.max(0.0, source.damage() * profile.damageRatio()),
-                Math.max(1, (int) Math.ceil(source.attackIntervalTicks() * profile.attackIntervalMultiplier())),
-                sourceTower.aggroPriority() + profile.aggroPriorityBonus(),
+                Math.max(0.0, LegionAugments.scale(source.damage(), profile.damageRatio())),
+                CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.LEGION_PERIOD,
+                        () -> Math.max(1, (int) Math.ceil(base * multiplier)), base, multiplier)
+                        : Math.max(1, (int) Math.ceil(base * multiplier)),
+                CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.LEGION_AGGRO,
+                        () -> aggro + bonus, aggro, bonus) : aggro + bonus,
                 source.description(),
                 source.visual(),
                 List.of()

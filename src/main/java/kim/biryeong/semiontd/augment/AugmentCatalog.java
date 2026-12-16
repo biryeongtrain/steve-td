@@ -11,7 +11,7 @@ import java.util.Set;
 import static kim.biryeong.semiontd.augment.AugmentCategory.*;
 import static kim.biryeong.semiontd.augment.AugmentRarity.*;
 
-/** Forty-two common cards, 130 job cards and nine fallback rewards; old stance IDs remain readable. */
+/** Forty-two common cards, 131 job cards and nine fallback rewards; old stance IDs remain readable. */
 public final class AugmentCatalog {
     public static final int OFFER_RULES_VERSION = 5;
     public static final List<Integer> MILESTONES = List.of(5, 15, 25);
@@ -163,9 +163,9 @@ public final class AugmentCatalog {
         cards.add(card("domino_fire", "도미노 사격", GOLD, GAME_CHANGER, null, false,
                 "기본 공격으로 적을 처치하면 남은 피해 일부를 주변의 다른 적 한 기에게 전달합니다."));
         cards.add(card("one_man_show", "원맨쇼", PRISMATIC, TRADE_OFF, null, false,
-                "주역 타워 하나의 공격과 체력을 크게 올립니다. 다른 타워의 공격은 약해지고 주역은 바꿀 수 없습니다."));
+                "주역 타워 하나의 공격과 체력을 크게 올립니다. 다른 타워의 공격은 약해집니다. 준비 시간에 주역을 바꿀 수 있습니다."));
         cards.add(card("wartime_economy", "총동원령", PRISMATIC, INCOME, null, false,
-                "이후 정기 수입을 줄이고 일반 타워 전체의 공격과 체력을 올립니다. 취소할 수 없습니다."));
+                "정기 수입이 영구히 줄고 일반 타워, 엔드 타워, 붉은 여왕 진영과 마왕의 피해와 최대 체력이 증가합니다."));
         cards.add(card("giant_hunter_call", "공성 전차", PRISMATIC, TOWER, null, false,
                 "한 슬롯의 무료 저격 타워 배치권. 3~9블록의 큰 적을 공격하며 가까운 적은 공격하지 못합니다."));
         cards.add(card("emergency_bell_blueprint", "수호천사", SILVER, TOWER, null, false,

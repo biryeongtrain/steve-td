@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import kim.biryeong.semiontd.config.SemionConfigLoader.LoadedConfigs;
 import kim.biryeong.semiontd.tower.army.ArmyBalance;
+import kim.biryeong.semiontd.tower.blueprint.BlueprintTowers;
 import kim.biryeong.semiontd.tower.demonlord.DemonLordTowers;
 import kim.biryeong.semiontd.tower.end.EndTowers;
 import kim.biryeong.semiontd.tower.hero.HeroWeapon;
@@ -427,6 +428,26 @@ final class SemionConfigLoaderTest {
         assertTrue(written.contains("cloneDamageBonus"));
         assertTrue(written.contains("\"schemaVersion\": 2"));
         assertTrue(written.contains("waterSupplyStopThreshold"));
+    }
+
+    @Test
+    void blueprintDiscountBackfillsOldConfigsAndRespectsCustomPricing() throws Exception {
+        Path path = tempDir.resolve("tower_balance.json");
+        String id = BlueprintTowers.CONFIG_ID;
+        Files.writeString(path, """
+                {"abilities":{"builder_blueprint":{"priceScale":18.0,"earlyDiscountRatio":0.1}}}
+                """);
+        var merged = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
+        assertEquals(0.25, merged.ability(id, "baseDiscountRatio", -1));
+        assertEquals(18.0, merged.ability(id, "priceScale", -1));
+        assertEquals(0.1, merged.ability(id, "earlyDiscountRatio", -1));
+        assertTrue(Files.readString(path).contains("baseDiscountRatio"));
+
+        Files.writeString(path, """
+                {"abilities":{"builder_blueprint":{"baseDiscountRatio":0.0}}}
+                """);
+        var edited = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
+        assertEquals(0.0, edited.ability(id, "baseDiscountRatio", -1));
     }
 
     @Test

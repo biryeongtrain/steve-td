@@ -159,7 +159,8 @@ public record MatchParticipantResult(
                 .filter(Objects::nonNull)
                 .sorted(java.util.Comparator.comparingInt(PlayerRoundMetricsSnapshot::round))
                 .toList();
-        if (builderOrigin != null && !builderOrigin.equals("OFFICIAL") && !builderOrigin.equals("CREATIVE")) {
+        if (builderOrigin != null && !builderOrigin.equals("OFFICIAL") && !builderOrigin.equals("CREATIVE")
+                && !builderOrigin.equals("EXPERIMENTAL")) {
             throw new IllegalArgumentException("Invalid builder origin: " + builderOrigin);
         }
         // Null distinguishes old records from a measured match with no augment decisions.

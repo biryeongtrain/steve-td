@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.adversary;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import java.util.Set;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
@@ -44,7 +47,7 @@ public final class AdversaryAugments {
             return;
         }
         rival.setData(EXPLODED, true);
-        double damage = rival.maxHealth() * source.augmentSnapshot().parameter(DARK_HERO, "healthRatio", .25);
+        double damage = scale(rival.maxHealth(), source.augmentSnapshot().parameter(DARK_HERO, "healthRatio", .25));
         MonsterAreaEffectRequest request = new MonsterAreaEffectRequest(CORPSE_EXPLOSION, sourceEntity,
                 killed.position(), source.augmentSnapshot().parameter(DARK_HERO, "radius", 3),
                 Set.of(killed.getUUID()), null, AreaVfxSpec.onTrigger(AreaVfxStyles.CORPSE_EXPLOSION));
@@ -52,7 +55,21 @@ public final class AdversaryAugments {
                 ignored -> damage, true, (target, dealt, dead) -> {}, DamageType.MAGIC));
     }
 
+    static double scale(double value, double ratio) {
+        if (!CombatRuntime.enabled()) return value * ratio;
+        return CombatRuntime.decide(CombatRule.FOX_SCALE, () -> value * ratio, value, ratio);
+    }
+
     static double absorb(double current, double openingStat, double capRatio, double rivalStat, double ratio) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.FOX_ABSORB,
+                    () -> absorbJava(current, openingStat, capRatio, rivalStat, ratio),
+                    current, openingStat, capRatio, rivalStat, ratio);
+        }
+        return absorbJava(current, openingStat, capRatio, rivalStat, ratio);
+    }
+
+    private static double absorbJava(double current, double openingStat, double capRatio, double rivalStat, double ratio) {
         return Math.min(Math.max(0.0, openingStat * capRatio), current + Math.max(0.0, rivalStat * ratio));
     }
 }

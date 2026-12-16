@@ -298,6 +298,9 @@
       "attackSpeedBonus": 0.4
     },
     "semiontd:job_queen_towers_p": {},
+    "semiontd:job_queen_adv_towers_g1": {
+      "tickets": 3
+    },
     "semiontd:job_atlantis_towers_s": {
       "intervalTicks": 120,
       "distance": 2

@@ -68,6 +68,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
     private boolean tntUsed;
     private PendingExplosion pendingExplosion;
     private int augmentTicks;
+    private Long replayTime;
     private final List<PendingShot> pendingShots = new ArrayList<>();
     private record PendingShot(UUID targetId, double damage, int dueTick) {}
 
@@ -110,7 +111,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
         if (kind != EngineerTowers.TrapKind.DOOR || !waveActive || activeTicks <= 0) {
             return damage;
         }
-        return damage * (1.0 - EngineerBalance.doorDamageReduction(pressCount()));
+        return EngineerCombat.reduce(damage, EngineerBalance.doorDamageReduction(pressCount()));
     }
 
     @Override
@@ -165,6 +166,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
         pendingExplosion = null;
         pendingShots.clear();
         augmentTicks = 0;
+        replayTime = null;
         poweredLastTick = false;
         activationPlateDistance = 0;
         activationPlateKind = null;
@@ -214,7 +216,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
                 receiveSignal(lane, source, activation);
             });
         }
-        if (pendingExplosion != null && lane.arenaWorld().getGameTime() >= pendingExplosion.dueTick()) {
+        if (pendingExplosion != null && clock(lane) >= pendingExplosion.dueTick()) {
             PendingExplosion pending = pendingExplosion;
             pendingExplosion = null;
             MonsterAreaEffectRequest repeat = new MonsterAreaEffectRequest(
@@ -355,6 +357,27 @@ public final class EngineerTrapTower extends EntityBackedTower {
         return activeTicks;
     }
 
+    private long clock(PlayerLane lane) {
+        return replayTime == null ? lane.arenaWorld().getGameTime() : replayTime;
+    }
+
+    void replayTick(PlayerLane lane, long time) {
+        replayTime = time;
+        try {
+            tick(lane);
+        } finally {
+            replayTime = null;
+        }
+    }
+
+    record Timing(int cooldown, int fuse, int pending, long repeat, boolean used, int plate) {}
+
+    Timing timing(long now) {
+        return new Timing(actionCooldown, Math.max(0, fuseTicks), pendingShots.size(),
+                pendingExplosion == null ? 0 : Math.max(0, pendingExplosion.dueTick() - now),
+                tntUsed, activationPlateKind == null ? 0 : activationPlateKind.priority());
+    }
+
     public boolean armed() {
         return armed;
     }
@@ -421,16 +444,16 @@ public final class EngineerTrapTower extends EntityBackedTower {
         actionCooldown = Math.max(1, intAbility("intervalTicks", dispenserInterval(tier))) - 1;
         SemionMonsterEntity target = dispenserTarget(lane, source, null);
         if (target != null) {
-            double damage = ability("damage", dispenserDamage(tier))
-                    * EngineerBalance.dispenserDamageMultiplier(activationPlateDistance)
-                    * EngineerBalance.plateDamageMultiplier(activationPlateKind)
-                    * EngineerBalance.dispenserPressDamageMultiplier(pressCount());
+            double damage = EngineerCombat.fire(ability("damage", dispenserDamage(tier)),
+                    EngineerBalance.dispenserDamageMultiplier(activationPlateDistance),
+                    EngineerBalance.plateDamageMultiplier(activationPlateKind),
+                    EngineerBalance.dispenserPressDamageMultiplier(pressCount()));
             fireDispenser(lane, source, target, damage, true);
             if (AugmentCombat.allowsTriggers() && augmentSnapshot().has("job_engineer_towers_g1")) {
                 int gap = (int) augmentSnapshot().parameter("job_engineer_towers_g1", "shotSpacingTicks", 4);
-                double followup = damage * augmentSnapshot().parameter("job_engineer_towers_g1", "followupRatio", .5);
-                pendingShots.add(new PendingShot(target.getUUID(), followup, augmentTicks + gap));
-                pendingShots.add(new PendingShot(target.getUUID(), followup, augmentTicks + gap * 2));
+                double followup = EngineerCombat.scale(damage, augmentSnapshot().parameter("job_engineer_towers_g1", "followupRatio", .5));
+                pendingShots.add(new PendingShot(target.getUUID(), followup, EngineerCombat.gap(augmentTicks, gap, 1)));
+                pendingShots.add(new PendingShot(target.getUUID(), followup, EngineerCombat.gap(augmentTicks, gap, 2)));
             }
         }
     }
@@ -438,7 +461,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
     private SemionMonsterEntity dispenserTarget(PlayerLane lane, SemionTowerEntity source, UUID preferred) {
         double range = ability("range", dispenserRange(tier));
         return liveMonsters(lane).stream()
-                .filter(target -> source.isValidAttackTarget(target) && source.distanceToSqr(target) <= range * range)
+                .filter(target -> source.isValidAttackTarget(target) && source.distanceToSqr(target) <= EngineerCombat.rad(range))
                 .max(Comparator.<SemionMonsterEntity>comparingInt(target -> target.getUUID().equals(preferred) ? 1 : 0)
                         .thenComparingDouble(target -> target.runtimeMonster().laneProgress()))
                 .orElse(null);
@@ -489,7 +512,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
         if (AugmentCombat.allowsTriggers() && augmentSnapshot().has(card)) {
             pendingExplosion = new PendingExplosion(source.position(), radius, cap,
                     resolveOutgoingDamage(source, null, baseDamage) * augmentSnapshot().parameter(card, "repeatDamageRatio", .80),
-                    source.level().getGameTime() + (int) augmentSnapshot().parameter(card, "delayTicks", 40));
+                    clock(attachedLane()) + (int) augmentSnapshot().parameter(card, "delayTicks", 40));
         }
         TowerAreaDamage.apply(
                 this, source, request,
@@ -503,11 +526,11 @@ public final class EngineerTrapTower extends EntityBackedTower {
         double radius = ability("radius", pistonRadius(tier));
         long cap = (long) intAbility("maxTargets", pistonMaxTargets(tier))
                 + EngineerBalance.pistonExtraTargets(pressCount());
-        long now = lane.arenaWorld().getGameTime();
+        long now = clock(lane);
         Vec3 start = lane.laneLayout().positionAt(0.0);
         liveMonsters(lane).stream()
                 .filter(target -> !target.runtimeMonster().inFinalDefenseCombat())
-                .filter(target -> target.position().distanceToSqr(source.position()) <= radius * radius)
+                .filter(target -> target.position().distanceToSqr(source.position()) <= EngineerCombat.rad(radius))
                 .filter(target -> target.runtimeMonster().getData(PISTON_IMMUNITY_UNTIL).orElse(0L) <= now)
                 .sorted(Comparator.comparingDouble(target -> target.position().distanceToSqr(source.position())))
                 .limit(cap)
@@ -588,7 +611,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
         }
     }
 
-    private int activationDurationTicks() {
+    int activationDurationTicks() {
         if (kind == EngineerTowers.TrapKind.DISPENSER && augmentSnapshot().has("job_engineer_towers_g1")) {
             return (int) augmentSnapshot().parameter("job_engineer_towers_g1", "activeTicks", 120);
         }
@@ -680,7 +703,7 @@ public final class EngineerTrapTower extends EntityBackedTower {
     }
 
     private Optional<PlateActivation> plateActivation(PlayerLane lane, boolean requireRecentPress) {
-        long now = lane.arenaWorld().getGameTime();
+        long now = clock(lane);
         long oldestAccepted = now - EngineerBalance.activeTicks();
         Map<BlockPos, EngineerCircuitTower> circuits = new HashMap<>();
         for (var tower : lane.towers()) {

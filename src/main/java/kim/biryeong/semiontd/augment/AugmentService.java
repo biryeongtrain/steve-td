@@ -17,9 +17,13 @@ import kim.biryeong.semiontd.game.SemionPlayer;
 import kim.biryeong.semiontd.game.AugmentTelemetrySnapshot;
 import kim.biryeong.semiontd.entity.monster.DamageType;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
+import kim.biryeong.semiontd.job.EndTowerJob;
+import kim.biryeong.semiontd.job.EngineerTowerJob;
 import kim.biryeong.semiontd.job.HeroPartyTowerJob;
 import kim.biryeong.semiontd.job.JobContext;
 import kim.biryeong.semiontd.job.JobRegistry;
+import kim.biryeong.semiontd.job.MageTowerJob;
+import kim.biryeong.semiontd.job.QueenTowerJob;
 import kim.biryeong.semiontd.summon.SummonMonsterType;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.EntityBackedTower;
@@ -312,11 +316,18 @@ public final class AugmentService {
             return AugmentCatalog.find(cardId).map(AugmentDefinition::reserve).orElse(false);
         }
         if (definition.requiredJobId() != null) {return true;}
+        // A player can buy targets after drafting. Exclude only requirements their builder cannot meet.
+        var builder = player.job().map(job -> job.id()).orElse(null);
+        boolean end = EndTowerJob.ID.equals(builder);
+        boolean demon = isDemonLord(player);
+        boolean hasAttacker = !MageTowerJob.ID.equals(builder) && !EngineerTowerJob.ID.equals(builder);
+        boolean hasPair = hasAttacker && !end && !demon;
         return switch (id) {
             case "job_illager_towers_s", "job_adversary_towers_g1", "job_engineer_towers_g2" -> true;
-            case "tactical_designation_1", "tactical_designation_2", "tactical_designation_3",
-                    "overheat_core", "battlefield_mastery", "one_man_show" -> true;
-            case "frontline_specialization" -> !isDemonLord(player);
+            case "tactical_designation_1", "tactical_designation_2", "tactical_designation_3" -> !end;
+            case "overheat_core" -> true;
+            case "battlefield_mastery", "one_man_show" -> hasAttacker;
+            case "frontline_specialization" -> hasPair;
             case "finishing_fire_1", "finishing_fire_2", "finishing_fire_3", "winning_barrage", "domino_fire" ->
                     towers(game, player).stream().anyMatch(AugmentCombat::isNormalAttacker);
             case "independent_position" -> game.playerLane(player.uuid()).map(AugmentCombat::independentEligibleCount).orElse(0) > 0;
@@ -327,13 +338,16 @@ public final class AugmentService {
             case "low_pressure_high_yield" -> hasAffordableSummon(game, player, "STANDARD");
             case "forbidden_blueprint" -> AugmentEconomyService.eligibleForCard(game, player, cardId);
             case "wartime_economy" -> player.economy().income() > 0;
-            case "folding_barricade_blueprint", "pulse_relay_blueprint", "barrier_core_call", "giant_hunter_call",
-                    "emergency_bell_blueprint", "capacitor_post_blueprint", "ambush_workshop_blueprint", "starlight_cocoon_call" ->
+            case "pulse_relay_blueprint" -> hasPair && !QueenTowerJob.isQueenBuilder(builder)
+                    && AugmentTowerService.canSelect(game, player, cardId);
+            case "barrier_core_call", "emergency_bell_blueprint" -> !demon && AugmentTowerService.canSelect(game, player, cardId);
+            case "folding_barricade_blueprint", "giant_hunter_call", "capacitor_post_blueprint",
+                    "ambush_workshop_blueprint", "starlight_cocoon_call" ->
                     AugmentTowerService.canSelect(game, player, cardId);
             case "ordnance_factory_call" -> AugmentTowerService.canSelect(game, player, cardId)
                     && hasAffordableSummon(game, player, "STANDARD");
-            case "triangle_formation", "engagement_plan", "emergency_loan", "biased_armor",
-                    "beneficial_effect_1", "beneficial_effect_2", "beneficial_effect_3" -> true;
+            case "triangle_formation", "engagement_plan", "biased_armor" -> !demon;
+            case "emergency_loan", "beneficial_effect_1", "beneficial_effect_2", "beneficial_effect_3" -> true;
             default -> false;
         };
     }
@@ -428,7 +442,7 @@ public final class AugmentService {
         List<Button> buttons = new ArrayList<>();
         for (int slot = 0; slot < offer.cardIds().size(); slot++) {
             AugmentDefinition card = AugmentCatalog.find(offer.cardIds().get(slot)).orElseThrow();
-            String summary = offerSummary(card, game.augmentConfig());
+            String summary = offerSummary(card, game.augmentConfig(), player);
             String notice = designationNotice(player, card);
             String detail = preview(game, player, card, AugmentChoice.none());
             cards.add(new CardLine(card.category().name(), card.rarity().markup("[" + (slot + 1) + "] " + card.displayName())
@@ -485,6 +499,10 @@ public final class AugmentService {
 
     /** Compact offer text; button tooltips retain full effects and live conditions. */
     public static String offerSummary(AugmentDefinition card, AugmentConfig config) {
+        return offerSummary(card, config, null);
+    }
+
+    static String offerSummary(AugmentDefinition card, AugmentConfig config, SemionPlayer player) {
         String id = shortId(card.id());
         if (card.requiredJobId() != null) {
             return JobAugmentSummaries.describe(card, config);
@@ -523,7 +541,10 @@ public final class AugmentService {
             case "independent_position" -> "고립된 타워: 피해 +" + p.apply("damageBonus") + ", 받는 피해 -" + p.apply("damageReduction");
             case "winning_barrage" -> "기본 공격 처치 후 " + n.apply("charges") + "회 피해 +" + p.apply("damageBonus") + ". 재처치하면 충전 갱신.";
             case "domino_fire" -> "기본 공격 처치의 초과 피해 " + p.apply("overkillRatio") + "를 인접 적 1기에게 전달.";
-            case "one_man_show" -> "주역 피해 +" + p.apply("damageBonus") + "·체력 +" + p.apply("maxHealthBonus") + ", 나머지 피해 -" + p.apply("otherDamagePenalty") + ". 주역 변경 불가.";
+            case "one_man_show" -> player != null && isDemonLord(player)
+                    ? "마왕 자신에게 자동 적용. 피해 +" + p.apply("damageBonus") + "·체력 +" + p.apply("maxHealthBonus")
+                    : "주역 피해 +" + p.apply("damageBonus") + "·체력 +" + p.apply("maxHealthBonus")
+                            + ", 나머지 피해 -" + p.apply("otherDamagePenalty") + ". 준비 중 주역 변경 가능.";
             case "wartime_economy" -> "피해 +" + p.apply("damageBonus") + "·체력 +" + p.apply("maxHealthBonus") + ". 정기 지급은 영구 ×" + n.apply("payoutMultiplier");
             case "folding_barricade_blueprint" -> "같은 거리에서 먼저 공격받음. 한 번에 받는 피해 최대 " + n.apply("damagePerHitCap") + ", 회복 불가.";
             case "pulse_relay_blueprint" -> "연결한 두 타워가 서로 다음 공격 +" + p.apply("chargedDamageRatio") + " 충전.";
@@ -587,9 +608,16 @@ public final class AugmentService {
                     .append(player.economy().diamond()).append("다이아\n이용권당 최대 ")
                     .append(number(parameter(game, card.id(), "ticketValue", 300))).append("다이아 지원 · 사용마다 정기 지급 ×")
                     .append(number(parameter(game, card.id(), "payoutMultiplier", 0.9)));
-            case "wartime_economy" -> body.append("\n현재 정기 수입 기준 ").append(income).append(" → ")
-                    .append((long) Math.floor(income * parameter(game, card.id(), "payoutMultiplier", 0.65)))
-                    .append("다이아. 경기 종료까지 되돌릴 수 없습니다.");
+            case "wartime_economy" -> {
+                if (player.job().filter(job -> QueenTowerJob.isQueenBuilder(job.id())).isPresent()) {
+                    body.append("\n붉은 여왕과 카드병정은 피해 증가량의 70%를 공격 속도로 전환합니다.");
+                } else if (isDemonLord(player)) {
+                    body.append("\n마왕 본체의 피해와 최대 체력이 증가합니다.");
+                }
+                body.append("\n현재 정기 수입 기준 ").append(income).append(" → ")
+                        .append((long) Math.floor(income * parameter(game, card.id(), "payoutMultiplier", 0.65)))
+                        .append("다이아. 경기 종료까지 되돌릴 수 없습니다.");
+            }
             case "overheat_core" -> {
                 Tower target = targets.stream().filter(tower -> tower.logicalId().equals(choice.primaryTargetId())).findFirst().orElse(null);
                 if (target != null) {
@@ -1307,7 +1335,7 @@ public final class AugmentService {
             case "job_undead_towers_p" -> "내 스켈레톤 계열 타워를 지정하세요.";
             case "job_plant_towers_p" -> "내 지형 생성 식물을 지정하세요.";
             case "job_pet_towers_g1" -> "집사가 아닌 내 반려동물 타워를 지정하세요.";
-            case "frontline_specialization" -> "전술 지명이 없는 내 공격 타워를 지정하세요. 흑마법사·엔드도 가능합니다. 좌클릭은 선봉, 우클릭은 포대입니다.";
+            case "frontline_specialization" -> "전술 지명이 없는 서로 다른 공격 타워를 지정하세요. 좌클릭은 선봉, 우클릭은 포대입니다.";
             case "one_man_show" -> "내 공격 타워를 지정하세요. 흑마법사·엔드도 가능합니다.";
             default -> "영혼 결속이 없는 내 타워를 지정하세요. 흑마법사·엔드도 가능합니다.";
         };
@@ -1444,7 +1472,7 @@ public final class AugmentService {
             AugmentDefinition card = AugmentCatalog.find(selection.augmentId()).orElseThrow();
             body.append(cardLabel(card)).append('\n');
             String hint = preview(game, player, card, selection.choice());
-            entries.add(new AugmentListDialog.Entry(card, offerSummary(card, game.augmentConfig()),
+            entries.add(new AugmentListDialog.Entry(card, offerSummary(card, game.augmentConfig(), player),
                     SemionText.mini(hint).getString(), null));
             body.append(hint).append("\n\n");
             if (targetCount(card.id()) == 0 && configurable(card.id()) && game.phase() == RoundPhase.PREPARE_AND_SUMMON

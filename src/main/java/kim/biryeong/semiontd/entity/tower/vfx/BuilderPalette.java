@@ -8,6 +8,10 @@ import net.minecraft.resources.Identifier;
 public enum BuilderPalette {
     VILLAGER(0xD9A441, 0xFFF1A8, "minecraft:wax_on", "minecraft:end_rod"),
     VILLAGER_ADV(0x39B56A, 0xF4D35E, "minecraft:happy_villager", "minecraft:wax_on"),
+    ANIMAL_ADV(0xEB792C, 0xFFE680, "minecraft:crit", "minecraft:wax_on"),
+    UNDEAD_ADV(0x45CE96, 0xEDFFE7, "minecraft:sculk_soul", "minecraft:end_rod"),
+    QUEEN_ADV(0xD61B53, 0xFFB6CD, "minecraft:cherry_leaves", "minecraft:crit"),
+    INSECT_ADV(0x86D449, 0x4AECD4, "minecraft:infested", "minecraft:happy_villager"),
     UNDEAD(0x50B7C1, 0xB2EBF2, "minecraft:soul_fire_flame", "minecraft:sculk_soul"),
     ANIMAL(0x7CB342, 0xF4E04D, "minecraft:composter", "minecraft:happy_villager"),
     WARLOCK(0x8E5BD9, 0xE04462, "minecraft:witch", "minecraft:dragon_breath"),

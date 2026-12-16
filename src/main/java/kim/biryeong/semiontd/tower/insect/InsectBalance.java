@@ -1,10 +1,32 @@
 package kim.biryeong.semiontd.tower.insect;
 
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.tower.TowerType;
 
 public final class InsectBalance {
     public static final String GLOBAL_ID = "insect_global";
+    public static final String ADV_ID = "adv_insect_global";
+
+    static boolean advanced(TowerType type) {
+        return AdvTowers.belongsTo(type, AdvTowers.Family.INSECT);
+    }
+
+    private static String global(TowerType type) {
+        return advanced(type) ? ADV_ID : GLOBAL_ID;
+    }
+
+    public static double moltingMultiplier(TowerType type, int revivals) {
+        double start = TowerBalanceRuntime.ability(ADV_ID, "initialHealthRatio");
+        double step = TowerBalanceRuntime.ability(ADV_ID, "healthPerRevival");
+        int tier = InsectTowers.tier(type);
+        if (!CombatRuntime.enabled()) return start + Math.min(revivals, tier) * step;
+        return CombatRuntime.decide(CombatRule.INSECT_MOLT, () -> start + Math.min(revivals, tier) * step,
+                start, step, tier, revivals);
+    }
+
     public static final double FRESH_POWER_MULTIPLIER = 2.0;
     public static final double FRESH_DAMAGE_TAKEN_MULTIPLIER = 3.0;
     public static final double FRESH_POWER_SCALE = 1.2;
@@ -49,12 +71,12 @@ public final class InsectBalance {
             case 2 -> TIER2_DEATH_EXPLOSION_HEALTH_RATIO;
             default -> DEATH_EXPLOSION_HEALTH_RATIO;
         };
-        return TowerBalanceRuntime.ability(GLOBAL_ID, deathExplosionHealthRatioKey(tier), fallback);
+        return TowerBalanceRuntime.ability(global(type), deathExplosionHealthRatioKey(tier), fallback);
     }
 
     public static double deathExplosionRadius(TowerType type) {
         int tier = InsectTowers.tier(type);
-        return TowerBalanceRuntime.ability(GLOBAL_ID, deathExplosionRadiusKey(tier),
+        return TowerBalanceRuntime.ability(global(type), deathExplosionRadiusKey(tier),
                 tier == 1 ? TIER1_DEATH_EXPLOSION_RADIUS : DEATH_EXPLOSION_RADIUS);
     }
 
@@ -71,26 +93,34 @@ public final class InsectBalance {
     }
 
     public static double contactDetonationRange() {
-        return TowerBalanceRuntime.ability(GLOBAL_ID, "contactDetonationRange", CONTACT_DETONATION_RANGE);
+        return contactDetonationRange(null);
+    }
+
+    public static double contactDetonationRange(TowerType type) {
+        return TowerBalanceRuntime.ability(global(type), "contactDetonationRange", CONTACT_DETONATION_RANGE);
     }
 
     public static int reviveBaseTicks(TowerType type) {
         if (InsectTowers.line(type) == InsectTowers.UnitLine.BEE) {
-            return TowerBalanceRuntime.abilityTicks(GLOBAL_ID, "beeReviveBaseTicks", BEE_REVIVE_BASE_TICKS);
+            return TowerBalanceRuntime.abilityTicks(global(type), "beeReviveBaseTicks");
         }
-        return TowerBalanceRuntime.abilityTicks(GLOBAL_ID, "reviveBaseTicks", REVIVE_BASE_TICKS);
+        return TowerBalanceRuntime.abilityTicks(global(type), "reviveBaseTicks");
     }
 
     public static int reviveIncrementTicks(TowerType type) {
         if (InsectTowers.line(type) == InsectTowers.UnitLine.BEE) {
-            return TowerBalanceRuntime.abilityTicks(GLOBAL_ID, "beeReviveIncrementTicks", BEE_REVIVE_INCREMENT_TICKS);
+            return TowerBalanceRuntime.abilityTicks(global(type), "beeReviveIncrementTicks");
         }
-        return TowerBalanceRuntime.abilityTicks(GLOBAL_ID, "reviveIncrementTicks", REVIVE_INCREMENT_TICKS);
+        return TowerBalanceRuntime.abilityTicks(global(type), "reviveIncrementTicks");
     }
 
     public static int radiusVfxIntervalTicks() {
+        return radiusVfxIntervalTicks(null);
+    }
+
+    public static int radiusVfxIntervalTicks(TowerType type) {
         return TowerBalanceRuntime.abilityTicks(
-                GLOBAL_ID, "radiusVfxIntervalTicks", RADIUS_VFX_INTERVAL_TICKS);
+                global(type), "radiusVfxIntervalTicks", RADIUS_VFX_INTERVAL_TICKS);
     }
 
     public static double deathDamageTakenPerStack() {
@@ -99,7 +129,11 @@ public final class InsectBalance {
     }
 
     public static double spawnerRadius() {
-        return TowerBalanceRuntime.ability(InsectTowers.SPAWNER.id(), "reviveRadius", SPAWNER_RADIUS);
+        return spawnerRadius(null);
+    }
+
+    public static double spawnerRadius(TowerType type) {
+        return TowerBalanceRuntime.ability(advanced(type) ? AdvTowers.SPAWNER.type().id() : InsectTowers.SPAWNER.id(), "reviveRadius", SPAWNER_RADIUS);
     }
 
     public static double spiderDamageReduction(int tier) {

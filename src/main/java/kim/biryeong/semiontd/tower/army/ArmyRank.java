@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.army;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 /**
  * The one number the 군대 builder runs on.
  *
@@ -59,6 +62,12 @@ public enum ArmyRank {
 
     /** Rank for a given service length, clamped to the top rank. */
     public static ArmyRank of(int service) {
+        if (!CombatRuntime.enabled() || service < 0) return resolve(service);
+        return values()[(int) CombatRuntime.decide(CombatRule.ARMY_RANK, () -> resolve(service).ordinal(),
+                service, CORPORAL.requiredService(), SERGEANT.requiredService(), STAFF_SERGEANT.requiredService())];
+    }
+
+    private static ArmyRank resolve(int service) {
         ArmyRank resolved = PRIVATE;
         for (ArmyRank rank : values()) {
             if (service >= rank.requiredService()) {

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.entity.tower.vfx.TowerVfxService;
@@ -46,7 +48,11 @@ public class VillagerSplashTower extends SplashTower {
     @Override
     public int adjustAttackInterval(int baseIntervalTicks) {
         if (isT3()) {
-            return Math.max(1, (int) (baseIntervalTicks * (1 - survivalBonus())));
+            double bonus = survivalBonus();
+            return CombatRuntime.enabled()
+                    ? (int) CombatRuntime.decide(CombatRule.VILLAGE_CLERIC,
+                            () -> Math.max(1, (int) (baseIntervalTicks * (1 - bonus))), baseIntervalTicks, bonus)
+                    : Math.max(1, (int) (baseIntervalTicks * (1 - bonus)));
         }
 
         return super.adjustAttackInterval(baseIntervalTicks);
@@ -105,6 +111,8 @@ public class VillagerSplashTower extends SplashTower {
         super.onAttackResolved(source, target, attempted, outgoing, dealt, killed);
         VillagerAugments.attackResolved(this, source, target, dealt);
     }
+
+    public int attackAttempts() { return attackAttempt; }
 
     int survivalStacks() {return survivalBouns;}
 

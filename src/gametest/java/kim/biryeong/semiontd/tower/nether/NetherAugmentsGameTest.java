@@ -166,14 +166,18 @@ public final class NetherAugmentsGameTest {
         }
     }
 
-    private static PlayerLane lane(GameTestHelper context) {
+    static PlayerLane lane(GameTestHelper context) {
+        return lane(context, UUID.randomUUID());
+    }
+
+    static PlayerLane lane(GameTestHelper context, UUID owner) {
         TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
         var layout = new LaneRegionLayout(1, Vec3.atCenterOf(context.absolutePos(new BlockPos(1, 2, 1))),
                 List.of(Vec3.atCenterOf(context.absolutePos(new BlockPos(7, 2, 7)))),
                 Vec3.atCenterOf(context.absolutePos(new BlockPos(7, 2, 13))),
                 BlockBounds.of(context.absolutePos(new BlockPos(0, 1, 0)), context.absolutePos(new BlockPos(14, 6, 14))),
                 List.of(GridPosition.from(context.absolutePos(new BlockPos(10, 2, 11)))));
-        PlayerLane lane = new PlayerLane(TeamId.RED, 1, UUID.randomUUID(), context.getLevel(), layout);
+        PlayerLane lane = new PlayerLane(TeamId.RED, 1, owner, context.getLevel(), layout);
         AreaEffectLaneIndex.register(lane);
         return lane;
     }
@@ -186,8 +190,13 @@ public final class NetherAugmentsGameTest {
     }
 
     private static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position) {
-        Monster runtime = new Monster("nether_augment_target", TeamId.RED, 1, Optional.empty(), Optional.empty(),
-                10000, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
+        return target(context, lane, position, 10000, false);
+    }
+
+    static SemionMonsterEntity target(GameTestHelper context, PlayerLane lane, Vec3 position, double hp, boolean income) {
+        Monster runtime = new Monster("nether_augment_target", TeamId.RED, 1,
+                Optional.empty(), income ? Optional.of(TeamId.BLUE) : Optional.empty(),
+                hp, 0, 0, AttackKind.MELEE, "minecraft:zombie", 0);
         var target = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         target.configureFrom(runtime, lane.laneLayout());
         target.setNoAi(true);
@@ -199,7 +208,7 @@ public final class NetherAugmentsGameTest {
         return target;
     }
 
-    private static void select(NetherTower tower, String... cards) {
+    static void select(NetherTower tower, String... cards) {
         List<PlayerAugmentState.Selection> selections = java.util.Arrays.stream(cards).map(card ->
                 new PlayerAugmentState.Selection(5, AugmentRarity.GOLD, card, PlayerAugmentState.Outcome.SELECTED,
                         null, AugmentChoice.none())).toList();

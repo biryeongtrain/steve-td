@@ -1,11 +1,15 @@
 package kim.biryeong.semiontd.tower.queen;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.api.SemionTdApi;
 import kim.biryeong.semiontd.api.area.AreaEffectOutcome;
@@ -38,9 +42,11 @@ import net.minecraft.world.item.component.DyedItemColor;
 public final class QueenCardTower extends ProductionTower {
     private static final TowerDataKey<String> SUIT = TowerDataKey.of(id("queen_card_suit"), String.class);
     private static final TowerDataKey<Integer> RANK = TowerDataKey.of(id("queen_card_rank"), Integer.class);
+    private final QueenBalance.Rules rules;
     private transient PlayerLane lane;
     private PokerHand pokerHand = PokerHand.HIGH_CARD;
     private double pokerBonus;
+    private String lowHand = "전투 시작 전";
     private double jokerRowBonus;
     private static final TowerDataKey<Boolean> JOKER_PLACED = TowerDataKey.of(id("queen_joker_placed"), Boolean.class);
     private long lastCombatTick = Long.MIN_VALUE;
@@ -51,6 +57,7 @@ public final class QueenCardTower extends ProductionTower {
     public QueenCardTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId,
                           GridPosition originalPosition, GridPosition currentPosition) {
         super(type, ownerPlayer, teamId, laneId, originalPosition, currentPosition);
+        rules = QueenBalance.rules(type);
     }
 
     public Optional<QueenCard> card() {
@@ -62,7 +69,7 @@ public final class QueenCardTower extends ProductionTower {
         }
     }
 
-    public boolean isJoker() {return type().id().equals(QueenTowers.JOKER.id());}
+    public boolean isJoker() {return AdvTowers.roleOf(type()).id().equals(QueenTowers.JOKER.id());}
 
     @Override public long sellRefundAmount() {return isJoker() ? 0 : super.sellRefundAmount();}
 
@@ -114,7 +121,7 @@ public final class QueenCardTower extends ProductionTower {
     public void onWaveStarted(PlayerLane lane, int currentRound) {
         this.lane = lane;
         waveActive = true;
-        heartHealCooldown = QueenBalance.heartHealIntervalTicks();
+        heartHealCooldown = rules.heartHealIntervalTicks();
     }
 
     @Override
@@ -123,6 +130,7 @@ public final class QueenCardTower extends ProductionTower {
         heartHealCooldown = 0;
         pokerHand = PokerHand.HIGH_CARD;
         pokerBonus = 0.0;
+        lowHand = "전투 시작 전";
         jokerRowBonus = 0.0;
         syncMaxHealth(desiredMaxHealth(), false);
         super.resetForRound(lane);
@@ -135,12 +143,19 @@ public final class QueenCardTower extends ProductionTower {
         syncEquipmentVisual();
         if (!waveActive || isDestroyed(lane) || card().map(QueenCard::suit).orElse(null) != QueenCard.Suit.HEART) return;
         if (heartHealCooldown > 0) {heartHealCooldown--; return;}
-        if (healFamily(lane)) heartHealCooldown = QueenBalance.heartHealIntervalTicks();
+        if (healFamily(lane)) heartHealCooldown = rules.heartHealIntervalTicks();
     }
 
     void applyPokerSnapshot(PokerHand hand) {
         pokerHand = hand == null ? PokerHand.HIGH_CARD : hand;
         pokerBonus = QueenBalance.handBonus(pokerHand);
+        syncMaxHealth(desiredMaxHealth(), true);
+        if (lane != null) onStateChanged(lane);
+    }
+
+    void applyLowSnapshot(QueenLowHand hand) {
+        lowHand = hand.label();
+        pokerBonus = hand.bonus();
         syncMaxHealth(desiredMaxHealth(), true);
         if (lane != null) onStateChanged(lane);
     }
@@ -151,7 +166,7 @@ public final class QueenCardTower extends ProductionTower {
     }
 
     boolean recentlyActive(long gameTime) {
-        return gameTime - lastCombatTick <= QueenBalance.giantAccelerationMemoryTicks();
+        return gameTime - lastCombatTick <= rules.giantAccelerationMemoryTicks();
     }
 
     @Override public double effectBaseMaxHealth() {return desiredMaxHealth();}
@@ -163,21 +178,31 @@ public final class QueenCardTower extends ProductionTower {
                 .filter(target -> target.runtimeMonster() != null)
                 .toList();
         SemionMonsterEntity current = source == null ? null : source.currentAttackTarget();
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.QUEEN, source, valid, 0,
+                    target -> QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster(), rules) ? 0
+                            : target == current ? 2 : 1,
+                    target -> target.runtimeMonster().permanentStatScale(), () -> chooseGiant(valid, current));
+        }
+        return chooseGiant(valid, current);
+    }
+
+    private Optional<SemionMonsterEntity> chooseGiant(List<SemionMonsterEntity> valid, SemionMonsterEntity current) {
         if (valid.contains(current)
-                && !QueenGiantRunner.hasRequiredVisualShrink(current.runtimeMonster())) {
+                && !QueenGiantRunner.hasRequiredVisualShrink(current.runtimeMonster(), rules)) {
             return Optional.of(current);
         }
         return valid.stream()
-                .filter(target -> !QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster()))
+                .filter(target -> !QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster(), rules))
                 .min(Comparator.comparingDouble(target -> target.runtimeMonster().permanentStatScale()))
                 .or(() -> valid.stream()
                         .max(Comparator.comparingDouble(target -> target.runtimeMonster().maxHealth())));
     }
     @Override public double adjustAttackRange(double baseRange) {return isJoker() ? type().range()
-            : card().map(value -> QueenBalance.cardRange(value.suit())).orElse(baseRange);}
+            : card().map(value -> rules.cardRange(value.suit())).orElse(baseRange);}
     @Override public int adjustAttackInterval(int baseIntervalTicks) {
         int interval = isJoker() ? type().attackIntervalTicks()
-                : card().map(value -> QueenBalance.cardInterval(value.suit())).orElse(baseIntervalTicks);
+                : card().map(value -> rules.cardInterval(value.suit())).orElse(baseIntervalTicks);
         double guardBonus = 0.0;
         if (lane != null && augmentSnapshot().has("job_queen_towers_g1")) {
             double radius = augmentSnapshot().parameter("job_queen_towers_g1", "radius", 5);
@@ -187,14 +212,19 @@ public final class QueenCardTower extends ProductionTower {
                 guardBonus = augmentSnapshot().parameter("job_queen_towers_g1", "attackSpeedBonus", 0.5);
             }
         }
-        return Math.max(1, (int) Math.ceil(interval / (1.0 + pokerBonus + jokerRowBonus + guardBonus)));
+        double guard = guardBonus;
+        return CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.QUEEN_PERIOD,
+                        () -> Math.max(1, (int) Math.ceil(interval / (1.0 + pokerBonus + jokerRowBonus + guard))),
+                        interval, pokerBonus, jokerRowBonus, guard)
+                : Math.max(1, (int) Math.ceil(interval / (1.0 + pokerBonus + jokerRowBonus + guard)));
     }
 
     private double squaredDistance(GridPosition other) {
         double dx = position().x() - other.x(), dz = position().z() - other.z();
         return dx * dx + dz * dz;
     }
-    @Override protected int builderAggroPriority() {return card().map(value -> QueenBalance.cardAggro(value.suit())).orElse(super.builderAggroPriority());}
+    @Override protected int builderAggroPriority() {return card().map(value -> rules.cardAggro(value.suit())).orElse(super.builderAggroPriority());}
 
     @Override
     public double modifyIncomingDamage(SemionTowerEntity source, DamageSource damageSource, double damage) {
@@ -206,8 +236,8 @@ public final class QueenCardTower extends ProductionTower {
                                  double outgoing, double dealt, boolean killed) {
         if (target == null || !target.isAlive()) return;
         lastCombatTick = source.level().getGameTime();
-        double points = QueenBalance.cardShrinkPoints() * (1.0 + pokerBonus);
-        QueenShrink.apply(target, points);
+        double points = rules.cardShrinkPoints() * (1.0 + pokerBonus);
+        QueenShrink.apply(target, points, rules);
         shrinkNearbyTargets(source, target, points);
     }
 
@@ -221,10 +251,10 @@ public final class QueenCardTower extends ProductionTower {
     public void onDeath(PlayerLane lane) {
         entity(lane).ifPresent(source -> {
             MonsterAreaEffectRequest request = MonsterAreaEffectRequest.aroundTower(
-                    id("queen_card_death"), source, QueenBalance.cardDeathRadius(),
+                    id("queen_card_death"), source, rules.cardDeathRadius(),
                     AreaVfxSpec.onTrigger(AreaVfxStyles.DEBUFF));
             SemionTdApi.areaEffects().applyToMonsters(request, target ->
-                    QueenShrink.apply(target, QueenBalance.cardDeathShrinkPoints() * (1.0 + pokerBonus))
+                    QueenShrink.apply(target, rules.cardDeathShrinkPoints() * (1.0 + pokerBonus), rules)
                             ? AreaEffectOutcome.APPLIED : AreaEffectOutcome.UNCHANGED);
         });
     }
@@ -235,41 +265,47 @@ public final class QueenCardTower extends ProductionTower {
         if (value == null) return List.of("카드: 추첨 대기");
         return List.of(
                 "카드: " + (isJoker() ? "조커 → " : "") + value.label() + " (" + value.suit().displayName() + ")",
-                "현재 족보: " + pokerHand.displayName(),
-                "축소 위력: " + oneDecimal(QueenBalance.cardShrinkPoints() * (1.0 + pokerBonus))
-                        + "점 (점당 " + percentInteger(1.0 - QueenBalance.shrinkFactorPerPoint()) + " 감소)",
-                "공격력 하한: 원본의 " + percentInteger(QueenBalance.minimumStatScale()),
+                rules == QueenBalance.Rules.ADV ? "작은 패 · " + lowHand : "현재 족보: " + pokerHand.displayName(),
+                "축소 위력: " + oneDecimal(rules.cardShrinkPoints() * (1.0 + pokerBonus))
+                        + "점 (점당 " + percentInteger(1.0 - rules.shrinkFactorPerPoint()) + " 감소)",
+                "공격력 하한: 원본의 " + percentInteger(rules.minimumStatScale()),
                 "체력 감소: 처형선까지 별도 적용 · 공속 감소 최대 70%",
-                "외형 하한: 원본의 " + percentInteger(QueenBalance.minimumVisualScale()),
-                "족보 보너스: " + percentInteger(pokerBonus),
-                "족보 추가 체력: +" + oneDecimal(pokerFlatHealthBonus()),
+                "외형 하한: 원본의 " + percentInteger(rules.minimumVisualScale()),
+                (rules == QueenBalance.Rules.ADV ? "작은 패 보너스 " : "족보 보너스: ") + percentInteger(pokerBonus),
+                (rules == QueenBalance.Rules.ADV ? "작은 패 추가 체력 +" : "족보 추가 체력: +") + oneDecimal(pokerFlatHealthBonus()),
                 "받는 피해 감소: " + percentInteger(incomingDamageReduction())
         );
     }
 
+    public double pokerBonus() { return pokerBonus; }
+    public double jokerRowBonus() { return jokerRowBonus; }
+
     private double incomingDamageReduction() {
         double reduction = pokerBonus;
         if (card().map(QueenCard::suit).orElse(null) == QueenCard.Suit.CLUB) {
-            reduction += QueenBalance.clubDamageReduction();
+            reduction += rules.clubDamageReduction();
         }
-        return Math.min(QueenBalance.pokerDamageReductionCap(), reduction);
+        return Math.min(rules.pokerDamageReductionCap(), reduction);
     }
 
     private double desiredMaxHealth() {
         double base = isJoker() ? type().maxHealth()
-                : card().map(value -> QueenBalance.cardMaxHealth(value.suit())).orElse(type().maxHealth());
-        return base * (1.0 + pokerBonus) + pokerFlatHealthBonus();
+                : card().map(value -> rules.cardMaxHealth(value.suit())).orElse(type().maxHealth());
+        if (!CombatRuntime.enabled()) return base * (1.0 + pokerBonus) + pokerFlatHealthBonus();
+        return CombatRuntime.decide(CombatRule.QUEEN_CARD_HEALTH,
+                () -> base * (1.0 + pokerBonus) + pokerFlatHealthBonus(),
+                base, pokerBonus, rules.cardPokerFlatHealthBonusCap());
     }
 
     private double pokerFlatHealthBonus() {
-        return Math.min(1.0, Math.max(0.0, pokerBonus)) * QueenBalance.cardPokerFlatHealthBonusCap();
+        return Math.min(1.0, Math.max(0.0, pokerBonus)) * rules.cardPokerFlatHealthBonusCap();
     }
 
     private void shrinkNearbyTargets(SemionTowerEntity source, SemionMonsterEntity primary, double points) {
         if (lane == null) return;
         boolean spade = card().map(QueenCard::suit).orElse(null) == QueenCard.Suit.SPADE;
-        double radius = spade ? QueenBalance.spadeRadius() : QueenBalance.cardSplashRadius();
-        int extraTargets = spade ? QueenBalance.spadeExtraTargets() : QueenBalance.cardSplashExtraTargets();
+        double radius = spade ? rules.spadeRadius() : rules.cardSplashRadius();
+        int extraTargets = spade ? rules.spadeExtraTargets() : rules.cardSplashExtraTargets();
         Set<UUID> allowed = new HashSet<>();
         lane.activeMonsters().stream()
                 .filter(monster -> monster.isAlive() && monster.minecraftEntityId() >= 0)
@@ -284,17 +320,19 @@ public final class QueenCardTower extends ProductionTower {
                 AreaVfxSpec.onChange(AreaVfxStyles.DEBUFF))
                 .withFilter(target -> allowed.contains(target.getUUID()));
         SemionTdApi.areaEffects().applyToMonsters(request, target ->
-                QueenShrink.apply(target, points) ? AreaEffectOutcome.APPLIED : AreaEffectOutcome.UNCHANGED);
+                QueenShrink.apply(target, points, rules) ? AreaEffectOutcome.APPLIED : AreaEffectOutcome.UNCHANGED);
     }
 
     private boolean healFamily(PlayerLane lane) {
         Optional<SemionTowerEntity> source = entity(lane);
         if (source.isEmpty()) return false;
         TowerAreaEffectRequest request = new TowerAreaEffectRequest(
-                id("queen_heart_heal"), source.get(), source.get().position(), QueenBalance.heartHealRadius(),
+                id("queen_heart_heal"), source.get(), source.get().position(), rules.heartHealRadius(),
                 TowerAreaTargetMode.REGISTERED, true,
-                target -> QueenTowers.isQueenTower(target.tower().type()), AreaVfxSpec.onChange(AreaVfxStyles.BUFF));
-        double amount = QueenBalance.heartHealAmount() * (1.0 + pokerBonus);
+                target -> rules == QueenBalance.Rules.ADV
+                        ? AdvTowers.belongsTo(target.tower().type(), AdvTowers.Family.QUEEN)
+                        : QueenTowers.isQueenTower(target.tower().type()), AreaVfxSpec.onChange(AreaVfxStyles.BUFF));
+        double amount = rules.heartHealAmount() * (1.0 + pokerBonus);
         return SemionTdApi.areaEffects().applyToTowers(request, target -> heal(target.tower(), lane, amount)
                 ? AreaEffectOutcome.APPLIED : AreaEffectOutcome.UNCHANGED).appliedCount() > 0;
     }

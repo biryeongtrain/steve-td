@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.entity.monster;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import kim.biryeong.semiontd.config.AttackKind;
 import kim.biryeong.semiontd.config.MonsterScalingConfig;
 import kim.biryeong.semiontd.config.WaveMonsterEntry;
@@ -588,6 +591,12 @@ public final class Monster {
                 && laneProgress >= SummonBalancePolicy.SIEGE_NEAR_BOSS_PROGRESS
                 ? SummonBalancePolicy.SIEGE_NEAR_BOSS_TARGET_BONUS
                 : 0;
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.PRIORITY,
+                    () -> laneProgress * 100.0 + targetPriority + rolePriority + threatBonus,
+                    laneProgress, targetPriority, rolePriority, summonRoles.contains(SummonRole.SIEGE) ? 1 : 0,
+                    SummonBalancePolicy.SIEGE_NEAR_BOSS_PROGRESS, SummonBalancePolicy.SIEGE_NEAR_BOSS_TARGET_BONUS);
+        }
         return (laneProgress * 100.0) + targetPriority + rolePriority + threatBonus;
     }
 
@@ -655,6 +664,10 @@ public final class Monster {
         return laneBreachTicks;
     }
 
+    public int survivalScalingIntervalTicks() {
+        return survivalScalingIntervalTicks;
+    }
+
     public int survivalScalingStacks() {
         return survivalScalingStacks;
     }
@@ -707,7 +720,10 @@ public final class Monster {
             return;
         }
 
-        laneProgress = Math.min(1.0, laneProgress + DEFAULT_PROGRESS_PER_TICK);
+        laneProgress = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.PROGRESS, () -> Math.min(1.0, laneProgress + DEFAULT_PROGRESS_PER_TICK),
+                        laneProgress, DEFAULT_PROGRESS_PER_TICK)
+                : Math.min(1.0, laneProgress + DEFAULT_PROGRESS_PER_TICK);
         if (laneProgress >= 1.0) {
             state = MonsterState.REACHED_BOSS;
         }
@@ -780,6 +796,34 @@ public final class Monster {
             return new DamageResult(0.0, 0.0, 0.0);
         }
         DamageType damageType = incomingDamageType == null ? DamageType.PHYSICAL : incomingDamageType;
+        if (!CombatRuntime.enabled()) {
+            return applyDamage(amount, damageType, armorReduction);
+        }
+        double held = damageType == DamageType.TRUE ? 0.0 : shield(damageType).remaining(supportGameTime);
+        double before = health;
+        double reduction = Double.isFinite(armorReduction) ? armorReduction : 0.0;
+        int kind = switch (damageType) {
+            case PHYSICAL -> 0;
+            case MAGIC -> 1;
+            case TRUE -> 2;
+        };
+        var nativeHit = CombatRuntime.hit(kind, amount, armor, resistance, reduction, held, before, maxHealth, maxHitHealthRatio);
+        if (nativeHit != null) {
+            if (damageType != DamageType.TRUE) {
+                shield(damageType).absorb(nativeHit.absorbed(), supportGameTime);
+            }
+            health = nativeHit.health();
+            if (health <= 0) state = MonsterState.DEAD;
+            return new DamageResult(nativeHit.attempted(), nativeHit.applied(), nativeHit.absorbed());
+        }
+        DamageResult result = applyDamage(amount, damageType, armorReduction);
+        CombatRuntime.observeHit(id,
+                new CombatRuntime.Damage(result.healthDamageAttempted(), result.appliedDamage(), result.absorbedDamage(), health),
+                kind, amount, armor, resistance, reduction, held, before, maxHealth, maxHitHealthRatio);
+        return result;
+    }
+
+    private DamageResult applyDamage(double amount, DamageType damageType, double armorReduction) {
         double defense = switch (damageType) {
             case PHYSICAL -> armor * (1.0 - (Double.isFinite(armorReduction) ? Math.clamp(armorReduction, 0.0, 1.0) : 0.0));
             case MAGIC -> resistance;
@@ -810,6 +854,27 @@ public final class Monster {
             return;
         }
         health = Math.min(maxHealth, health + amount);
+    }
+
+    public boolean tickSurvivalScaling(MonsterScalingConfig config, int roundElapsedTicks,
+                                       kim.biryeong.semiontd.combat.SurvivalBatch batch, int slot) {
+        if (batch == null || !batch.matches(slot, this, config, roundElapsedTicks)) {
+            return tickSurvivalScaling(config, roundElapsedTicks);
+        }
+        if (state != MonsterState.ALIVE && state != MonsterState.SPAWNING && state != MonsterState.REACHED_BOSS) {
+            return false;
+        }
+        if (batch.useNative()) {
+            activeTicks = batch.activeTicks(slot);
+            laneBreachTicks = batch.breachTicks(slot);
+            survivalScalingIntervalTicks = batch.intervalTicks(slot);
+            boolean scale = batch.grows(slot);
+            if (scale) applySurvivalScaling(config);
+            return scale;
+        }
+        boolean scaled = tickSurvivalScaling(config, roundElapsedTicks);
+        batch.compare(slot, this, scaled);
+        return scaled;
     }
 
     public boolean tickSurvivalScaling(MonsterScalingConfig config, int roundElapsedTicks) {

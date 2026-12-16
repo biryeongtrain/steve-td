@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.game.PlayerLane;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.Tower;
@@ -43,8 +45,12 @@ public final class InsectAugments {
         if (lane == null || source.isLarva() || !AugmentCombat.allowsTriggers()
                 || !source.augmentSnapshot().has(MARCH)) return;
         Round round = ROUNDS.computeIfAbsent(source.ownerPlayer(), ignored -> new Round());
-        int count = Math.min((int) source.augmentSnapshot().parameter(MARCH, "spawnCount", 2),
-                Math.max(0, (int) source.augmentSnapshot().parameter(MARCH, "activeCap", 8) - activeLarvae(lane)));
+        int perDeath = (int) source.augmentSnapshot().parameter(MARCH, "spawnCount", 2);
+        int cap = (int) source.augmentSnapshot().parameter(MARCH, "activeCap", 8);
+        int used = activeLarvae(lane);
+        int count = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.INSECT_LARVAE,
+                () -> Math.min(perDeath, Math.max(0, cap - used)), perDeath, cap, used)
+                : Math.min(perDeath, Math.max(0, cap - used));
         if (count <= 0) return;
         double ratio = source.augmentSnapshot().parameter(MARCH, "statRatio", .4);
         double attack = source.runtimeEntity(lane).map(entity -> entity.attackDamageAmount(null)).orElse(source.type().damage());

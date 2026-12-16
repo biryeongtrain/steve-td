@@ -163,7 +163,7 @@ public final class EngineerGolemTower extends Tower {
         }
         Vec3 target = plateCenter(plate);
         Vec3 horizontal = new Vec3(target.x - golem.getX(), 0.0, target.z - golem.getZ());
-        if (horizontal.lengthSqr() <= 0.01) {
+        if (EngineerCombat.dist(horizontal.x, horizontal.z) <= 0.01) {
             faceToward(golem, horizontal);
             if (!plate.platePressed(lane) && !plate.pressPlate(lane)) {
                 moveToward(golem, target);
@@ -229,7 +229,7 @@ public final class EngineerGolemTower extends Tower {
             golem.setDeltaMovement(Vec3.ZERO);
             return;
         }
-        double speed = Math.min(distance, Math.max(0.01, EngineerBalance.golemMoveSpeed()));
+        double speed = EngineerCombat.step(distance, EngineerBalance.golemMoveSpeed());
         Vec3 movement = horizontal.scale(speed / distance);
         faceToward(golem, movement);
         golem.setPos(golem.getX() + movement.x, golem.getY(), golem.getZ() + movement.z);

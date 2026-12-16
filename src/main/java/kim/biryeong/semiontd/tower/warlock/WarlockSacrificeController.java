@@ -56,8 +56,8 @@ final class WarlockSacrificeController {
         if (!WarlockSacrifice.commit(true, state, gain)) {
             return false;
         }
-        double increasedMaxHealth = Math.max(0.0, warlock.currentMaxHealth() - previousMaxHealth);
-        warlock.refreshAfterSacrifice(lane, towerEntity, increasedMaxHealth + rule.completionHealing());
+        double heal = WarlockRules.healing(previousMaxHealth, warlock.currentMaxHealth(), rule.completionHealing());
+        warlock.refreshAfterSacrifice(lane, towerEntity, heal);
         TowerVfxService.showWarlockSacrifice(towerEntity, center);
         if (AugmentCombat.allowsTriggers()) {
             WarlockAugments.onAbsorbed(warlock, towerEntity, lane, target, snapshot, gain,

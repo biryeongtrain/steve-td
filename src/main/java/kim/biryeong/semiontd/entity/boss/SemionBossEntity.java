@@ -1,6 +1,8 @@
 package kim.biryeong.semiontd.entity.boss;
 
 import eu.pb4.polymer.core.api.entity.PolymerEntity;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.entity.boss.goal.BossAttackLaneMonsterGoal;
 import kim.biryeong.semiontd.entity.monster.Monster;
 import kim.biryeong.semiontd.game.TeamId;
@@ -94,12 +96,16 @@ public class SemionBossEntity extends PathfinderMob implements PolymerEntity {
     }
 
     public double attackDamageAgainst(Monster target) {
-        double damage = getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
-        damage *= 1.0 + Math.max(0, currentRound - 1) * DAMAGE_SCALING_PER_ROUND;
-        if (target != null && target.senderTeam().isPresent()) {
-            damage *= SUMMON_DAMAGE_MULTIPLIER;
-        }
-        return damage;
+        double base = getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        boolean summoned = target != null && target.senderTeam().isPresent();
+        if (!CombatRuntime.enabled()) return scaledDamage(base, currentRound, summoned);
+        return CombatRuntime.decide(CombatRule.BOSS_DAMAGE, () -> scaledDamage(base, currentRound, summoned),
+                base, currentRound, DAMAGE_SCALING_PER_ROUND, summoned ? 1 : 0, SUMMON_DAMAGE_MULTIPLIER);
+    }
+
+    private static double scaledDamage(double base, int round, boolean summoned) {
+        double damage = base * (1.0 + Math.max(0, round - 1) * DAMAGE_SCALING_PER_ROUND);
+        return summoned ? damage * SUMMON_DAMAGE_MULTIPLIER : damage;
     }
 
     @Override

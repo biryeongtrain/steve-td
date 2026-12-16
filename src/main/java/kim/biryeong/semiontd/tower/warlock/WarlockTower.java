@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.warlock;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -64,12 +66,22 @@ public class WarlockTower extends EntityBackedTower {
 
     @Override
     protected double builderCurrentMaxHealth() {
-        return applyTraitMaxHealth(maxHealth() * (1.0 + passiveHealthBonus()) + effectiveHealthBonus());
+        double base = maxHealth();
+        double passive = passiveHealthBonus();
+        double extra = effectiveHealthBonus();
+        if (!CombatRuntime.enabled()) return applyTraitMaxHealth(base * (1.0 + passive) + extra);
+        return applyTraitMaxHealth(CombatRuntime.decide(CombatRule.WARLOCK_HEALTH, () -> base * (1.0 + passive) + extra,
+                base, passive, extra));
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        return (damageAmount + effectiveDamageBonus() + awakening.attackDamageBonus()) * (1.0 + passiveDamageBonus());
+        double extra = effectiveDamageBonus();
+        double awakened = awakening.attackDamageBonus();
+        double passive = passiveDamageBonus();
+        if (!CombatRuntime.enabled()) return (damageAmount + extra + awakened) * (1.0 + passive);
+        return CombatRuntime.decide(CombatRule.WARLOCK_ATTACK, () -> (damageAmount + extra + awakened) * (1.0 + passive),
+                damageAmount, extra, awakened, passive);
     }
 
     @Override
@@ -96,7 +108,10 @@ public class WarlockTower extends EntityBackedTower {
         if (damageAmount <= 0.0) {
             return damageAmount;
         }
-        return damageAmount * Math.max(0.0, 1.0 - damageReduction());
+        double reduction = damageReduction();
+        if (!CombatRuntime.enabled()) return damageAmount * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.WARLOCK_ARMOR, () -> damageAmount * Math.max(0.0, 1.0 - reduction),
+                damageAmount, reduction);
     }
 
     @Override
@@ -235,7 +250,7 @@ public class WarlockTower extends EntityBackedTower {
     void receiveSharedGrowth(PlayerLane lane, WarlockSacrifice.Gain gain, double completionHealing) {
         double previousMax = currentMaxHealth();
         state.shareGrowth(gain);
-        double healing = Math.max(0.0, currentMaxHealth() - previousMax) + completionHealing;
+        double healing = WarlockRules.healing(previousMax, currentMaxHealth(), completionHealing);
         if (lane.arenaWorld() != null && entityId().isPresent()
                 && lane.arenaWorld().getEntity(entityId().getAsInt()) instanceof SemionTowerEntity entity) {
             refreshAfterSacrifice(lane, entity, healing);

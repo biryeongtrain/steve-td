@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.queen;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +26,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
 
 public final class QueenTower extends ProductionTower {
+    private final QueenBalance.Rules rules;
     private transient PlayerLane lane;
     private boolean waveActive;
     private boolean accelerationActive;
@@ -33,6 +36,7 @@ public final class QueenTower extends ProductionTower {
     public QueenTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId,
                       GridPosition originalPosition, GridPosition currentPosition) {
         super(type, ownerPlayer, teamId, laneId, originalPosition, currentPosition);
+        rules = QueenBalance.rules(type);
     }
 
     @Override public boolean canBeSold() {return false;}
@@ -41,7 +45,7 @@ public final class QueenTower extends ProductionTower {
     @Override
     public double effectBaseMaxHealth() {
         double roundHealth = type().maxHealth()
-                + Math.max(0, currentRound() - 1) * QueenBalance.queenMaxHealthPerRound();
+                + Math.max(0, currentRound() - 1) * rules.queenMaxHealthPerRound();
         return roundHealth * (1.0 + QueenStates.state(ownerPlayer()).pokerHealthBonus());
     }
 
@@ -56,8 +60,17 @@ public final class QueenTower extends ProductionTower {
         List<SemionMonsterEntity> valid = candidates.stream()
                 .filter(target -> target.runtimeMonster() != null)
                 .toList();
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.targets().select(Policy.QUEEN, source, valid, 0,
+                    target -> QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster(), rules) ? 0 : 1,
+                    target -> target.runtimeMonster().permanentStatScale(), () -> chooseGiant(valid));
+        }
+        return chooseGiant(valid);
+    }
+
+    private Optional<SemionMonsterEntity> chooseGiant(List<SemionMonsterEntity> valid) {
         return valid.stream()
-                .filter(target -> !QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster()))
+                .filter(target -> !QueenGiantRunner.hasRequiredVisualShrink(target.runtimeMonster(), rules))
                 .min(Comparator.comparingDouble(target -> target.runtimeMonster().permanentStatScale()))
                 .or(() -> valid.stream()
                         .max(Comparator.comparingDouble(target -> target.runtimeMonster().maxHealth())));
@@ -69,7 +82,7 @@ public final class QueenTower extends ProductionTower {
         super.onPlaced(lane);
         syncEquipmentVisual();
         showAccelerationRange(lane);
-        rangePulseTicks = QueenBalance.rangeVfxIntervalTicks();
+        rangePulseTicks = rules.rangeVfxIntervalTicks();
     }
 
     @Override
@@ -79,7 +92,7 @@ public final class QueenTower extends ProductionTower {
         entity.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
         entity.setItemSlot(EquipmentSlot.CHEST, chestplate);
         entity.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLDEN_SWORD));
-        entity.setCustomName(Component.literal("붉은 여왕"));
+        entity.setCustomName(Component.literal(type().displayName()));
         entity.setCustomNameVisible(true);
     }
 
@@ -98,12 +111,14 @@ public final class QueenTower extends ProductionTower {
 
     @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
+        if (rules == QueenBalance.Rules.ADV && (waveActive || isTemporaryCopy())) return;
         this.lane = lane;
         waveActive = true;
-        QueenPoker.snapshot(lane, ownerPlayer());
+        if (rules == QueenBalance.Rules.ADV) QueenPoker.snapshotLow(lane, ownerPlayer(), currentRound);
+        else QueenPoker.snapshot(lane, ownerPlayer());
         refreshRoundHealth(true);
         showAccelerationRange(lane);
-        rangePulseTicks = QueenBalance.rangeVfxIntervalTicks();
+        rangePulseTicks = rules.rangeVfxIntervalTicks();
     }
 
     @Override
@@ -121,7 +136,7 @@ public final class QueenTower extends ProductionTower {
         syncEquipmentVisual();
         if (waveActive && !isDestroyed(lane) && --rangePulseTicks <= 0) {
             showAccelerationRange(lane);
-            rangePulseTicks = QueenBalance.rangeVfxIntervalTicks();
+            rangePulseTicks = rules.rangeVfxIntervalTicks();
         }
         QueenStates.PlayerState state = QueenStates.state(ownerPlayer());
         if (state.runnerActive()) {
@@ -130,7 +145,7 @@ public final class QueenTower extends ProductionTower {
         accelerationActive = false;
         if (!waveActive || isDestroyed(lane) || !hasActiveEnemies(state, lane)) return;
         long now = lane.arenaWorld().getGameTime();
-        double radiusSqr = QueenBalance.giantAccelerationRadius() * QueenBalance.giantAccelerationRadius();
+        double radiusSqr = rules.giantAccelerationRadius() * rules.giantAccelerationRadius();
         accelerationActive = lane.towers().stream().filter(QueenCardTower.class::isInstance)
                 .map(QueenCardTower.class::cast).filter(card -> card.ownerPlayer().equals(ownerPlayer()))
                 .anyMatch(card -> card.recentlyActive(now) && distanceSqr(card) <= radiusSqr);
@@ -143,29 +158,29 @@ public final class QueenTower extends ProductionTower {
     @Override
     public void onAttackResolved(SemionTowerEntity source, SemionMonsterEntity target, double attempted,
                                  double outgoing, double dealt, boolean killed) {
-        QueenShrink.apply(target, QueenBalance.queenShrinkPoints());
+        QueenShrink.apply(target, rules.queenShrinkPoints(), rules);
     }
 
     @Override
     public List<String> runtimeDetailLines() {
         QueenStates.PlayerState state = QueenStates.state(ownerPlayer());
-        int required = QueenBalance.giantChargeTicks();
+        int required = rules.giantChargeTicks();
         int current = Math.min(required, (int) Math.floor(state.charge()));
         return List.of(
-                "축소 위력: " + oneDecimal(QueenBalance.queenShrinkPoints())
-                        + "점 (점당 " + percentInteger(1.0 - QueenBalance.shrinkFactorPerPoint()) + " 감소)",
-                "족보 체력 누적: +" + percentInteger(state.pokerHealthBonus())
-                        + " / +" + percentInteger(QueenBalance.queenPokerHealthBonusCap()),
-                "공격력 하한: 원본의 " + percentInteger(QueenBalance.minimumStatScale()),
+                "축소 위력: " + oneDecimal(rules.queenShrinkPoints())
+                        + "점 (점당 " + percentInteger(1.0 - rules.shrinkFactorPerPoint()) + " 감소)",
+                (rules == QueenBalance.Rules.ADV ? "작은 패 체력 누적 +" : "족보 체력 누적: +") + percentInteger(state.pokerHealthBonus())
+                        + " / +" + percentInteger(rules.queenPokerHealthBonusCap()),
+                "공격력 하한: 원본의 " + percentInteger(rules.minimumStatScale()),
                 "체력 감소: 처형선까지 별도 적용 · 공속 감소 최대 70%",
-                "외형 하한: 원본의 " + percentInteger(QueenBalance.minimumVisualScale()),
+                "외형 하한: 원본의 " + percentInteger(rules.minimumVisualScale()),
                 "처형 조건: 원본보다 외형 "
-                        + percentInteger(QueenBalance.giantExecutionVisualShrink())
+                        + percentInteger(rules.giantExecutionVisualShrink())
                         + " 이상 축소 + 현재 체력 " + oneDecimal(state.executionHealth()) + " 이하",
-                "처형선 성장: 최소 " + oneDecimal(QueenBalance.giantInitialExecutionHealth()
-                        * QueenBalance.giantExecutionGrowthRatio()) + " · 최대 현재 수치의 "
-                        + percentInteger(QueenBalance.giantGrowthTargetCapMultiplier()
-                        * QueenBalance.giantExecutionGrowthRatio()),
+                "처형선 성장: 최소 " + oneDecimal(rules.giantInitialExecutionHealth()
+                        * rules.giantExecutionGrowthRatio()) + " · 최대 현재 수치의 "
+                        + percentInteger(rules.giantGrowthTargetCapMultiplier()
+                        * rules.giantExecutionGrowthRatio()),
                 "저놈의 목을 쳐라!: " + current + "/" + required,
                 "남은 충전: " + oneDecimal(Math.max(0.0, required - state.charge()) / 20.0) + "초",
                 "가속: " + (accelerationActive ? "활성 (2배)" : "비활성")
@@ -201,7 +216,7 @@ public final class QueenTower extends ProductionTower {
                 AreaEffectIds.tower(this, "giant_charge_range"),
                 AreaVfxStyles.BUFF,
                 source.position().add(0.0, 0.08, 0.0),
-                QueenBalance.giantAccelerationRadius(),
+                rules.giantAccelerationRadius(),
                 List.of(), 0, 0, 0
         ));
     }

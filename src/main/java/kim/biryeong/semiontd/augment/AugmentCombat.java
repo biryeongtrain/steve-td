@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.augment;
 
+import kim.biryeong.semiontd.combat.FormationBatch;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,6 +36,7 @@ import kim.biryeong.semiontd.tower.insect.InsectUnitTower;
 import kim.biryeong.semiontd.tower.mage.MageTowers;
 import kim.biryeong.semiontd.tower.legion.IllusionRuntimeTower;
 import kim.biryeong.semiontd.tower.queen.QueenCardTower;
+import kim.biryeong.semiontd.tower.queen.QueenTower;
 import kim.biryeong.semiontd.tower.plant.PlantMineTower;
 import kim.biryeong.semiontd.tower.warlock.WarlockTower;
 import net.minecraft.resources.Identifier;
@@ -135,16 +139,24 @@ public final class AugmentCombat {
         return isNormalPermanent(tower) && tower.type().damage() > 0.0 && tower.type().range() > 0.0;
     }
 
-    /** Special builder bodies can be designated without widening formation effects. */
+    /** Checked after designation eligibility. Hero and warlock bodies only accept targeted effects. */
+    private static boolean supportsFieldBonuses(Tower tower) {
+        return !(tower instanceof HeroTower) && !(tower instanceof WarlockTower);
+    }
+
+    public static boolean isFieldTower(Tower tower) {
+        return isDesignatable(tower) && supportsFieldBonuses(tower);
+    }
+
     private static boolean isDesignatableType(Tower tower) {
         return isNormalPermanentType(tower) || tower != null && !tower.isTemporaryCopy()
                 && !tower.invulnerable()
-                && (tower.canBeSold() || tower instanceof kim.biryeong.semiontd.tower.queen.QueenTower)
+                && (tower.canBeSold() || tower instanceof QueenTower)
                 && tower.slotWeight() > 0
                 && ProductionTowerCatalog.entry(tower.type()).isPresent()
                 && (tower instanceof WarlockTower || tower instanceof kim.biryeong.semiontd.tower.end.EndTower
                     || tower instanceof HeroTower || tower instanceof QueenCardTower
-                    || tower instanceof kim.biryeong.semiontd.tower.queen.QueenTower);
+                    || tower instanceof QueenTower);
     }
 
     public static boolean isDesignatable(Tower tower) {
@@ -154,14 +166,17 @@ public final class AugmentCombat {
     public static boolean isDesignatableAttacker(Tower tower) {
         return isDesignatable(tower) && tower.type().range() > 0.0
                 && (tower.type().damage() > 0.0 || tower instanceof QueenCardTower
-                    || tower instanceof kim.biryeong.semiontd.tower.queen.QueenTower);
+                    || tower instanceof QueenTower);
     }
 
     public static boolean isOverheatEligible(Tower tower) {
+        return supportsOverheat(tower) && heatStacks(tower) < integer(tower, "overheat_core", "maxStacks", 5);
+    }
+
+    private static boolean supportsOverheat(Tower tower) {
         return isDesignatable(tower) && !(tower instanceof ArmyTower army && army.ranks())
                 && !(tower instanceof PlantMineTower)
-                && !(tower instanceof DeveloperTower developer && developer.hasBug(DeveloperBug.PRICE_TAG))
-                && heatStacks(tower) < integer(tower, "overheat_core", "maxStacks", 5);
+                && !(tower instanceof DeveloperTower developer && developer.hasBug(DeveloperBug.PRICE_TAG));
     }
 
     public static int heatStacks(Tower tower) {
@@ -197,19 +212,65 @@ public final class AugmentCombat {
         return lane == null ? 0 : (int) lane.towers().stream().filter(tower -> independentEligible(lane, tower)).count();
     }
 
+    private static FormationBatch.Opening opening(PlayerLane lane, Tower tower) {
+        AugmentSnapshot snapshot = tower.augmentSnapshot();
+        boolean twin = snapshot.has("twin_squadron") && isNormalAttacker(tower)
+                && lane.towers().stream().filter(AugmentCombat::isNormalAttacker)
+                .filter(other -> other.type().id().equals(tower.type().id())).count() == 2;
+        boolean overheat = snapshot.has("overheat_core") && isOverheatEligible(tower)
+                && selected(tower, "overheat_core");
+        return new FormationBatch.Opening(snapshot.has("triangle_formation") && triangleEligible(lane, tower),
+                twin, snapshot.has("independent_position") && independentEligible(lane, tower), overheat);
+    }
+
+    private static FormationBatch.Board javaBoard(PlayerLane lane) {
+        var openings = new ArrayList<FormationBatch.Opening>();
+        var groups = new java.util.HashSet<String>();
+        int slots = 0;
+        int twins = 0;
+        for (Tower tower : lane.towers()) {
+            var result = opening(lane, tower);
+            openings.add(result);
+            slots += tower.slotWeight();
+            if (result.twin()) {
+                groups.add(tower.type().id());
+                twins += tower.slotWeight();
+            }
+        }
+        return new FormationBatch.Board(openings, groups.size(), slots == 0 ? 0.0 : (double) twins / slots);
+    }
+
+    private static FormationBatch.Board formation(PlayerLane lane) {
+        var towers = lane.towers();
+        FormationBatch batch = CombatRuntime.formations(towers.size());
+        if (batch == null || towers.stream().map(Tower::augmentSnapshot).noneMatch(s ->
+                s.has("triangle_formation") || s.has("twin_squadron") || s.has("independent_position")
+                        || s.has("overheat_core"))) return null;
+        var kinds = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < towers.size(); i++) {
+            Tower tower = towers.get(i);
+            var snapshot = tower.augmentSnapshot();
+            Vec3 pos = position(lane, tower);
+            int kind = kinds.computeIfAbsent(tower.type().id(), ignored -> kinds.size());
+            batch.write(i, kind, pos.x, pos.y, pos.z, parameter(tower, "triangle_formation", "radius", 4),
+                    parameter(tower, "independent_position", "radius", 4),
+                    integer(tower, "triangle_formation", "neighborCount", 2), heatStacks(tower),
+                    integer(tower, "overheat_core", "maxStacks", 5), tower.slotWeight(),
+                    isFieldTower(tower), isNormalAttacker(tower), blocksIndependent(tower), isRoleTarget(tower),
+                    snapshot.has("triangle_formation"), snapshot.has("twin_squadron"),
+                    snapshot.has("independent_position"), selected(tower, "overheat_core"), supportsOverheat(tower));
+        }
+        return batch.resolve(towers.size(), () -> javaBoard(lane));
+    }
+
     public static void startWave(PlayerLane lane, int round) {
         long startTick = lane.arenaWorld() == null ? 0 : lane.arenaWorld().getGameTime();
+        var board = CombatRuntime.enabled() ? formation(lane) : null;
+        int slot = 0;
         for (Tower tower : lane.towers()) {
-            AugmentSnapshot snapshot = tower.augmentSnapshot();
-            boolean twin = snapshot.has("twin_squadron") && isNormalAttacker(tower)
-                    && lane.towers().stream().filter(AugmentCombat::isNormalAttacker)
-                    .filter(other -> other.type().id().equals(tower.type().id())).count() == 2;
-            boolean overheat = snapshot.has("overheat_core") && isOverheatEligible(tower)
-                    && selected(tower, "overheat_core");
-            tower.setData(WAVE, new Wave(round, startTick,
-                    snapshot.has("triangle_formation") && triangleEligible(lane, tower), twin,
-                    snapshot.has("independent_position") && independentEligible(lane, tower), overheat,
-                    tower.currentMaxHealth(), 0, 0.0));
+            var result = board == null ? opening(lane, tower) : board.openings().get(slot++);
+            tower.setData(WAVE, new Wave(round, startTick, result.triangle(), result.twin(),
+                    result.independent(), result.overheated(), tower.currentMaxHealth(), 0, 0.0));
             tower.setData(ENEMY_DAMAGE, 0.0);
             tower.setData(BARRAGE, 0);
             tower.setData(FINISHING_HITS, 0);
@@ -221,11 +282,18 @@ public final class AugmentCombat {
             tower.setData(ARMOR_INCREASED, 0.0);
             tower.setData(ROLES_BROKEN, false);
         }
-        int twinGroups = (int) lane.towers().stream().filter(tower -> wave(tower).twin())
-                .map(tower -> tower.type().id()).distinct().count();
-        int occupiedSlots = lane.towers().stream().mapToInt(Tower::slotWeight).sum();
-        int twinSlots = lane.towers().stream().filter(tower -> wave(tower).twin()).mapToInt(Tower::slotWeight).sum();
-        double twinRatio = occupiedSlots == 0 ? 0.0 : (double) twinSlots / occupiedSlots;
+        int twinGroups;
+        double twinRatio;
+        if (board != null) {
+            twinGroups = board.twinGroups();
+            twinRatio = board.twinRatio();
+        } else {
+            twinGroups = (int) lane.towers().stream().filter(tower -> wave(tower).twin())
+                    .map(tower -> tower.type().id()).distinct().count();
+            int occupiedSlots = lane.towers().stream().mapToInt(Tower::slotWeight).sum();
+            int twinSlots = lane.towers().stream().filter(tower -> wave(tower).twin()).mapToInt(Tower::slotWeight).sum();
+            twinRatio = occupiedSlots == 0 ? 0.0 : (double) twinSlots / occupiedSlots;
+        }
         for (Tower tower : lane.towers()) {
             Wave wave = wave(tower);
             tower.setData(WAVE, new Wave(wave.round(), wave.startTick(), wave.triangle(), wave.twin(),
@@ -254,10 +322,8 @@ public final class AugmentCombat {
             if (tower.getDataOrDefault(LAST_SETTLED, 0) >= round || wave(tower).round() != round) {
                 continue;
             }
-            double threshold = parameter(tower, "battlefield_mastery", "damageThreshold", .40);
             boolean survived = tower.health() > 0.0;
-            boolean qualified = survived && wave(tower).openingHealth() > 0.0
-                    && tower.getDataOrDefault(ENEMY_DAMAGE, 0.0) + 1.0e-9 >= wave(tower).openingHealth() * threshold;
+            boolean qualified = masteryQualified(tower);
             int previousMastery = masteryStacks(tower);
             if (selected(tower, "battlefield_mastery") && qualified) {
                 double ratio = tower.health() / Math.max(1.0, tower.currentMaxHealth());
@@ -297,13 +363,30 @@ public final class AugmentCombat {
         recordCombat(lane, tower, round, "REMOVED", false, "REMOVED", masteryStacks(tower));
     }
 
+    public static double wartimeHealthBonus(AugmentSnapshot snapshot) {
+        return snapshot.has("wartime_economy") ? snapshot.parameter("wartime_economy", "maxHealthBonus", .40) : 0;
+    }
+
+    public static double wartimeDamageBonus(AugmentSnapshot snapshot) {
+        return snapshot.has("wartime_economy") ? snapshot.parameter("wartime_economy", "damageBonus", .65) : 0;
+    }
+
     public static double maxHealthBonus(Tower tower) {
         double bonus = kim.biryeong.semiontd.tower.undead.UndeadAugments.maxHealthBonus(tower)
                 + kim.biryeong.semiontd.tower.insect.InsectAugments.evolutionBonus(tower, "maxHealthBonus")
                 + beneficialBonus(tower, "maxHealthBonus");
         if (tower.augmentSnapshot().selections().isEmpty() || !isDesignatableType(tower)) return bonus;
+        if (!CombatRuntime.enabled()) return javaHealthBonus(tower, bonus);
+        return CombatRuntime.decide(CombatRule.AUGMENT_HP, () -> javaHealthBonus(tower, bonus), bonus,
+                selected(tower, "one_man_show") ? parameter(tower, "one_man_show", "maxHealthBonus", .30) : 0,
+                supportsFieldBonuses(tower) ? wartimeHealthBonus(tower.augmentSnapshot()) : 0,
+                masteryStacks(tower), selected(tower, "battlefield_mastery")
+                        ? parameter(tower, "battlefield_mastery", "bonusPerStack", .04) : 0);
+    }
+
+    private static double javaHealthBonus(Tower tower, double bonus) {
         if (selected(tower, "one_man_show")) bonus += parameter(tower, "one_man_show", "maxHealthBonus", .30);
-        if (isNormalPermanentType(tower) && tower.augmentSnapshot().has("wartime_economy")) bonus += parameter(tower, "wartime_economy", "maxHealthBonus", .20);
+        if (supportsFieldBonuses(tower)) bonus += wartimeHealthBonus(tower.augmentSnapshot());
         if (selected(tower, "battlefield_mastery")) bonus += masteryStacks(tower) * parameter(tower, "battlefield_mastery", "bonusPerStack", .04);
         return bonus;
     }
@@ -316,7 +399,40 @@ public final class AugmentCombat {
             jobBonus += parameter(tower, "job_engineer_towers_p", "damageBonus", 1.0);
         }
         if (tower.augmentSnapshot().selections().isEmpty() || !isDesignatable(tower)) return jobBonus;
-        AugmentSnapshot snapshot = tower.augmentSnapshot();
+        var wave = wave(tower);
+        if (!CombatRuntime.enabled()) {
+            return javaRoleBonus(tower, entity, javaAttackBonus(tower, jobBonus));
+        }
+        double base = jobBonus;
+        double formation = CombatRuntime.decide(CombatRule.AUGMENT_ATTACK, () -> javaAttackBonus(tower, base),
+                base, heatStacks(tower), parameter(tower, "overheat_core", "penaltyPerStack", .06),
+                tactical(tower, 1, true, .15), tactical(tower, 2, true, .25), tactical(tower, 3, true, .40),
+                wave.triangle() ? parameter(tower, "triangle_formation", "damageBonus", .08) : 0,
+                wave.twin() ? parameter(tower, "twin_squadron", "damageBonus", .10) : 0,
+                wave.independent() ? parameter(tower, "independent_position", "damageBonus", .12) : 0,
+                wave.overheated() ? parameter(tower, "overheat_core", "damageBonus", .40) : 0);
+        double engagement = engagementActive(tower, entity, "QUICK")
+                ? parameter(tower, "engagement_plan", "quickDamageBonus", .20)
+                : engagementActive(tower, entity, "LONG") ? parameter(tower, "engagement_plan", "longDamageBonus", .10) : 0;
+        double role = !rolesActive(tower) ? 0 : isVanguard(tower)
+                ? -parameter(tower, FRONTLINE, "vanguardDamagePenalty", .25)
+                : parameter(tower, FRONTLINE, "artilleryDamageBonus", .30);
+        double solo = !tower.augmentSnapshot().has("one_man_show") ? 0 : selected(tower, "one_man_show")
+                ? parameter(tower, "one_man_show", "damageBonus", 1.0)
+                : -parameter(tower, "one_man_show", "otherDamagePenalty", .20);
+        return CombatRuntime.decide(CombatRule.AUGMENT_ROLE, () -> javaRoleBonus(tower, entity, formation),
+                formation, engagement, role, masteryStacks(tower), selected(tower, "battlefield_mastery")
+                        ? parameter(tower, "battlefield_mastery", "bonusPerStack", .04) : 0,
+                solo, supportsFieldBonuses(tower) ? wartimeDamageBonus(tower.augmentSnapshot()) : 0);
+    }
+
+    private static double tactical(Tower tower, int tier, boolean attack, double fallback) {
+        String id = "tactical_designation_" + tier;
+        return !isRoleTarget(tower) && selected(tower, id) && mode(tower, id, attack ? "ASSAULT" : "COVER")
+                ? parameter(tower, id, attack ? "damageBonus" : "damageReduction", fallback) : 0.0;
+    }
+
+    private static double javaAttackBonus(Tower tower, double jobBonus) {
         double bonus = jobBonus - heatStacks(tower) * parameter(tower, "overheat_core", "penaltyPerStack", .06);
         for (int tier = 1; tier <= 3; tier++) {
             String id = "tactical_designation_" + tier;
@@ -329,8 +445,13 @@ public final class AugmentCombat {
         if (wave.twin()) bonus += parameter(tower, "twin_squadron", "damageBonus", .10);
         if (wave.independent()) bonus += parameter(tower, "independent_position", "damageBonus", .12);
         if (wave.overheated()) bonus += parameter(tower, "overheat_core", "damageBonus", .40);
-        if (isNormalPermanent(tower) && engagementActive(tower, entity, "QUICK")) bonus += parameter(tower, "engagement_plan", "quickDamageBonus", .20);
-        if (isNormalPermanent(tower) && engagementActive(tower, entity, "LONG")) bonus += parameter(tower, "engagement_plan", "longDamageBonus", .10);
+        return bonus;
+    }
+
+    private static double javaRoleBonus(Tower tower, SemionTowerEntity entity, double bonus) {
+        AugmentSnapshot snapshot = tower.augmentSnapshot();
+        if (engagementActive(tower, entity, "QUICK")) bonus += parameter(tower, "engagement_plan", "quickDamageBonus", .20);
+        if (engagementActive(tower, entity, "LONG")) bonus += parameter(tower, "engagement_plan", "longDamageBonus", .10);
         if (rolesActive(tower)) {
             bonus += isVanguard(tower)
                     ? -parameter(tower, FRONTLINE, "vanguardDamagePenalty", .25)
@@ -339,7 +460,7 @@ public final class AugmentCombat {
         if (selected(tower, "battlefield_mastery")) bonus += masteryStacks(tower) * parameter(tower, "battlefield_mastery", "bonusPerStack", .04);
         if (snapshot.has("one_man_show")) bonus += selected(tower, "one_man_show")
                 ? parameter(tower, "one_man_show", "damageBonus", 1.0) : -parameter(tower, "one_man_show", "otherDamagePenalty", .20);
-        if (isNormalPermanent(tower) && snapshot.has("wartime_economy")) bonus += parameter(tower, "wartime_economy", "damageBonus", .35);
+        if (supportsFieldBonuses(tower)) bonus += wartimeDamageBonus(snapshot);
         return bonus;
     }
 
@@ -350,6 +471,15 @@ public final class AugmentCombat {
     }
 
     public static double beneficialBonus(AugmentSnapshot snapshot, String parameter) {
+        if (snapshot.selections().isEmpty()) return 0.0;
+        if (!CombatRuntime.enabled()) return javaBeneficial(snapshot, parameter);
+        return CombatRuntime.decide(CombatRule.BENEFICIAL, () -> javaBeneficial(snapshot, parameter),
+                snapshot.has("beneficial_effect_1") ? snapshot.parameter("beneficial_effect_1", parameter, .05) : 0,
+                snapshot.has("beneficial_effect_2") ? snapshot.parameter("beneficial_effect_2", parameter, .10) : 0,
+                snapshot.has("beneficial_effect_3") ? snapshot.parameter("beneficial_effect_3", parameter, .15) : 0);
+    }
+
+    private static double javaBeneficial(AugmentSnapshot snapshot, String parameter) {
         double bonus = 0;
         for (int tier = 1; tier <= 3; tier++) {
             String id = "beneficial_effect_" + tier;
@@ -360,6 +490,18 @@ public final class AugmentCombat {
 
     public static double primaryDamageBonus(Tower tower, SemionMonsterEntity target) {
         if (tower.augmentSnapshot().selections().isEmpty() || !isNormalAttacker(tower) || target == null) return 0.0;
+        if (!CombatRuntime.enabled()) return javaPrimaryBonus(tower, target);
+        var snapshot = tower.augmentSnapshot();
+        return CombatRuntime.decide(CombatRule.PRIMARY, () -> javaPrimaryBonus(tower, target),
+                canBuildCondition(target.runtimeMonster()) ? 1 : 0, target.getHealth(), target.getMaxHealth(),
+                snapshot.has("finishing_fire_1") ? parameter(tower, "finishing_fire_1", "damageBonus", .20) : 0,
+                snapshot.has("finishing_fire_2") ? parameter(tower, "finishing_fire_2", "damageBonus", .35) : 0,
+                snapshot.has("finishing_fire_3") ? parameter(tower, "finishing_fire_3", "damageBonus", .55) : 0,
+                tower.getDataOrDefault(BARRAGE, 0), snapshot.has("winning_barrage")
+                        ? parameter(tower, "winning_barrage", "damageBonus", .30) : 0);
+    }
+
+    private static double javaPrimaryBonus(Tower tower, SemionMonsterEntity target) {
         double bonus = 0.0;
         for (int tier = 1; tier <= 3; tier++) {
             String id = "finishing_fire_" + tier;
@@ -388,8 +530,12 @@ public final class AugmentCombat {
             if (tower.getDataOrDefault(BARRAGE, 0) > 0) {
                 tower.setData(BARRAGE_HITS, tower.getDataOrDefault(BARRAGE_HITS, 0L) + 1);
             }
-            int remaining = Math.max(0, tower.getDataOrDefault(BARRAGE, 0) - 1);
-            tower.setData(BARRAGE, eligibleKill ? integer(tower, "winning_barrage", "charges", 3) : remaining);
+            int previous = tower.getDataOrDefault(BARRAGE, 0);
+            int reload = eligibleKill ? integer(tower, "winning_barrage", "charges", 3) : 0;
+            int charges = CombatRuntime.enabled() ? (int) CombatRuntime.decide(CombatRule.BARRAGE,
+                    () -> eligibleKill ? reload : Math.max(0, previous - 1), previous, eligibleKill ? 1 : 0, reload)
+                    : eligibleKill ? reload : Math.max(0, previous - 1);
+            tower.setData(BARRAGE, charges);
         }
         if (canBuildCondition(target.runtimeMonster()) && result.healthBeforeHit() <= target.getMaxHealth() * .5
                 && (tower.augmentSnapshot().has("finishing_fire_1") || tower.augmentSnapshot().has("finishing_fire_2")
@@ -424,25 +570,30 @@ public final class AugmentCombat {
 
     public static double dominoDamage(double attempted, double health, double overkillRatio, double capRatio) {
         if (!Double.isFinite(attempted) || !Double.isFinite(health) || attempted <= 0.0) return 0.0;
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.DOMINO,
+                    () -> Math.min(Math.max(0.0, attempted - health) * overkillRatio, attempted * capRatio),
+                    attempted, health, overkillRatio, capRatio);
+        }
         return Math.min(Math.max(0.0, attempted - health) * overkillRatio, attempted * capRatio);
     }
 
     public static double incomingDamage(Tower tower, SemionTowerEntity entity, DamageSource source, double original, double reduced) {
-        if (tower.augmentSnapshot().selections().isEmpty() || !isDesignatable(tower)) return reduced;
-        double reduction = 0.0;
-        for (int tier = 1; tier <= 3; tier++) {
-            String id = "tactical_designation_" + tier;
-            if (!isRoleTarget(tower) && selected(tower, id) && mode(tower, id, "COVER")) {
-                reduction += parameter(tower, id, "damageReduction", new double[]{.12, .20, .30}[tier - 1]);
-            }
-        }
+        // The armor damage floor must not restore a hit already blocked by immunity.
+        if (reduced <= 0.0 || tower.augmentSnapshot().selections().isEmpty() || !isDesignatable(tower)) return reduced;
         Wave wave = wave(tower);
-        if (wave.triangle()) reduction += parameter(tower, "triangle_formation", "damageReduction", .08);
-        if (wave.independent()) reduction += parameter(tower, "independent_position", "damageReduction", .08);
-        if (isNormalPermanent(tower) && engagementActive(tower, entity, "LONG")) reduction += parameter(tower, "engagement_plan", "longDamageReduction", .10);
-        if (rolesActive(tower) && isVanguard(tower)) reduction += parameter(tower, FRONTLINE, "vanguardDamageReduction", .30);
-        double result = reduced * (1.0 - Math.min(.60, reduction));
-        if (isNormalPermanent(tower) && wave.round() > 0 && tower.augmentSnapshot().has("biased_armor")
+        double cover = CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.AUGMENT_DEFENSE,
+                () -> javaCover(tower, entity, wave), tactical(tower, 1, false, .12),
+                tactical(tower, 2, false, .20), tactical(tower, 3, false, .30),
+                wave.triangle() ? parameter(tower, "triangle_formation", "damageReduction", .08) : 0,
+                wave.independent() ? parameter(tower, "independent_position", "damageReduction", .08) : 0,
+                engagementActive(tower, entity, "LONG") ? parameter(tower, "engagement_plan", "longDamageReduction", .10) : 0,
+                rolesActive(tower) && isVanguard(tower) ? parameter(tower, FRONTLINE, "vanguardDamageReduction", .30) : 0)
+                : javaCover(tower, entity, wave);
+        double result = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.COVER, () -> reduced * (1.0 - Math.min(.60, cover)), reduced, cover)
+                : reduced * (1.0 - Math.min(.60, cover));
+        if (wave.round() > 0 && tower.augmentSnapshot().has("biased_armor") && supportsFieldBonuses(tower)
                 && source.getEntity() instanceof SemionMonsterEntity monster && source.getDirectEntity() == monster
                 && monster.runtimeMonster() != null && monster.runtimeMonster().damageType() != DamageType.TRUE) {
             boolean selectedType = mode(tower, "biased_armor", monster.runtimeMonster().damageType().name());
@@ -457,7 +608,27 @@ public final class AugmentCombat {
         return result;
     }
 
+    private static double javaCover(Tower tower, SemionTowerEntity entity, Wave wave) {
+        double reduction = 0.0;
+        for (int tier = 1; tier <= 3; tier++) {
+            String id = "tactical_designation_" + tier;
+            if (!isRoleTarget(tower) && selected(tower, id) && mode(tower, id, "COVER")) {
+                reduction += parameter(tower, id, "damageReduction", new double[]{.12, .20, .30}[tier - 1]);
+            }
+        }
+        if (wave.triangle()) reduction += parameter(tower, "triangle_formation", "damageReduction", .08);
+        if (wave.independent()) reduction += parameter(tower, "independent_position", "damageReduction", .08);
+        if (engagementActive(tower, entity, "LONG")) reduction += parameter(tower, "engagement_plan", "longDamageReduction", .10);
+        if (rolesActive(tower) && isVanguard(tower)) reduction += parameter(tower, FRONTLINE, "vanguardDamageReduction", .30);
+        return reduction;
+    }
+
     public static double biasedDamage(double original, double reduced, boolean selectedType, double selectedMultiplier, double oppositeMultiplier) {
+        if (CombatRuntime.enabled()) {
+            return CombatRuntime.decide(CombatRule.BIASED_ARMOR, () -> selectedType
+                    ? Math.max(.40 * original, selectedMultiplier * reduced) : oppositeMultiplier * reduced,
+                    original, reduced, selectedType ? 1 : 0, selectedMultiplier, oppositeMultiplier);
+        }
         return selectedType ? Math.max(.40 * original, selectedMultiplier * reduced) : oppositeMultiplier * reduced;
     }
 
@@ -480,9 +651,14 @@ public final class AugmentCombat {
     }
 
     private static boolean masteryQualified(Tower tower) {
-        return tower.health() > 0.0 && wave(tower).openingHealth() > 0.0
-                && tower.getDataOrDefault(ENEMY_DAMAGE, 0.0) + 1.0e-9 >= wave(tower).openingHealth()
-                * parameter(tower, "battlefield_mastery", "damageThreshold", .40);
+        double current = tower.health();
+        double opening = wave(tower).openingHealth();
+        double taken = tower.getDataOrDefault(ENEMY_DAMAGE, 0.0);
+        double threshold = parameter(tower, "battlefield_mastery", "damageThreshold", .40);
+        if (!CombatRuntime.enabled()) return current > 0 && opening > 0 && taken + 1.0e-9 >= opening * threshold;
+        return CombatRuntime.decide(CombatRule.MASTERY,
+                () -> current > 0 && opening > 0 && taken + 1.0e-9 >= opening * threshold ? 1 : 0,
+                current, opening, taken, threshold) != 0;
     }
 
     private static void recordCombat(PlayerLane lane, Tower tower, int round, String stage,
@@ -554,6 +730,10 @@ public final class AugmentCombat {
         lines.addAll(kim.biryeong.semiontd.tower.legion.LegionAugments.detailLines(tower));
         lines.addAll(kim.biryeong.semiontd.tower.villager.VillagerAdvAugments.runtimeDetails(tower));
         if (!isDesignatable(tower)) return List.copyOf(lines);
+        if (tower.augmentSnapshot().has("wartime_economy") && supportsFieldBonuses(tower)) {
+            lines.add("총동원령 · " + AugmentDescriptions.wartimeBonuses(
+                    tower.augmentSnapshot().config().parametersFor("wartime_economy")));
+        }
         if (heatStacks(tower) > 0) lines.add("열화 " + heatStacks(tower) + "/5");
         if (selected(tower, "battlefield_mastery")) lines.add("숙련 " + masteryStacks(tower) + "/"
                 + integer(tower, "battlefield_mastery", "maxStacks", 4) + " · 조건 피해 "
@@ -581,8 +761,8 @@ public final class AugmentCombat {
 
     private static boolean triangleEligible(PlayerLane lane, Tower tower) {
         double radius = parameter(tower, "triangle_formation", "radius", 4);
-        return isNormalPermanent(tower) && !isRoleTarget(tower)
-                && lane.towers().stream().filter(other -> other != tower && isNormalPermanent(other)
+        return isFieldTower(tower) && !isRoleTarget(tower)
+                && lane.towers().stream().filter(other -> other != tower && isFieldTower(other)
                 && distanceSquared(lane, tower, other) <= radius * radius).count()
                 >= integer(tower, "triangle_formation", "neighborCount", 2);
     }
@@ -590,10 +770,13 @@ public final class AugmentCombat {
     private static boolean independentEligible(PlayerLane lane, Tower tower) {
         double radius = parameter(tower, "independent_position", "radius", 4);
         return isNormalAttacker(tower) && lane.towers().stream().noneMatch(other -> other != tower
-                && other.slotWeight() > 0 && ProductionTowerCatalog.entry(other.type()).isPresent()
+                && blocksIndependent(other) && distanceSquared(lane, tower, other) <= radius * radius);
+    }
+
+    private static boolean blocksIndependent(Tower other) {
+        return other.slotWeight() > 0 && ProductionTowerCatalog.entry(other.type()).isPresent()
                 && !(other instanceof QueenCardTower) && !(other instanceof InsectUnitTower)
-                && !(other instanceof IllusionRuntimeTower)
-                && distanceSquared(lane, tower, other) <= radius * radius);
+                && !(other instanceof IllusionRuntimeTower);
     }
 
     private static void showFormationLinks(PlayerLane lane) {
@@ -603,7 +786,7 @@ public final class AugmentCombat {
             if (source == null) continue;
             if (wave(tower).triangle()) {
                 double radius = parameter(tower, "triangle_formation", "radius", 4);
-                lane.towers().stream().filter(other -> other != tower && isNormalPermanent(other)
+                lane.towers().stream().filter(other -> other != tower && isFieldTower(other)
                                 && distanceSquared(lane, tower, other) <= radius * radius)
                         .sorted(Comparator.comparingDouble((Tower other) -> distanceSquared(lane, tower, other))
                                 .thenComparing(Tower::logicalId)).limit(2)
@@ -637,10 +820,15 @@ public final class AugmentCombat {
 
     private static boolean engagementActive(Tower tower, SemionTowerEntity entity, String mode) {
         Wave wave = wave(tower);
-        if (wave.round() == 0 || !tower.augmentSnapshot().has("engagement_plan") || !mode(tower, "engagement_plan", mode)) return false;
+        if (wave.round() == 0 || !tower.augmentSnapshot().has("engagement_plan")
+                || !mode(tower, "engagement_plan", mode) || !supportsFieldBonuses(tower)) return false;
         long now = entity == null || entity.level() == null ? wave.startTick() : entity.level().getGameTime();
-        boolean opening = now - wave.startTick() < integer(tower, "engagement_plan", "transitionTicks", 160);
-        return "QUICK".equals(mode) == opening;
+        long elapsed = now - wave.startTick();
+        int transition = integer(tower, "engagement_plan", "transitionTicks", 160);
+        boolean quick = "QUICK".equals(mode);
+        if (!CombatRuntime.enabled()) return quick == (elapsed < transition);
+        return CombatRuntime.decide(CombatRule.ENGAGEMENT, () -> quick == (elapsed < transition) ? 1 : 0,
+                quick ? 1 : 0, elapsed, transition) != 0;
     }
 
     private static boolean isRoleTarget(Tower tower) {
@@ -691,7 +879,11 @@ public final class AugmentCombat {
                     || name.equals("artilleryDamageBonus") || name.equals("artilleryIncomingMultiplier");
             default -> false;
         };
-        return !scaled ? value : name.equals("artilleryIncomingMultiplier") ? 1.0 + (value - 1.0) * .2 : value * .2;
+        if (!scaled) return value;
+        boolean multiplier = name.equals("artilleryIncomingMultiplier");
+        return CombatRuntime.enabled() ? CombatRuntime.decide(CombatRule.DESIGNATION,
+                () -> multiplier ? 1.0 + (value - 1.0) * .2 : value * .2, multiplier ? 1 : 0, value)
+                : multiplier ? 1.0 + (value - 1.0) * .2 : value * .2;
     }
 
     private static int integer(Tower tower, String id, String name, int fallback) {

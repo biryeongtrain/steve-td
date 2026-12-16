@@ -2,6 +2,10 @@ package kim.biryeong.semiontd.gametest;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -19,6 +23,7 @@ import kim.biryeong.semiontd.augment.AugmentConfig;
 import kim.biryeong.semiontd.augment.AugmentRarity;
 import kim.biryeong.semiontd.augment.AugmentSnapshot;
 import kim.biryeong.semiontd.augment.PlayerAugmentState;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.EconomyConfig;
 import kim.biryeong.semiontd.config.MonsterScalingConfig;
 import kim.biryeong.semiontd.config.RoundWaveConfig;
@@ -105,6 +110,9 @@ public final class SeasonThreeLoadGameTest {
             int endpointTick, boolean censored, int combatTicksObserved, List<TowerRoundMetricsSnapshot> towers,
             WaveHealingState.Snapshot healer, MonsterSupportMetrics.Snapshot naturalSupport,
             String healingRatioStatus, Double healingRatio) {}
+    private record CombatPerformance(String mode, int round, Stage stage, int ticks, long wallNanos,
+            Long processCpuNanos, long sampledHeapHighBytes, long ffiCalls, long ffiNanos,
+            long laneTickNanos, TickTimes laneTickMillis) {}
     private record StageReport(String status, int round, Stage stage, int logicalParticipants, int initialRealTowers, int forcedArenaChunks,
             int endpointTick, double wallSeconds, String towerBalanceSha256, String augmentConfigSha256,
             String waveDefinitionSha256, String definitions, List<String> limits, TickTimes serverTickMilliseconds,
@@ -175,6 +183,16 @@ public final class SeasonThreeLoadGameTest {
         private int roundIndex;
         private int tick;
         private long startNanos;
+        private final List<Double> laneTimes = new ArrayList<>();
+        private long startCpu;
+        private long heapHigh;
+        private long laneNanos;
+        private CombatRuntime.Metrics before;
+
+        private static long cpuTime() {
+            return ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os
+                    ? os.getProcessCpuTime() : -1;
+        }
 
         Run(GameTestHelper context) {
             this.context = context;
@@ -258,6 +276,10 @@ public final class SeasonThreeLoadGameTest {
                 lane.enqueueWave(wave.entriesForLane(laneKey), wave.spawnMode(), wave.spawnIntervalTicks(),
                         wave.rewardBudgetForLane(laneKey), wave.templateId());
             }
+            laneTimes.clear();
+            laneNanos = heapHigh = 0;
+            before = CombatRuntime.metrics();
+            startCpu = cpuTime();
             startNanos = System.nanoTime();
             context.runAfterDelay(1, () -> safely(this::tickStage));
         }
@@ -270,16 +292,33 @@ public final class SeasonThreeLoadGameTest {
                 long nanos = times[Math.floorMod(level.getServer().getTickCount() - 1, times.length)];
                 if (nanos > 0) {tickMillis.add(nanos / 1_000_000.0);}
             }
+            long laneStart = System.nanoTime();
             for (LaneRun run : lanes) {
                 if (run.result == null) {
                     run.lane.tick(level.getServer(), economy, players, MonsterScalingConfig.defaultConfig(), tick);
                     run.capture(tick);
                 }
             }
+            long elapsed = System.nanoTime() - laneStart;
+            laneNanos += elapsed;
+            laneTimes.add(elapsed / 1_000_000.0);
+            Runtime runtime = Runtime.getRuntime();
+            heapHigh = Math.max(heapHigh, runtime.totalMemory() - runtime.freeMemory());
             if (tick < STAGE_TICKS && lanes.stream().anyMatch(run -> run.result == null)) {
                 context.runAfterDelay(1, () -> safely(this::tickStage));
                 return;
             }
+            long wall = System.nanoTime() - startNanos;
+            long endCpu = cpuTime();
+            CombatRuntime.Metrics after = CombatRuntime.metrics();
+            require(before.mode().equals(after.mode()), "Combat engine changed during load stage.");
+            String label = after.mode().equals("native") && "false".equals(System.getProperty("semion.combat.verifyDirect"))
+                    ? "native-direct" : after.mode();
+            SemionTd.LOGGER.info("SEMION_COMBAT_PERF {}", JSON.toJson(new CombatPerformance(
+                    label, ROUNDS.get(roundIndex), Stage.values()[stageIndex], tick, wall,
+                    startCpu < 0 || endCpu < startCpu ? null : endCpu - startCpu, heapHigh,
+                    after.calls() - before.calls(), after.nativeNanos() - before.nativeNanos(),
+                    laneNanos, tickTimes(laneTimes))));
             report("INTERNAL_OBSERVATION_ONLY");
             // These validate the fixture, not whether a board is strong enough to clear.
             require(lanes.stream().allMatch(run -> run.spawnCompleteTick != null), "Not every queued natural monster was observed spawning.");
@@ -309,7 +348,7 @@ public final class SeasonThreeLoadGameTest {
             SemionTd.LOGGER.info("SEASON3_WAVE_COMPARISON_REPORT {}", JSON.toJson(new StageReport(status,
                     ROUNDS.get(roundIndex), Stage.values()[stageIndex], LANES, LANES * 6, forcedChunks.size(), tick,
                     startNanos == 0 ? 0 : (System.nanoTime() - startNanos) / 1_000_000_000.0,
-                    towerHash, hash(augments), hash(wave), "BUNDLED_WAVE_AND_AUGMENT_H0; CURRENT_TOWER_RUNTIME",
+                    towerHash, hash(augments.toJson()), hash(wave), "BUNDLED_WAVE_AND_AUGMENT_H0; CURRENT_TOWER_RUNTIME",
                     LIMITS, tickTimes(tickMillis), lanes.stream().map(run -> run.result).toList())));
         }
 
@@ -389,10 +428,26 @@ public final class SeasonThreeLoadGameTest {
         return sorted.isEmpty() ? null : sorted.get(Math.max(0, (int) Math.ceil(sorted.size() * fraction) - 1));
     }
 
+    // Map.copyOf() uses a randomized iteration order across JVMs. List order (e.g. spawns) matters.
+    private static JsonElement stable(JsonElement node) {
+        if (node.isJsonObject()) {
+            JsonObject result = new JsonObject();
+            node.getAsJsonObject().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .forEach(e -> result.add(e.getKey(), stable(e.getValue())));
+            return result;
+        }
+        if (node.isJsonArray()) {
+            JsonArray result = new JsonArray();
+            node.getAsJsonArray().forEach(e -> result.add(stable(e)));
+            return result;
+        }
+        return node;
+    }
+
     private static String hash(Object value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(JSON.toJson(value).getBytes(StandardCharsets.UTF_8)));
+                    .digest(JSON.toJson(stable(JSON.toJsonTree(value))).getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
         }

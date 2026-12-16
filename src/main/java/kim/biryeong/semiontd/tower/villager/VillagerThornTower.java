@@ -116,6 +116,8 @@ public class VillagerThornTower extends EntityBackedTower {
         VillagerAugments.attackResolved(this, source, target, dealt);
     }
 
+    public int thornCooldown() { return thornCooldownTicks; }
+
     int survivalStacks() {return survivalBonus;}
 
     void addSurvivalStacks(int count) {

@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.mage;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -56,7 +58,11 @@ public final class MageStates {
 
         public int addMana(int amount) {
             int previous = mana;
-            mana = Math.min(capacity(), Math.max(0, mana + Math.max(0, amount)));
+            int capacity = capacity();
+            mana = CombatRuntime.enabled()
+                    ? (int) CombatRuntime.decide(CombatRule.MANA_ADD,
+                            () -> Math.min(capacity, Math.max(0, previous + Math.max(0, amount))), previous, amount, capacity)
+                    : Math.min(capacity, Math.max(0, previous + Math.max(0, amount)));
             return mana - previous;
         }
 
@@ -67,7 +73,10 @@ public final class MageStates {
         public int loseRatio(double ratio) {
             int previous = mana();
             double clamped = Math.max(0.0, Math.min(1.0, ratio));
-            mana = Math.max(0, (int) Math.floor(previous * (1.0 - clamped)));
+            mana = CombatRuntime.enabled()
+                    ? (int) CombatRuntime.decide(CombatRule.MANA_LOSS,
+                            () -> Math.max(0, (int) Math.floor(previous * (1.0 - clamped))), previous, ratio)
+                    : Math.max(0, (int) Math.floor(previous * (1.0 - clamped)));
             return previous - mana;
         }
 

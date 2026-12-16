@@ -78,7 +78,7 @@ public abstract class HeroPartyTower extends ProductionTower {
 
     @Override
     public double modifyOutgoingDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        return damageAmount * HeroPartyBalance.partyDamageMultiplier(state().adventurePoints());
+        return HeroCombat.scale(damageAmount, HeroPartyBalance.partyDamageMultiplier(state().adventurePoints()));
     }
 
     @Override
@@ -87,9 +87,8 @@ public abstract class HeroPartyTower extends ProductionTower {
             DamageSource damageSource,
             double damageAmount
     ) {
-        return damageAmount
-                * (1.0 - focusFireDamageReduction(focusFireAttackerCount(towerEntity)))
-                * (1.0 - HeroPartyBalance.armorReduction(state().armorLevel()) * armorEffectRatio());
+        return HeroCombat.armor(damageAmount, focusFireDamageReduction(focusFireAttackerCount(towerEntity)),
+                HeroPartyBalance.armorReduction(state().armorLevel()), armorEffectRatio());
     }
 
     @Override
@@ -118,7 +117,7 @@ public abstract class HeroPartyTower extends ProductionTower {
     }
 
     protected double bonusFlatHealth() {
-        return HeroPartyBalance.armorHealth(state().armorLevel()) * armorEffectRatio();
+        return HeroCombat.share(HeroPartyBalance.armorHealth(state().armorLevel()), armorEffectRatio());
     }
 
     protected double armorEffectRatio() {
@@ -127,8 +126,8 @@ public abstract class HeroPartyTower extends ProductionTower {
 
     @Override
     public double effectBaseMaxHealth() {
-        return (type().maxHealth() + Math.max(0.0, bonusFlatHealth()))
-                * HeroPartyBalance.partyHealthMultiplier(state().adventurePoints());
+        return HeroCombat.health(type().maxHealth(), bonusFlatHealth(),
+                HeroPartyBalance.partyHealthMultiplier(state().adventurePoints()));
     }
 
     protected final List<SemionTowerEntity> partyEntities(SemionTowerEntity source) {
@@ -178,11 +177,8 @@ public abstract class HeroPartyTower extends ProductionTower {
     }
 
     static double focusFireDamageReduction(int attackerCount) {
-        int extraAttackers = Math.max(0, attackerCount - 1);
-        return Math.min(
-                HeroPartyBalance.focusFireReductionCap(),
-                extraAttackers * HeroPartyBalance.focusFireReductionPerExtraAttacker()
-        );
+        return HeroCombat.focus(attackerCount, HeroPartyBalance.focusFireReductionPerExtraAttacker(),
+                HeroPartyBalance.focusFireReductionCap());
     }
 
     private int focusFireAttackerCount(SemionTowerEntity towerEntity) {

@@ -14,6 +14,8 @@ import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaEffectRequest;
 import kim.biryeong.semiontd.api.area.TowerAreaTargetMode;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.entity.monster.MonsterOrigin;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
@@ -84,6 +86,51 @@ public class ArmyTower extends ProductionTower {
             GridPosition currentPosition
     ) {
         super(type, ownerPlayer, teamId, laneId, originalPosition, currentPosition);
+    }
+
+    /** Controls 385–396 capture service, the command clock and per-owner effects at wave start. */
+    public double[][] combatProfile(int owner) {
+        var cards = augmentSnapshot();
+        String id = type().id();
+        int kind = 1 + ArmyTowers.all().stream().map(TowerType::id).toList().indexOf(id);
+        if (kind == 0) throw new IllegalArgumentException("Unknown Army tower " + id);
+        boolean veteran = cards.has("job_army_g1");
+        // Match tick() even when subtracting the initial Long.MIN_VALUE timestamp overflows.
+        long elapsed = attachedLane().arenaWorld().getGameTime() - lastCommandTick;
+        long nextScan = elapsed < 0 ? -1 : Math.max(0, ArmyBalance.COMMAND_SCAN_INTERVAL_TICKS - elapsed);
+        return new double[][]{
+                {owner, kind, ranks() ? 1 : 0},
+                {service, health(), isTemporaryCopy() ? 1 : 0},
+                {ArmyBalance.corporalService(), ArmyBalance.sergeantService(), ArmyBalance.staffSergeantService()},
+                {ArmyBalance.corporalAttackMultiplier(), ArmyBalance.sergeantAttackMultiplier(),
+                        ArmyBalance.staffSergeantAttackMultiplier()},
+                {ArmyBalance.corporalDamageBuff(), ArmyBalance.sergeantDamageBuff(), ArmyBalance.staffSergeantDamageBuff()},
+                {ArmyBalance.staffSergeantAttackSpeedBuff(), ArmyBalance.commandRadius(), ArmyBalance.maxCommandBonus()},
+                {ArmyBalance.COMMAND_SCAN_INTERVAL_TICKS, nextScan, ArmyStates.medalBonus(ownerPlayer())},
+                {ArmyBalance.serviceRateBonus(id), ArmyBalance.serviceRateRadius(id), ArmyBalance.damageReduction(id)},
+                {ArmyBalance.splashDamageRatio(id), ArmyBalance.splashRadius(id), ArmyBalance.dischargeService()},
+                {ArmyBalance.medalValueBonus(id), ArmyBalance.dischargeRefundBonus(id), ArmyBalance.dischargeRefundRatio()},
+                {cards.has("job_army_s") ? (int) cards.parameter("job_army_s", "killsRequired", 3) : 0,
+                        veteran ? (int) cards.parameter("job_army_g1", "attacksRequired", 3) : 0,
+                        veteran ? cards.parameter("job_army_g1", "damageRatio", 1.5) : 0},
+                {ArmyStates.canGrantTicket(this) ? 1 : 0, position().x(), position().z()}
+        };
+    }
+
+    int promotionKills() {
+        return promotionKills;
+    }
+
+    boolean promotedThisRound() {
+        return promotedThisRound;
+    }
+
+    int veteranAttacks() {
+        return veteranAttacks;
+    }
+
+    int pendingServiceGain() {
+        return pendingServiceGain;
     }
 
     public int service() {
@@ -181,7 +228,9 @@ public class ArmyTower extends ProductionTower {
             return;
         }
         ArmyRank before = rank();
-        service = Math.max(0, service + gain);
+        service = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.ARMY_SERVICE, () -> Math.max(0, service + gain), service, gain)
+                : Math.max(0, service + gain);
         dischargePending = service >= ArmyBalance.dischargeService();
         if (rank() != before && !isDestroyed(lane)) {
             entity(lane).ifPresent(this::applyAppearance);
@@ -245,7 +294,9 @@ public class ArmyTower extends ProductionTower {
                 gain += bonus;
             }
         }
-        return (int) Math.round(Math.max(0.0, gain));
+        double total = gain;
+        if (!CombatRuntime.enabled()) return (int) Math.round(Math.max(0.0, total));
+        return (int) CombatRuntime.decide(CombatRule.ARMY_GAIN, () -> Math.round(Math.max(0.0, total)), total);
     }
 
     private boolean withinRadius(Tower other, double radius) {
@@ -256,7 +307,9 @@ public class ArmyTower extends ProductionTower {
         }
         double dx = here.x() - there.x();
         double dz = here.z() - there.z();
-        return dx * dx + dz * dz <= radius * radius;
+        if (!CombatRuntime.enabled()) return dx * dx + dz * dz <= radius * radius;
+        return CombatRuntime.decide(CombatRule.ARMY_WITHIN, () -> dx * dx + dz * dz <= radius * radius ? 1 : 0,
+                dx, dz, radius) != 0;
     }
 
     // ------------------------------------------------------------------ rank scaling
@@ -265,10 +318,11 @@ public class ArmyTower extends ProductionTower {
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
         double damage = super.modifyAttackDamage(towerEntity, target, damageAmount);
         if (isTemporaryCopy()) return damage;
-        if (ranks() && !ignoreRankPenalty) {
-            damage *= rank().attackMultiplier();
-        }
-        return damage * (1.0 + ArmyStates.medalBonus(ownerPlayer()));
+        double rank = ranks() && !ignoreRankPenalty ? rank().attackMultiplier() : 1.0;
+        double medals = ArmyStates.medalBonus(ownerPlayer());
+        if (!CombatRuntime.enabled()) return damage * rank * (1.0 + medals);
+        return CombatRuntime.decide(CombatRule.ARMY_DAMAGE, () -> damage * rank * (1.0 + medals),
+                damage, rank, medals);
     }
 
     double attackDamageBeforeRankPenalty(SemionTowerEntity source, SemionMonsterEntity target) {
@@ -297,7 +351,9 @@ public class ArmyTower extends ProductionTower {
     public double modifyIncomingDamage(SemionTowerEntity towerEntity, DamageSource damageSource, double damageAmount) {
         double damage = super.modifyIncomingDamage(towerEntity, damageSource, damageAmount);
         double reduction = ArmyBalance.damageReduction(type().id());
-        return reduction <= 0.0 ? damage : damage * (1.0 - reduction);
+        if (reduction <= 0.0) return damage;
+        if (!CombatRuntime.enabled()) return damage * (1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.ARMY_GUARD, () -> damage * (1.0 - reduction), damage, reduction);
     }
 
     // ------------------------------------------------------------------ command
@@ -401,7 +457,9 @@ public class ArmyTower extends ProductionTower {
         if (ratio <= 0.0 || radius <= 0.0 || resolvedOutgoingDamage <= 0.0) {
             return;
         }
-        double splash = resolvedOutgoingDamage * ratio;
+        double splash = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.ARMY_POWER, () -> resolvedOutgoingDamage * ratio, resolvedOutgoingDamage, ratio)
+                : resolvedOutgoingDamage * ratio;
         MonsterAreaEffectRequest request = new MonsterAreaEffectRequest(
                 AreaEffectIds.tower(this, "barrage"),
                 towerEntity,
@@ -422,10 +480,12 @@ public class ArmyTower extends ProductionTower {
                 || !ownerPlayer().equals(junior.ownerPlayer()) || isDestroyed(lane)
                 || !withinRadius(junior, ArmyBalance.commandRadius())
                 || !augmentSnapshot().has("job_army_g1")) return false;
-        veteranAttacks++;
-        if (veteranAttacks < (int) augmentSnapshot().parameter("job_army_g1", "attacksRequired", 3)) return false;
-        veteranAttacks = 0;
-        return true;
+        int required = (int) augmentSnapshot().parameter("job_army_g1", "attacksRequired", 3);
+        int next = veteranAttacks + 1;
+        veteranAttacks = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.ARMY_CYCLE, () -> next < required ? next : 0, veteranAttacks, required)
+                : next < required ? next : 0;
+        return veteranAttacks == 0;
     }
 
     private void fireVeteranShot(SemionMonsterEntity target, PlayerLane lane) {
@@ -459,6 +519,12 @@ public class ArmyTower extends ProductionTower {
     }
 
     static double dischargeRefundRatio(double baseRatio, double supportBonus) {
+        if (!CombatRuntime.enabled()) return refundRatio(baseRatio, supportBonus);
+        return CombatRuntime.decide(CombatRule.ARMY_REFUND, () -> refundRatio(baseRatio, supportBonus),
+                baseRatio, supportBonus);
+    }
+
+    private static double refundRatio(double baseRatio, double supportBonus) {
         double base = Math.max(0.0, Math.min(1.0, baseRatio));
         return base + (1.0 - base) * Math.max(0.0, Math.min(1.0, supportBonus));
     }

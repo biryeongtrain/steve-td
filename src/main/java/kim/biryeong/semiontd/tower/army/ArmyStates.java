@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.UUID;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerLane;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.TowerType;
 
@@ -44,11 +46,20 @@ public final class ArmyStates {
         int round = state.round > 0 ? state.round : tower.currentRound();
         state.retirements.addLast(retirement);
         while (state.retirements.size() > 2) state.retirements.removeFirst();
-        if (tower.augmentSnapshot().has("job_army_g2") && !state.freeStarter
-                && state.ticketRound != round) {
+        if (canGrantTicket(tower)) {
             state.freeStarter = true;
             state.ticketRound = round;
         }
+    }
+
+    static boolean canGrantTicket(ArmyTower tower) {
+        if (!tower.augmentSnapshot().has("job_army_g2")) return false;
+        AugmentState state = AUGMENTS.get(tower.ownerPlayer());
+        if (state == null) return true;
+        int round = state.round > 0 ? state.round : tower.currentRound();
+        if (!CombatRuntime.enabled()) return !state.freeStarter && state.ticketRound != round;
+        return CombatRuntime.decide(CombatRule.ARMY_TICKET, () -> !state.freeStarter && state.ticketRound != round ? 1 : 0,
+                state.freeStarter ? 1 : 0, state.ticketRound, round) != 0;
     }
 
     public static void beginRound(UUID playerId, int round) {
@@ -126,7 +137,10 @@ public final class ArmyStates {
 
     /** Permanent lane-wide damage bonus from medals, as a 0..n fraction. */
     public static double medalBonus(UUID playerId) {
-        return rawMedals(playerId) * ArmyBalance.medalDamageBonus();
+        double value = rawMedals(playerId);
+        double bonus = ArmyBalance.medalDamageBonus();
+        if (!CombatRuntime.enabled()) return value * bonus;
+        return CombatRuntime.decide(CombatRule.ARMY_MEDAL, () -> value * bonus, value, ArmyBalance.maxMedals(), bonus);
     }
 
     private static double rawMedals(UUID playerId) {

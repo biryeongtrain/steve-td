@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.augment.AugmentChoice;
 import kim.biryeong.semiontd.augment.AugmentConfig;
 import kim.biryeong.semiontd.augment.AugmentRarity;
@@ -63,8 +64,9 @@ public final class ArmyGameTest {
             require(ProductionTowerCatalog.all().stream()
                     .filter(entry -> entry.availability() == ProductionTowerCatalog.Availability.JOB)
                     .filter(entry -> !kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.isBlueprintId(entry.type().id()))
+                    .filter(entry -> AdvTowers.find(entry.type()) == null)
                     .filter(ProductionTowerCatalog.CatalogEntry::starter).count() == 154,
-                    "Built-ins must include 154 job starters including the ticket-gated joker, poker table, gardener, and new demon lord skills.");
+                    "Official and creative builders must retain their 154 starters, including the ticket-gated joker.");
             require(ProductionTowerService.availableTowers(game, owner).stream()
                     .filter(entry -> ArmyTowers.isArmyTower(entry.type())).count() == 3,
                     "Army must expose headquarters, guard, and combat starters.");

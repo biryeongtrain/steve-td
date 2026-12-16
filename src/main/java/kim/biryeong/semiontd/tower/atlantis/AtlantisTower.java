@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.atlantis;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.OrderedTargets;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -198,7 +201,7 @@ public class AtlantisTower extends ProductionTower {
                 // consumed as (1 - reduction) though, so an unbounded sum would pin the wave in
                 // place: cap each zone's share so the total lands on maxSlow and no further.
                 int overlap = AtlantisStates.overlapCount(ownerPlayer(), target.position());
-                double share = Math.min(slow, AtlantisBalance.maxSlow() / overlap);
+                double share = CombatRuntime.zoneShare(slow, AtlantisBalance.maxSlow(), overlap);
                 target.applyTimedEffect(
                         TimedEffectType.MONSTER_MOVE_SPEED_REDUCTION, zoneId, share, duration);
                 return AreaEffectOutcome.APPLIED;
@@ -228,7 +231,7 @@ public class AtlantisTower extends ProductionTower {
                 continue;
             }
             int overlap = AtlantisStates.overlapCount(ownerPlayer(), allyEntity.position());
-            double share = Math.min(reduction, AtlantisBalance.maxZoneAllyDamageReduction() / overlap);
+            double share = CombatRuntime.zoneShare(reduction, AtlantisBalance.maxZoneAllyDamageReduction(), overlap);
             allyEntity.applyTimedEffect(TimedEffectType.TOWER_DAMAGE_REDUCTION, zoneId, share, duration);
         }
     }
@@ -316,9 +319,12 @@ public class AtlantisTower extends ProductionTower {
         // turtle's zones feed the dolphin's damage rather than only slowing the wave.
         boolean insideZone = AtlantisStates.strongestZoneAt(ownerPlayer(), target.position()) != null;
         int base = Math.max(1, abilityInt("stackPerHit", 1) + axolotlStackBonus());
-        int amount = insideZone
-                ? Math.max(base, (int) Math.round(base * AtlantisBalance.zoneStackMultiplier()))
-                : base;
+        double multiplier = insideZone ? AtlantisBalance.zoneStackMultiplier() : 1;
+        int amount = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.PRESSURE_GAIN,
+                        () -> insideZone ? Math.max(base, (int) Math.round(base * multiplier)) : base,
+                        base, multiplier, insideZone ? 1 : 0)
+                : insideZone ? Math.max(base, (int) Math.round(base * multiplier)) : base;
         int ceiling = AtlantisBalance.maxPressureStacks() + conduitStackBonus();
         int stacks = AtlantisPressure.addStacks(
                 monsterId,
@@ -474,7 +480,11 @@ public class AtlantisTower extends ProductionTower {
 
     private void transferPressure(SemionTowerEntity source, UUID origin, Vec3 center, int stacks,
                                   AtlantisPressure.Chain chain) {
-        int transferred = (int) Math.floor(stacks * parameter("p", "transferRatio", 0.5));
+        double ratio = parameter("p", "transferRatio", 0.5);
+        int transferred = CombatRuntime.enabled()
+                ? (int) CombatRuntime.decide(CombatRule.PRESSURE_TRANSFER,
+                        () -> (int) Math.floor(stacks * ratio), stacks, ratio)
+                : (int) Math.floor(stacks * ratio);
         if (transferred <= 0) return;
         for (SemionMonsterEntity target : nearby(source, center, parameter("p", "radius", 3),
                 chain.burstIds(), (int) parameter("p", "targets", 2))) {
@@ -502,8 +512,7 @@ public class AtlantisTower extends ProductionTower {
             candidates.add(target);
             return AreaEffectOutcome.UNCHANGED;
         });
-        return candidates.stream().sorted(Comparator.comparingDouble(target -> target.position().distanceToSqr(center)))
-                .limit(Math.max(0, count)).toList();
+        return OrderedTargets.nearest(candidates, target -> target.position().distanceToSqr(center), count);
     }
 
     private void pullZoneEdge(PlayerLane lane) {

@@ -133,6 +133,30 @@ test {
     useJUnitPlatform()
 }
 
+tasks.register("exportCombatCatalog", JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = "kim.biryeong.semiontd.combat.ExportCombatCatalog"
+    args layout.buildDirectory.dir("combat-engine").get().asFile.absolutePath
+}
+
+// Optional local comparison runs. A standard Fabric build needs no Rust toolchain.
+def combatMode = providers.gradleProperty("combatMode")
+if (combatMode.isPresent()) {
+    def combatFile = file(providers.gradleProperty("combatLibrary").get())
+    tasks.matching { it.name == "runGameTest" || it.name == "test" }.configureEach {
+        inputs.file(combatFile)
+        jvmArgs "--enable-native-access=ALL-UNNAMED"
+        systemProperty "semion.combat.mode", combatMode.get()
+        systemProperty "semion.combat.library", combatFile.absolutePath
+        systemProperty "semion.combat.required", "true"
+        if (name == "runGameTest" && combatMode.get() == "native"
+                && providers.gradleProperty("combatBenchmark").getOrElse("false") == "true") {
+            systemProperty "semion.combat.verifyDirect", "false"
+        }
+    }
+}
+
 fabricApi {
     configureTests {
         createSourceSet = true

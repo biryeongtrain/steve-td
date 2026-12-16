@@ -74,7 +74,8 @@ final class DemonLordAugments {
     }
 
     double maxHealthBonus(AugmentSnapshot snapshot) {
-        return AugmentCombat.beneficialBonus(snapshot, "maxHealthBonus") + masteryBonus(snapshot) + (snapshot.has("one_man_show")
+        return AugmentCombat.beneficialBonus(snapshot, "maxHealthBonus") + AugmentCombat.wartimeHealthBonus(snapshot)
+                + masteryBonus(snapshot) + (snapshot.has("one_man_show")
                 ? AugmentCombat.reducedTargetedParameter(snapshot, "one_man_show", "maxHealthBonus", .30) : 0);
     }
 
@@ -126,7 +127,8 @@ final class DemonLordAugments {
     }
 
     double damageMultiplier(AugmentSnapshot snapshot, long now) {
-        double bonus = AugmentCombat.beneficialBonus(snapshot, "damageBonus") + tacticalBonus(snapshot, "ASSAULT") + masteryBonus(snapshot)
+        double bonus = AugmentCombat.beneficialBonus(snapshot, "damageBonus") + AugmentCombat.wartimeDamageBonus(snapshot)
+                + tacticalBonus(snapshot, "ASSAULT") + masteryBonus(snapshot)
                 - targeted.heat() * AugmentCombat.reducedTargetedParameter(snapshot, "overheat_core", "penaltyPerStack", .06);
         if (targeted.overheated()) bonus += AugmentCombat.reducedTargetedParameter(snapshot, "overheat_core", "damageBonus", .40);
         if (snapshot.has("one_man_show")) bonus += AugmentCombat.reducedTargetedParameter(snapshot, "one_man_show", "damageBonus", 1.0);

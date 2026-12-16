@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.entity.tower.goal;
 
+import kim.biryeong.semiontd.combat.TargetBatch.Policy;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -65,7 +67,7 @@ public final class TowerAttackMonsterGoal extends Goal {
             cooldownTicks = 0;
         }
         if (cooldownTicks > 0) {
-            cooldownTicks--;
+            cooldownTicks = CombatRuntime.countdown(cooldownTicks);
         }
 
         if (tower.needsFinalDefenseReturn()) {
@@ -92,7 +94,7 @@ public final class TowerAttackMonsterGoal extends Goal {
         tower.getLookControl().setLookAt(target);
         tower.faceAttackTarget(target);
         if (tower.runtimeTower() instanceof InsectUnitTower insect && insect.usesContactDetonation()) {
-            double contactRange = InsectBalance.contactDetonationRange();
+            double contactRange = InsectBalance.contactDetonationRange(insect.type());
             if (tower.distanceToSqr(target) <= contactRange * contactRange) {
                 tower.getNavigation().stop();
                 insect.detonateOnContact(tower, target);
@@ -233,6 +235,10 @@ public final class TowerAttackMonsterGoal extends Goal {
                 .filter(this::isInEncounterRange)
                 .toList();
         if (encounteredTargets.isEmpty()) {
+            if (CombatRuntime.enabled()) {
+                return CombatRuntime.targets().select(Policy.NEAREST, tower, targets,
+                        () -> targets.stream().min(Comparator.comparingDouble(tower::distanceToSqr))).orElse(null);
+            }
             return targets.stream()
                     .min(Comparator.comparingDouble(tower::distanceToSqr))
                     .orElse(null);
@@ -243,11 +249,7 @@ public final class TowerAttackMonsterGoal extends Goal {
             return towerSelectedTarget;
         }
 
-        Comparator<SemionMonsterEntity> targetPriority = Comparator
-                .comparingDouble((SemionMonsterEntity monster) -> monster.runtimeMonster().targetPriorityScore())
-                .thenComparingLong(this::stableTargetOffset)
-                .thenComparingDouble(monster -> -tower.distanceToSqr(monster));
-        return encounteredTargets.stream().max(targetPriority).orElse(null);
+        return highestPriority(encounteredTargets);
     }
 
     private SemionMonsterEntity selectAttackableTarget() {
@@ -263,11 +265,17 @@ public final class TowerAttackMonsterGoal extends Goal {
             return towerSelectedTarget;
         }
 
+        return highestPriority(targets);
+    }
+
+    private SemionMonsterEntity highestPriority(List<SemionMonsterEntity> targets) {
         Comparator<SemionMonsterEntity> targetPriority = Comparator
                 .comparingDouble((SemionMonsterEntity monster) -> monster.runtimeMonster().targetPriorityScore())
                 .thenComparingLong(this::stableTargetOffset)
                 .thenComparingDouble(monster -> -tower.distanceToSqr(monster));
-        return targets.stream().max(targetPriority).orElse(null);
+        if (!CombatRuntime.enabled()) return targets.stream().max(targetPriority).orElse(null);
+        return CombatRuntime.targets().select(Policy.STANDARD, tower, targets,
+                () -> targets.stream().max(targetPriority)).orElse(null);
     }
 
     private List<SemionMonsterEntity> targetCandidates() {

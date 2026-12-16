@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.villager;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.DeathGrowth;
 import java.util.UUID;
 import java.util.Set;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
@@ -19,7 +22,7 @@ import kim.biryeong.semiontd.tower.area.AreaEffectIds;
 import kim.biryeong.semiontd.tower.area.TowerAreaDamage;
 import net.minecraft.world.phys.Vec3;
 
-public class LaneClearCatTower extends EntityBackedTower {
+public class LaneClearCatTower extends EntityBackedTower implements DeathGrowth.Listener {
     private double killStackDamage;
 
     public LaneClearCatTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
@@ -32,12 +35,12 @@ public class LaneClearCatTower extends EntityBackedTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double adjustedDamage = damageAmount + killStackDamage;
-        Monster runtimeMonster = target == null ? null : target.runtimeMonster();
-        if (runtimeMonster != null && runtimeMonster.senderTeam().isEmpty()) {
-            return adjustedDamage * (1.0 + value("waveBonus"));
-        }
-        return adjustedDamage;
+        Monster monster = target == null ? null : target.runtimeMonster();
+        double bonus = monster != null && monster.senderTeam().isEmpty() ? value("waveBonus") : 0;
+        return CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.VILLAGE_CAT, () -> (damageAmount + killStackDamage) * (1 + bonus),
+                        damageAmount, killStackDamage, bonus)
+                : (damageAmount + killStackDamage) * (1 + bonus);
     }
 
     @Override
@@ -45,6 +48,22 @@ public class LaneClearCatTower extends EntityBackedTower {
         boolean chain = augmentSnapshot().has("job_villager_towers_g2")
                 && kim.biryeong.semiontd.augment.AugmentCombat.allowsTriggers();
         explode(towerEntity, target, damageAmount, 0, new java.util.HashSet<>(), chain);
+    }
+
+    @Override
+    public DeathGrowth.Stack deathStack() {
+        if (getClass() != LaneClearCatTower.class) return null;
+        return new DeathGrowth.Stack(position(), type().range(), false, killStackDamage, stackDamageStep(), stackDamageCap());
+    }
+
+    @Override
+    public boolean acceptsDeathAt(Vec3 position) {
+        return isWithinDeathStackRange(position);
+    }
+
+    @Override
+    public void applyDeathStack(PlayerLane lane, Monster monster, double next) {
+        killStackDamage = next;
     }
 
     @Override

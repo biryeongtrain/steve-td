@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -45,7 +47,11 @@ final class EndTransferState {
     }
 
     boolean apply(Progress progress) {
-        double ratio = Math.min(1.0, progress.elapsedTicks / (double) progress.durationTicks);
+        double ratio = CombatRuntime.enabled()
+                ? CombatRuntime.decide(CombatRule.END_RATIO,
+                        () -> Math.min(1.0, progress.elapsedTicks / (double) progress.durationTicks),
+                        progress.elapsedTicks, progress.durationTicks)
+                : Math.min(1.0, progress.elapsedTicks / (double) progress.durationTicks);
         double delta = Math.max(0.0, ratio - progress.appliedRatio);
         if (delta <= 0.0) {
             return false;
@@ -62,10 +68,10 @@ final class EndTransferState {
         if (progress == null || progress.appliedRatio <= 0.0) {
             return false;
         }
-        roundHealthContribution = subtract(roundHealthContribution, progress.roundHealthBonus * progress.appliedRatio);
-        permanentHealthBonus = subtract(permanentHealthBonus, progress.permanentHealthBonus * progress.appliedRatio);
-        roundDamageContribution = subtract(roundDamageContribution, progress.roundDamageBonus * progress.appliedRatio);
-        permanentDamageBonus = subtract(permanentDamageBonus, progress.permanentDamageBonus * progress.appliedRatio);
+        roundHealthContribution = subtract(roundHealthContribution, progress.roundHealthBonus, progress.appliedRatio);
+        permanentHealthBonus = subtract(permanentHealthBonus, progress.permanentHealthBonus, progress.appliedRatio);
+        roundDamageContribution = subtract(roundDamageContribution, progress.roundDamageBonus, progress.appliedRatio);
+        permanentDamageBonus = subtract(permanentDamageBonus, progress.permanentDamageBonus, progress.appliedRatio);
         progress.appliedRatio = 0.0;
         return true;
     }
@@ -93,10 +99,10 @@ final class EndTransferState {
         double committedRoundDamage = roundDamageContribution;
         double committedPermanentDamage = permanentDamageBonus;
         for (Progress progress : progressByTower.values()) {
-            committedRoundHealth = subtract(committedRoundHealth, progress.roundHealthBonus * progress.appliedRatio);
-            committedPermanentHealth = subtract(committedPermanentHealth, progress.permanentHealthBonus * progress.appliedRatio);
-            committedRoundDamage = subtract(committedRoundDamage, progress.roundDamageBonus * progress.appliedRatio);
-            committedPermanentDamage = subtract(committedPermanentDamage, progress.permanentDamageBonus * progress.appliedRatio);
+            committedRoundHealth = subtract(committedRoundHealth, progress.roundHealthBonus, progress.appliedRatio);
+            committedPermanentHealth = subtract(committedPermanentHealth, progress.permanentHealthBonus, progress.appliedRatio);
+            committedRoundDamage = subtract(committedRoundDamage, progress.roundDamageBonus, progress.appliedRatio);
+            committedPermanentDamage = subtract(committedPermanentDamage, progress.permanentDamageBonus, progress.appliedRatio);
         }
         return new EndTransferSnapshot(
                 stacks,
@@ -107,8 +113,10 @@ final class EndTransferState {
         );
     }
 
-    private static double subtract(double value, double amount) {
-        return Math.max(0.0, value - amount);
+    private static double subtract(double value, double gain, double ratio) {
+        if (!CombatRuntime.enabled()) return Math.max(0.0, value - gain * ratio);
+        return CombatRuntime.decide(CombatRule.END_ROLLBACK, () -> Math.max(0.0, value - gain * ratio),
+                value, gain, ratio);
     }
 
     static final class Progress {

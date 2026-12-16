@@ -1,5 +1,8 @@
 package kim.biryeong.semiontd.tower.developer;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
+
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.tower.TowerType;
 
@@ -161,13 +164,18 @@ public final class DeveloperBalance {
 
     /** Highest patch milestone reached by this many active patches in one category. */
     public static int patchMilestone(int activeCount) {
-        if (activeCount >= patchMilestoneThreshold(3)) {
-            return 3;
-        }
-        if (activeCount >= patchMilestoneThreshold(2)) {
-            return 2;
-        }
-        return activeCount >= patchMilestoneThreshold(1) ? 1 : 0;
+        int first = patchMilestoneThreshold(1);
+        int second = patchMilestoneThreshold(2);
+        int third = patchMilestoneThreshold(3);
+        if (!CombatRuntime.enabled()) return milestone(activeCount, first, second, third);
+        return (int) CombatRuntime.decide(CombatRule.DEV_MILESTONE,
+                () -> milestone(activeCount, first, second, third), activeCount, first, second, third);
+    }
+
+    private static int milestone(int n, int first, int second, int third) {
+        if (n >= third) return 3;
+        if (n >= second) return 2;
+        return n >= first ? 1 : 0;
     }
 
     public static int patchMilestoneThreshold(int milestone) {

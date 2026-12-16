@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.end;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -204,6 +206,12 @@ public final class EndTower extends EntityBackedTower {
         return previewHatchedMaxHealth(transfers.progressionSnapshot());
     }
 
+    public double previewHatchedMaxHealthWithBonuses() {
+        return isCoreTower() && frozenCombat == null
+                ? previewEvolutionMaxHealth(transfers.progressionSnapshot())
+                : currentMaxHealth();
+    }
+
     public double previewHatchedAttackDamage() {
         if (frozenCombat != null) {return frozenCombat.attackDamage();}
         return type().damage() + progressionStats().totalDamageBonus();
@@ -259,15 +267,17 @@ public final class EndTower extends EntityBackedTower {
     @Override
     public double modifyIncomingDamage(SemionTowerEntity towerEntity, DamageSource damageSource, double damageAmount) {
         if (EndTowers.isShulkerLine(type())) {
-            return damageAmount * Math.max(0.0, 1.0 - combat.shulkerDamageReduction(type()));
+            return reduced(damageAmount, combat.shulkerDamageReduction(type()));
         }
         if (!isCoreTower() || !state().hatched()) {
             return damageAmount;
         }
-        return damageAmount * Math.max(
-                0.0,
-                1.0 - combat.damageReduction(transfers.progressionSnapshot().stacks())
-        );
+        return reduced(damageAmount, combat.damageReduction(transfers.progressionSnapshot().stacks()));
+    }
+
+    private static double reduced(double hit, double reduction) {
+        if (!CombatRuntime.enabled()) return hit * Math.max(0.0, 1.0 - reduction);
+        return CombatRuntime.decide(CombatRule.END_ARMOR, () -> hit * Math.max(0.0, 1.0 - reduction), hit, reduction);
     }
 
     @Override
@@ -406,7 +416,7 @@ public final class EndTower extends EntityBackedTower {
                 maxHealth(),
                 previewHatchedMaxHealth(progression)
         );
-        return applyTraitMaxHealth(projectedBaseMaxHealth);
+        return applyAugmentMaxHealth(applyTraitMaxHealth(projectedBaseMaxHealth));
     }
 
     private double previewHatchedMaxHealth(EndTransferSnapshot progression) {
@@ -442,6 +452,14 @@ public final class EndTower extends EntityBackedTower {
     }
 
     record FrozenCombat(double maxHealth, double attackDamage, double range, int intervalTicks) {}
+
+    EndTransferSnapshot waveProgression() {
+        return transfers.progressionSnapshot();
+    }
+
+    FrozenCombat frozenCombat() {
+        return frozenCombat;
+    }
 
     private EndTransferStats progressionStats() {
         return transfers.progressionSnapshot().resolve(

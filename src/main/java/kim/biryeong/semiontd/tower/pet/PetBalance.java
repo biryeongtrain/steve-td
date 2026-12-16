@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd.tower.pet;
 
+import kim.biryeong.semiontd.combat.CombatRule;
+import kim.biryeong.semiontd.combat.CombatRuntime;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.tower.TowerType;
 
@@ -87,7 +89,9 @@ public final class PetBalance {
         }
         double base = Math.max(0.0, ability(ownerType, KEY_BOND_GRANT_BASE, 0.0));
         double exponent = Math.max(0.0, ability(ownerType, KEY_BOND_GRANT_EXPONENT, 1.0));
-        return base / Math.pow(companions, exponent);
+        double divisor = Math.pow(companions, exponent);
+        if (!CombatRuntime.enabled() || base == 0 || !Double.isFinite(divisor)) return base / divisor;
+        return CombatRuntime.decide(CombatRule.PET_GRANT, () -> base / divisor, base, divisor);
     }
 
     /** Bond granted by the between-round walk; empty yard tiles make the walk worth more. */
@@ -97,12 +101,15 @@ public final class PetBalance {
         }
         double flat = Math.max(0.0, ability(ownerType, KEY_WALK_BOND_FLAT, 0.0));
         if (flat > 0.0) {
-            return flat;
+            return CombatRuntime.enabled()
+                    ? CombatRuntime.decide(CombatRule.PET_WALK, () -> flat, 0, 0, flat, companions) : flat;
         }
         double base = Math.max(0.0, ability(ownerType, KEY_WALK_BOND_BASE, 0.0));
         double perTile = Math.max(0.0, ability(ownerType, KEY_WALK_BOND_PER_EMPTY_TILE, 0.0));
         int emptyTiles = Math.max(0, YARD_TILES - Math.max(0, companions));
-        return base + perTile * emptyTiles;
+        if (!CombatRuntime.enabled()) return base + perTile * emptyTiles;
+        return CombatRuntime.decide(CombatRule.PET_WALK, () -> base + perTile * emptyTiles,
+                base, perTile, flat, companions);
     }
 
     public static double bondCap(TowerType companionType, TowerType ownerType) {
@@ -118,11 +125,16 @@ public final class PetBalance {
     }
 
     public static double attackMultiplier(double bond) {
-        return 1.0 + Math.max(0.0, bond) * bondAttackPerPoint();
+        return growth(bond, bondAttackPerPoint());
     }
 
     public static double healthMultiplier(double bond) {
-        return 1.0 + Math.max(0.0, bond) * bondHealthPerPoint();
+        return growth(bond, bondHealthPerPoint());
+    }
+
+    private static double growth(double bond, double perPoint) {
+        if (!CombatRuntime.enabled()) return 1.0 + Math.max(0.0, bond) * perPoint;
+        return CombatRuntime.decide(CombatRule.PET_GROWTH, () -> 1.0 + Math.max(0.0, bond) * perPoint, bond, perPoint);
     }
 
     /**
@@ -131,13 +143,17 @@ public final class PetBalance {
      *                 keeps paying, and the lane's tower slots are the only limit.
      */
     public static double packBonus(TowerType dogType, int packSize) {
-        int mates = Math.max(0, packSize - 1);
-        return mates * Math.max(0.0, ability(dogType, KEY_PACK_DAMAGE_PER_MATE, 0.0));
+        return pack(packSize, ability(dogType, KEY_PACK_DAMAGE_PER_MATE, 0.0));
     }
 
     public static double packHealthBonus(TowerType dogType, int packSize) {
+        return pack(packSize, ability(dogType, KEY_PACK_HEALTH_PER_MATE, 0.0));
+    }
+
+    private static double pack(int packSize, double perMate) {
         int mates = Math.max(0, packSize - 1);
-        return mates * Math.max(0.0, ability(dogType, KEY_PACK_HEALTH_PER_MATE, 0.0));
+        if (!CombatRuntime.enabled()) return mates * Math.max(0.0, perMate);
+        return CombatRuntime.decide(CombatRule.PET_PACK, () -> mates * Math.max(0.0, perMate), packSize, perMate);
     }
 
     public static double adultDamageReduction(TowerType dogType) {

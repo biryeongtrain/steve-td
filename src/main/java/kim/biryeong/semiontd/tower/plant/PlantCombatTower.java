@@ -97,7 +97,7 @@ public class PlantCombatTower extends ProductionTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity source, SemionMonsterEntity target, double damage) {
-        return super.modifyAttackDamage(source, target, damage) * (1.0 + PlantAugments.worldTreeBonus(this));
+        return PlantCombat.boost(super.modifyAttackDamage(source, target, damage), PlantAugments.worldTreeBonus(this));
     }
 
     // ------------------------------------------------------------------
@@ -111,13 +111,12 @@ public class PlantCombatTower extends ProductionTower {
             return 0.0;
         }
         double cap = global("bloomDamageCap");
-        double bonus = PlantSoilStates.count(ownerPlayer(), soil) * global("bloomDamagePerTile");
-        return Math.max(0.0, Math.min(cap, bonus));
+        return PlantCombat.growth(PlantSoilStates.count(ownerPlayer(), soil), global("bloomDamagePerTile"), cap);
     }
 
     @Override
     public double modifyOutgoingDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        return damageAmount * (1.0 + bloomBonus() + damageGrowthBonus()) * rollCritMultiplier(towerEntity);
+        return PlantCombat.outgoing(damageAmount, bloomBonus(), damageGrowthBonus(), rollCritMultiplier(towerEntity));
     }
 
     /**
@@ -131,12 +130,13 @@ public class PlantCombatTower extends ProductionTower {
         }
         RandomSource random = towerEntity.getRandom();
         double superChance = ability("superCritChance");
-        if (superChance > 0.0 && random.nextDouble() < superChance) {
-            return Math.max(1.0, ability("superCritMultiplier"));
+        if (superChance > 0.0) {
+            double roll = random.nextDouble();
+            if (roll < superChance) return PlantCombat.crit(roll, superChance, ability("superCritMultiplier"));
         }
         double critChance = ability("critChance");
-        if (critChance > 0.0 && random.nextDouble() < critChance) {
-            return Math.max(1.0, ability("critMultiplier"));
+        if (critChance > 0.0) {
+            return PlantCombat.crit(random.nextDouble(), critChance, ability("critMultiplier"));
         }
         return 1.0;
     }
@@ -149,7 +149,7 @@ public class PlantCombatTower extends ProductionTower {
             return 0.0;
         }
         double cap = scaled(PlantSoil.PODZOL, "damageGrowthCap");
-        return Math.max(0.0, Math.min(cap, growthRounds() * scaled(PlantSoil.PODZOL, "damageGrowthPerRound")));
+        return PlantCombat.growth(growthRounds(), scaled(PlantSoil.PODZOL, "damageGrowthPerRound"), cap);
     }
 
     // ------------------------------------------------------------------
@@ -170,7 +170,7 @@ public class PlantCombatTower extends ProductionTower {
             return baseIntervalTicks;
         }
         double bonus = Math.max(0.0, scaled(PlantSoil.PODZOL, "attackSpeedBonus"));
-        return Math.max(minimumAttackIntervalTicks(), (int) Math.ceil(baseIntervalTicks / (1.0 + bonus)));
+        return PlantCombat.interval(baseIntervalTicks, bonus, minimumAttackIntervalTicks());
     }
 
     // ------------------------------------------------------------------
@@ -215,7 +215,7 @@ public class PlantCombatTower extends ProductionTower {
             return 0.0;
         }
         double cap = scaled(PlantSoil.MEADOW, "maxHealthGrowthCap");
-        return Math.max(0.0, Math.min(cap, growthRounds() * scaled(PlantSoil.MEADOW, "maxHealthGrowthPerRound")));
+        return PlantCombat.growth(growthRounds(), scaled(PlantSoil.MEADOW, "maxHealthGrowthPerRound"), cap);
     }
 
     // ------------------------------------------------------------------
@@ -324,7 +324,7 @@ public class PlantCombatTower extends ProductionTower {
             return 0.0;
         }
         double missing = monster.runtimeMonster().maxHealth() - monster.runtimeMonster().health();
-        return missing <= 0.0 ? 0.0 : missing * ratio;
+        return PlantCombat.missing(missing, ratio);
     }
 
     /**
@@ -407,7 +407,7 @@ public class PlantCombatTower extends ProductionTower {
             return;
         }
         // 사암 계열은 스스로 공격하지 않습니다. 공격력은 전부 반사 피해에 얹힙니다.
-        double reflect = damageAmount * scaled(PlantSoil.DESERT, "thornReflectRatio") + type().damage();
+        double reflect = PlantCombat.thorn(damageAmount, scaled(PlantSoil.DESERT, "thornReflectRatio"), type().damage());
         if (reflect <= 0.0) {
             return;
         }
@@ -512,7 +512,7 @@ public class PlantCombatTower extends ProductionTower {
      */
     private boolean heal(AreaTowerTarget target, double percent) {
         Tower healed = target.tower();
-        double amount = healed.currentMaxHealth() * percent;
+        double amount = PlantCombat.scale(healed.currentMaxHealth(), percent);
         if (amount <= 0.0) {
             return false;
         }
@@ -525,7 +525,7 @@ public class PlantCombatTower extends ProductionTower {
         Long lastHealedTick = healed.getDataOrDefault(LAST_MEADOW_HEAL_TICK, null);
         boolean overlapping = lastHealedTick != null && now - lastHealedTick < window;
         if (overlapping) {
-            amount *= Math.max(0.0, 1.0 - global("meadowHealOverlapReduction"));
+            amount = PlantCombat.overlap(amount, global("meadowHealOverlapReduction"));
         }
         if (amount <= 0.0 || !healTarget(entity, amount)) {
             return false;

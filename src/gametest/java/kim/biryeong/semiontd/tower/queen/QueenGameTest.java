@@ -59,6 +59,19 @@ public final class QueenGameTest {
             for (Tower tower : List.of(queen, card, joker)) lane.addTower(tower);
             var target = spawnTarget(context, lane, Vec3.atCenterOf(context.absolutePos(new BlockPos(5, 2, 2))),
                     "queen-conversion").entity();
+            var bodies = List.of(queen, card, joker);
+            var health = bodies.stream().map(Tower::currentMaxHealth).toList();
+            var intervals = bodies.stream().map(tower -> towerEntity(context, tower).attackIntervalTicks()).toList();
+            lane.assignAugmentSnapshot(new AugmentSnapshot(AugmentConfig.defaults(), List.of(
+                    new PlayerAugmentState.Selection(5, AugmentRarity.PRISMATIC, "wartime_economy",
+                            PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none()))));
+            for (int i = 0; i < bodies.size(); i++) {
+                Tower tower = bodies.get(i);
+                requireClose(health.get(i) * 1.40, tower.currentMaxHealth(), "Wartime Economy must boost Queen health.");
+                require(towerEntity(context, tower).attackIntervalTicks() == (int) Math.ceil(intervals.get(i) / 1.455),
+                        "Wartime Economy damage must convert to Queen attack speed once.");
+            }
+            lane.assignAugmentSnapshot(AugmentSnapshot.none());
             var source = net.minecraft.resources.Identifier.fromNamespaceAndPath("semion-td", "queen_conversion_test");
             for (Tower tower : List.of(queen, card, joker)) {
                 SemionTowerEntity entity = towerEntity(context, tower);
@@ -146,6 +159,52 @@ public final class QueenGameTest {
         }
     }
 
+    @GameTest(structure = "semion-td-gametest:combat_arena")
+    public void giantExecutesShrunkenEnemiesAcrossTheSpawnFootprintOnlyAtArrival(GameTestHelper context) {
+        UUID owner = UUID.randomUUID();
+        BlockPos origin = context.absolutePos(new BlockPos(6, 2, 4));
+        Vec3 spawn = Vec3.atCenterOf(origin);
+        LaneRegionLayout layout = new LaneRegionLayout(1, spawn,
+                BlockBounds.of(origin.offset(-5, 0, -2), origin.offset(5, 0, 2)),
+                List.of(spawn.add(0, 0, 8)), spawn.add(0, 0, 10),
+                BlockBounds.of(origin.offset(-6, -1, -4), origin.offset(7, 4, 10)),
+                List.of(GridPosition.from(origin.offset(0, 0, 9))));
+        PlayerLane lane = new PlayerLane(TeamId.RED, 1, owner, context.getLevel(), layout);
+        TeamLaneGroup group = new TeamLaneGroup(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));
+        group.addLane(lane);
+        QueenStates.begin(owner, group);
+        prepareFloor(context);
+        try {
+            GridPosition position = GridPosition.from(origin.offset(-3, 0, 7));
+            QueenTower queen = new QueenTower(QueenTowers.QUEEN, owner, TeamId.RED, 1, position, position);
+            lane.addTower(queen);
+            QueenStates.PlayerState state = QueenStates.state(owner);
+            require(QueenGiantRunner.dispatch(queen, lane, state), "The giant must dispatch.");
+            QueenGiantRunner runner = state.runner();
+            var left = spawnTarget(context, lane, spawn.add(-5, 0, -2), "queen-left-corner");
+            var right = spawnTarget(context, lane, spawn.add(5, 0, 2), "queen-right-corner");
+            var outside = spawnTarget(context, lane, spawn.add(5, 0, -3), "queen-outside-spawn");
+            var alongPath = spawnTarget(context, lane, spawn.add(5, 0, 6), "queen-beside-route");
+            var fullSize = spawnTarget(context, lane, spawn.add(5, 0, -2), "queen-unshrunk");
+            for (var target : List.of(left, right, outside, alongPath, fullSize)) {
+                target.runtime().syncHealth(4);
+                target.entity().setHealth(4);
+                if (target != fullSize) QueenShrink.apply(target.entity(), 15);
+            }
+            for (int tick = 0; tick < 100 && runner.active(); tick++) {
+                require(left.runtime().isAlive() && right.runtime().isAlive(), "Only arrival covers the spawn corners.");
+                runner.tick(queen, lane, state);
+            }
+            require(!left.runtime().isAlive() && !right.runtime().isAlive(), "Both outer spawn cells must be covered.");
+            require(outside.runtime().isAlive() && alongPath.runtime().isAlive(), "Do not widen the rest of the route.");
+            require(fullSize.runtime().isAlive(), "Spawn coverage must still require shrink.");
+            context.succeed();
+        } finally {
+            group.closeRuntime();
+            QueenStates.clear(owner);
+        }
+    }
+
     @GameTest
     public void returningGiantRechecksPreviouslyContactedEnemyAndTransfersExecutionShrink(GameTestHelper context) {
         UUID owner = UUID.nameUUIDFromBytes("queen-augment-giant".getBytes(StandardCharsets.UTF_8));
@@ -197,7 +256,7 @@ public final class QueenGameTest {
         return new PlayerLane(TeamId.RED, 1, owner, context.getLevel(), layout);
     }
 
-    @GameTest(maxTicks = 120)
+    @GameTest(maxTicks = 120, structure = "semion-td-gametest:combat_arena")
     public void shrinkPreservesHealthAndGiantExecutesContactedEnemy(GameTestHelper context) {
         var previousBalance = kim.biryeong.semiontd.config.TowerBalanceRuntime.current();
         kim.biryeong.semiontd.tower.ProductionTowerCatalogs.reloadBuiltIns(
@@ -398,6 +457,11 @@ public final class QueenGameTest {
             float expectedFinalYaw = (float) Math.toDegrees(Math.atan2(-finalDirection.x, finalDirection.z));
             require(angleDifference(state.runner().yaw(), expectedFinalYaw) < 0.1,
                     "Final-defense Giants must face back along lane 5.");
+            var edge = spawnTarget(context, finalDefenseLane, finalDefenseLane.laneLayout().spawn().add(-5, 0, -1),
+                    "queen-final-defense-edge");
+            edge.runtime().syncHealth(4);
+            edge.entity().setHealth(4);
+            QueenShrink.apply(edge.entity(), 15);
             Vec3 lastRunnerPosition = state.runner().position();
             for (int tick = 0; tick < 200 && state.runnerActive(); tick++) {
                 lastRunnerPosition = state.runner().position();
@@ -407,6 +471,7 @@ public final class QueenGameTest {
             require(lastRunnerPosition.distanceTo(finalDefenseLane.laneLayout().spawn())
                             <= QueenBalance.giantSpeed() + 0.01,
                     "The final-defense Giant must run to the end of lane 5.");
+            require(!edge.runtime().isAlive(), "Final defense must use the shared lane's asymmetric spawn area.");
             require(group.boss().isAlive(), "The final-defense Giant must not kill its own team's boss.");
             requireClose(teamBossHealth, group.boss().health(),
                     "The final-defense Giant must not damage its own team's boss.");
@@ -624,7 +689,7 @@ public final class QueenGameTest {
     }
 
     private static SpawnedTarget spawnTarget(GameTestHelper context, PlayerLane lane, Vec3 position, String id) {
-        Monster runtime = new Monster(id, TeamId.RED, 1, Optional.empty(), Optional.empty(),
+        Monster runtime = new Monster(id, TeamId.RED, lane.laneId(), Optional.empty(), Optional.empty(),
                 100.0, 0.0, 20.0, AttackKind.MELEE, "minecraft:zombie", 5L);
         SemionMonsterEntity entity = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
         entity.configureFrom(runtime, lane.laneLayout());
@@ -674,7 +739,7 @@ public final class QueenGameTest {
         LaneRegionLayout layout = new LaneRegionLayout(
                 5,
                 spawn,
-                BlockBounds.of(BlockPos.containing(spawn), BlockPos.containing(spawn)),
+                BlockBounds.of(BlockPos.containing(spawn).offset(-5, 0, -1), BlockPos.containing(spawn)),
                 List.of(
                         Vec3.atCenterOf(context.absolutePos(new BlockPos(13, 2, 7))),
                         Vec3.atCenterOf(context.absolutePos(new BlockPos(13, 2, 10)))
