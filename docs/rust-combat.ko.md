@@ -353,6 +353,8 @@ LIB="$PWD/combat-engine/target/release/libsemion_combat.dylib"
 
 서버에서 설정 파일만으로 실행하는 경우에도 라이브러리는 별도 파일이다. 기동 검증은 `scripts/combat-netty/run.py`에 `--from-config`를 추가해서 재현한다. Java 대조군에는 설정과 라이브러리를 넣지 않는다. 직접 적용 실행은 전투 관련 JVM 옵션 없이 진행하며 추가 대조 실행에만 `-Dsemion.combat.verifyDirect=true`를 준다.
 
+2026-12-16 설정 지원 빌드로 macOS arm64의 별도 Fabric 서버에서 `--from-config --ticks 240 --counts 1 4 8 --modes direct java shadow native`를 실행했다. Java 대조군은 첫 기동 때 `java` 설정을 생성했다. 세 비교 실행에서 대조한 총 2,160틱의 체력, 피해량, 처치 수와 틱별 상태가 모두 일치했다.
+
 ### 실패 시 Java 복귀 확인
 
 `scripts/combat-check/fallback.py`는 서버를 실행하지 않고 별도 JVM 여섯 개를 사용한다. `--server`에는 테스트에 사용한 Fabric 26.3 설치 폴더를 지정한다. 기동 과정에서 생성한 `.fabric/processedMods`와 Minecraft 클래스가 필요하다. 이전 라이브러리도 현재 머신에서 로드할 수 있고 ABI 버전만 달라야 한다.
@@ -390,7 +392,7 @@ Windows 패키지에는 26.3 JAR, x64 DLL, 독립 시뮬레이터 EXE, 카탈로
 
 - DLL과 EXE는 Rust 1.100.1의 `x86_64-pc-windows-gnu` 타깃과 Zig 0.14.1의 MinGW 링커로 교차 빌드했다. 두 파일의 PE 형식과 의존성, DLL 내보내기 7개를 확인했다.
 - Windows DLL의 일부 순수 계산을 x64 에뮬레이터에서 실행했다. ABI 39, 설계도 512행을 포함한 피해·파견·상태 등 1,666행, 보스의 행동 결정 128회, 표적 정책 22종 × 32회가 macOS arm64 Rust 결과와 일치했다. `build/combat-engine/v39-windows-check.json`에 검사한 파일의 해시와 범위를 기록했다.
-- `scripts/combat-check/CombatSmoke.java`는 배포 JAR 안의 Java FFM 코드를 사용한다. macOS에서 실제 호출을 확인했다. Windows에서의 JVM 로드, 운영체제의 라이브러리 초기화, 전용 서버 구동과 EXE 실행은 미검증이다.
+- 2026-12-16에 `scripts/combat-check/CombatSmoke.java`로 macOS와 Windows x64에서 배포 JAR의 Java FFM 호출을 확인했다. Windows Java 25.0.3에서는 추가 JVM 옵션 없이 ABI 39 DLL을 불러왔다. 네이티브 접근 경고가 한 번 표시됐고 7개 함수와 경기 두 틱 검사를 통과했다. Windows에서 전용 서버와 시뮬레이터 EXE는 실행하지 않았다.
 
 ## 전체 경기와 카탈로그 재현
 
@@ -970,4 +972,4 @@ Native 모드에서 JUnit 1,535개와 서버 GameTest 752개, Shadow에서 연�
 - 전용 서버에서 대조한 일반전, 증강 세 번, 마왕전과 카탈로그 입력 외에 다른 시드·배치·아이템 조합에서도 승패와 정산까지 일치하는지 더 확인할 수 있다.
 - 시뮬레이터의 이동은 평지에서 장애물이 없는 경로를 가정한다. 지형과 실제 길 찾기는 Fabric에서 관리한다.
 - 전용 부하 테스트의 측정값과 실접속자 환경의 패킷 전송·렌더링 지표를 분리한다. 무작위 AI 차이와 JVM 준비 시간을 고려해 비교할 때는 여러 회차를 실행한다.
-- 일반 경기의 전투 전체 전환 및 운영 서버 설치는 진행하지 않았다.
+- Windows 서버 디렉터리에 JAR과 DLL을 설치하고 두 파일의 해시와 연동을 확인했다. 서버를 시작한 뒤 일반 경기에서 적용 여부를 확인하는 단계는 남아 있다.
