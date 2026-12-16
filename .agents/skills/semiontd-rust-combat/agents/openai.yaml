@@ -1,0 +1,4 @@
+interface:
+  display_name: "Semion TD Rust 전투 엔진"
+  short_description: "타워·증강 판정을 Rust와 Java에 연동하고 전투 결과 동등성 검증"
+  default_prompt: "$semiontd-rust-combat 스킬로 타워 전투 규칙을 Rust에 연동하고 Java와 판정이 같은지 검증해 줘."

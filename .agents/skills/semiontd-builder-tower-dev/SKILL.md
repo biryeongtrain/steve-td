@@ -46,6 +46,8 @@ Follow the relevant path end to end:
 
 Inspect every caller before changing a shared hook or service.
 
+For a new combat calculation or a change to a rule shared with Rust, use [Semion TD Rust combat](../semiontd-rust-combat/SKILL.md). Trace the server call through `CombatRuntime` before adding a rule. When only a balance value changes, check whether the existing rule already receives the resolved value. Check independent simulator coverage separately when the request includes it.
+
 ### 3. Choose the closest complete sibling
 
 Compare at least one simple family and one family with similar state, targeting, support, or resource behavior. Copy structure, not stale values. Reuse current helpers for damage, timed effects, area effects, VFX, descriptions, state transfer, and config merging.

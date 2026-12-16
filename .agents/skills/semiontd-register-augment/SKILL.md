@@ -44,6 +44,8 @@ card("J03-G2", "undead_towers", "g2", "두번째 기회", GOLD,
 
 ## 2. 실제 효과와 설정 연결
 
+전투 수식이나 대상 판정이 바뀌면 [Rust 전투 스킬](../semiontd-rust-combat/SKILL.md)을 함께 사용한다. `AugmentCombat`에서 웨이브 시작에 저장한 값과 공격 시점에 읽는 값을 구분하고, 기존 `CombatRule`에 새 조건과 수치가 전달되는지 확인한다. 후보·카드 문구만 바뀌면 아래 등록과 표시 검증을 따른다.
+
 - **발동 지점에 효과를 구현한다.** 삼각진은 `AugmentCombat.startWave()`에서 `snapshot.has("triangle_formation")`과 주변 타워 수를 확인하고 `damageBonus()`와 `incomingDamage()`에 반영한다. 두번째 기회는 `tower/undead/UndeadAugments.SECOND_CHANCE`를 따라 사망, 부활 대기, 라운드 종료 정리를 확인한다.
 - 즉시 보상은 `AugmentService.commitSelection()`에서 호출하는 `AugmentEconomyService.onSelected()` 등 담당 서비스에 연결한다. 재설정·미리보기·중복 클릭으로 두 번 지급되지 않게 한다. 타워 제공형은 `tower/augment/AugmentTowers`의 ID 연결과 `AugmentTowerService.canSelect()`, 실제 배치 처리를 함께 확인한다.
 - 대상을 지정하면 `targetCount()`, `eligibleTargets()`, `validChoice()`와 재지정·판매 시 처리를 확인한다. 모드를 고르면 `modes()`와 `modeName()`을 연결한다. 돌격·엄호처럼 별도 카드로 나누면 `AugmentCatalog.STANCES`와 `splitStances()`를 따른다. 표시 ID는 각자 유지하고 수치는 `effectId()`로 공유하며 `fixedMode()`로 모드를 읽는다.

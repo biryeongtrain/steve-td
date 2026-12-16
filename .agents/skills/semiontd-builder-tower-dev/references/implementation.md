@@ -1,6 +1,6 @@
 # SemionTD Builder and Tower Implementation Reference
 
-This reference describes the current SemionTD builder/job and production-tower architecture for Minecraft 1.21.8, Fabric, and Java 21. Re-read the named symbols before changing them; paths and signatures can move.
+This reference covers SemionTD builders, jobs, and production towers on Fabric. Re-read the named symbols before changing them because paths and signatures can move.
 
 ## Contents
 
@@ -58,7 +58,7 @@ test -d src/main/java/kim/biryeong/semiontd
 test -f gradle.properties
 ```
 
-Read `AGENTS.md` and inherited instructions. The current project targets Minecraft 1.21.8 and Java 21, but use the checked-out `gradle.properties` and build files as authority.
+Read `AGENTS.md` and inherited instructions. On the 26.3 branch, use Java 25 for the server and its FFM bridge. Check `gradle.properties` and `build.gradle` for the target versions in your checkout.
 
 If `.codegraph/` exists, check its status before relying on it. Refresh only if allowed and actually stale. Ask CodeGraph narrow questions about builder registration, catalog flow, combat hooks, balance resolution, and test coverage; inspect the resulting source directly.
 
@@ -212,6 +212,8 @@ Consequences:
 - tests must verify retained state, statistics, sell value/economy, and position where relevant.
 
 ## 5. Runtime state, combat, and targeting
+
+For paired Java and Rust calculations, see [the combat engine workflow](../../semiontd-rust-combat/SKILL.md). Keep server lifecycle callbacks and state application in the Java hooks below.
 
 ### Choose the narrowest base class
 
