@@ -12,21 +12,30 @@ import org.slf4j.LoggerFactory;
 public final class CombatRuntime {
     private static final Logger LOG = LoggerFactory.getLogger("SemionCombat");
     private static final ThreadLocal<CombatBatch> CURRENT = new ThreadLocal<>();
-    private static final String MODE = System.getProperty("semion.combat.mode", "java");
-    private static final boolean ENABLED = !"java".equals(MODE);
 
     private CombatRuntime() {
     }
 
     public static void start() {
-        if (!ENABLED || CURRENT.get() != null) return;
+        start("java", Path.of(""));
+    }
+
+    static Path libraryPath(Path gameDir, String override) {
+        if (override != null) return Path.of(override);
+        return gameDir.toAbsolutePath().resolve("combat").resolve(System.mapLibraryName("semion_combat")).normalize();
+    }
+
+    public static void start(String configuredMode, Path gameDir) {
+        if (CURRENT.get() != null) return;
+        String mode = System.getProperty("semion.combat.mode", configuredMode);
+        if ("java".equals(mode)) return;
         try {
-            if (!MODE.equals("shadow") && !MODE.equals("native")) {
-                throw new IllegalArgumentException("Unknown semion.combat.mode " + MODE);
+            if (!"shadow".equals(mode) && !"native".equals(mode)) {
+                throw new IllegalArgumentException("Unknown semion.combat.mode " + mode);
             }
-            Path path = Path.of(System.getProperty("semion.combat.library", ""));
-            CURRENT.set(new CombatBatch(new CombatLibrary(path), MODE.equals("native")));
-            LOG.info("Combat mode={} library={}", MODE, path);
+            Path path = libraryPath(gameDir, System.getProperty("semion.combat.library"));
+            CURRENT.set(new CombatBatch(new CombatLibrary(path), mode.equals("native")));
+            LOG.info("Combat mode={} library={}", mode, path);
         } catch (Throwable error) {
             if (error instanceof VirtualMachineError fatal) throw fatal;
             if (Boolean.getBoolean("semion.combat.required")) {
@@ -49,7 +58,7 @@ public final class CombatRuntime {
     }
 
     public static boolean enabled() {
-        return ENABLED && CURRENT.get() != null;
+        return CURRENT.get() != null;
     }
 
     public static SurvivalBatch survival(java.util.List<kim.biryeong.semiontd.entity.monster.Monster> monsters,
@@ -92,7 +101,7 @@ public final class CombatRuntime {
 
     public static Metrics metrics() {
         CombatBatch batch = CURRENT.get();
-        return batch == null ? new Metrics("java", 0, 0) : batch.metrics(MODE);
+        return batch == null ? new Metrics("java", 0, 0) : batch.metrics();
     }
 
     public static void finishTick() {

@@ -64,8 +64,8 @@ final class CombatBatch implements AutoCloseable {
         return survival;
     }
 
-    CombatRuntime.Metrics metrics(String mode) {
-        return new CombatRuntime.Metrics(mode, batches, nanos);
+    CombatRuntime.Metrics metrics() {
+        return new CombatRuntime.Metrics(verified == null ? "shadow" : "native", batches, nanos);
     }
 
     void recordCall(long duration) {

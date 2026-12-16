@@ -1,7 +1,7 @@
 Semion TD 26.3  |  macOS arm64  |  Java 25  |  전투 ABI 39
 
 Apple Silicon용 전투 모듈입니다. 기존 Fabric 26.3 서버와 Polymer 등 원래 의존성이 필요합니다.
-기본 전투 모드는 Java입니다. 이 폴더 전체를 mods 안에 넣지 마세요.
+기존 서버에 설치할 때는 아래 2번의 파일 세 개만 사용합니다. 이 폴더 전체를 mods에 넣지 마세요.
 
 1. 점검
 
@@ -13,17 +13,21 @@ shasum -a 256 -c SHA256SUMS
 JDK 25 arm64에서 일곱 네이티브 함수, 설계도 복합 피해, 두 틱의 경기 진행을 검사합니다.
 서버는 기동하지 않습니다. checks 폴더는 이 검사에만 필요합니다.
 
-2. 별도 테스트 서버에 적용
+2. 서버에서 Rust 활성화
 
-기존 서버를 백업하고 서버가 꺼진 상태에서 mods의 Semion TD JAR 한 개만 교체합니다.
-libsemion_combat.dylib는 서버 폴더 아래 combat 폴더에 둡니다.
-서버 폴더에서 실행할 때 -jar 앞에 아래 JVM 옵션을 추가합니다.
+서버를 종료하고 기존 파일을 백업합니다. 압축을 푼 폴더에서 아래 파일 세 개만 같은 상대 경로로 복사합니다.
+기존 Semion TD JAR은 교체하고 다른 모드와 설정은 유지합니다.
 
---enable-native-access=ALL-UNNAMED -Dsemion.combat.mode=shadow "-Dsemion.combat.library=$PWD/combat/libsemion_combat.dylib"
+mods/semion-td-1.0-SNAPSHOT+26.3.jar
+combat/libsemion_combat.dylib
+config/semion-td/combat_engine.json
 
-서버 로그에서 시작 시 Combat mode=shadow와 종료 시 failure=null을 확인합니다.
-검증된 계산에 Rust 결과를 사용하려면 shadow를 native로 바꿉니다.
-전투 옵션을 제거하고 서버를 다시 시작하면 Java 모드로 복귀합니다.
+동봉한 설정은 {"mode":"native"}입니다. start.sh를 기존대로 실행하고 서버 로그에서 Combat mode=native를 확인합니다.
+설정 파일을 설치하지 않으면 첫 실행 시 {"mode":"java"}를 생성합니다.
+mode를 shadow로 바꾸면 기존 Java 결과를 적용하면서 Rust와 대조합니다. java는 Rust를 끕니다.
+변경 후 서버를 다시 시작합니다. 이전 -Dsemion.combat.mode와 -Dsemion.combat.library가 있으면 그 값이 우선합니다.
+Java 25 기본 설정에서 네이티브 접근 경고가 표시될 수 있습니다. JVM에서 접근을 차단하면 Java로 복귀합니다.
+Windows DLL, macOS dylib 모두 JAR과 같은 ABI 버전을 사용하세요.
 
 3. 서버 없이 전투 시뮬레이션
 

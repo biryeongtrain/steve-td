@@ -184,7 +184,7 @@ def observe(root, processes, client_cp, port, env, mode, counts, ticks):
         print(mode, count, stage["spawned"], round(stage["damage"], 2), len(stage["wire"]), flush=True)
 
 
-def run(seed, out, mode, counts, ticks, build, seeded, match=None):
+def run(seed, out, mode, counts, ticks, build, seeded, match=None, from_config=False):
     product, library, deps, fixture, client_cp = build
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -198,12 +198,24 @@ def run(seed, out, mode, counts, ticks, build, seeded, match=None):
     env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "HOME", "TMPDIR", "LANG", "SystemRoot")
            if key in os.environ}
     env["SEMION_BALANCE_GITHUB_NOTIFICATIONS"] = "false"
-    flags = ["--enable-native-access=ALL-UNNAMED", "-Dsemion.qa.local=true", f"-Dsemion.qa.ticks={ticks}",
-             f"-Dsemion.qa.seeded={str(seeded).lower()}",
-             "-Dsemion.combat.mode=" + ("native" if mode == "direct" else mode)]
-    if library:
-        flags.extend([f"-Dsemion.combat.library={library}", "-Dsemion.combat.required=true",
-                      "-Dsemion.combat.verifyDirect=" + str(mode != "direct").lower()])
+    flags = ["-Dsemion.qa.local=true", f"-Dsemion.qa.ticks={ticks}", f"-Dsemion.qa.seeded={str(seeded).lower()}"]
+    engine = "native" if mode == "direct" else mode
+    if from_config:
+        # The Java control omits both files to exercise first-run default generation.
+        if mode != "java":
+            config = root / "config/semion-td/combat_engine.json"
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text(json.dumps({"mode": engine}), encoding="utf-8")
+            (root / "combat").mkdir()
+            shutil.copyfile(library, root / "combat" / library.name)
+        if mode == "native":
+            # The direct case uses the exact production command. This extra case checks every decision.
+            flags.append("-Dsemion.combat.verifyDirect=true")
+    else:
+        flags.extend(["--enable-native-access=ALL-UNNAMED", "-Dsemion.combat.mode=" + engine])
+        if library:
+            flags.extend([f"-Dsemion.combat.library={library}", "-Dsemion.combat.required=true",
+                          "-Dsemion.combat.verifyDirect=" + str(mode != "direct").lower()])
     if match:
         flags.append(f"-Dsemion.qa.match={match}")
     print(f"{mode} starting local fixture", flush=True)
@@ -245,6 +257,7 @@ def main():
     parser.add_argument("--lineups", type=Path, help="Use explicit builder boards instead of the single-item catalog")
     parser.add_argument("--balance", type=Path, help="Apply the same three balance JSON files before test server startup")
     parser.add_argument("--legacy", action="store_true", help="Single Java reference from a pre-engine match JAR")
+    parser.add_argument("--from-config", action="store_true", help="Start from combat_engine.json and combat/ without JVM mode, library or native-access arguments")
     parser.add_argument("--unseeded", action="store_true", help="Use the original entity UUID and random sources")
     parser.add_argument("--ticks", type=int, default=300)
     parser.add_argument("--match", choices=("standard", "milestones", "invasion", "catalog"),
@@ -260,6 +273,8 @@ def main():
             parser.error("--lineups requires --match catalog")
         from catalog_report import validate_lineups
         validate_lineups(json.loads(args.lineups.read_text()))
+    if args.from_config and args.legacy:
+        parser.error("--from-config requires the combat engine")
     if args.legacy and (not args.match or args.modes != ["java"]):
         parser.error("--legacy needs --match and --modes java")
     out, seed = args.output.resolve(), args.server.resolve()
@@ -286,6 +301,8 @@ def main():
             name = key + "_balance.json"
             shutil.copyfile(args.balance / name, balance / name)
         state["balance"] = {p.name: sha(p) for p in balance.iterdir()}
+    if args.from_config:
+        state["fromConfig"] = True
     if args.legacy:
         state["legacy"] = True
     if args.match:
@@ -299,7 +316,7 @@ def main():
         state["individual"] = True
     (out / "setup.json").write_text(json.dumps(state, indent=2))
     for mode in args.modes:
-        run(seed, out, mode, args.counts, args.ticks, build, not args.unseeded, args.match)
+        run(seed, out, mode, args.counts, args.ticks, build, not args.unseeded, args.match, args.from_config)
 
 
 if __name__ == "__main__":

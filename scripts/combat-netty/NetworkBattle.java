@@ -293,7 +293,7 @@ public final class NetworkBattle implements ModInitializer {
         if (!before.mode().equals(after.mode()) || damage <= 0 || monsters.isEmpty()) {
             throw new IllegalStateException("Lost engine or no measured combat");
         }
-        var report = new Report(after.mode(), Boolean.getBoolean("semion.combat.verifyDirect"), observers, LANES,
+        var report = new Report(after.mode(), !after.mode().equals("native") || Boolean.getBoolean("semion.combat.verifyDirect"), observers, LANES,
                 ROUND, LANES * 6, setupNs, begin, end, beginMs, System.currentTimeMillis(), elapsedCpu, after.calls() - before.calls(),
                 after.nativeNanos() - before.nativeNanos(), monsters.size(), highWater, damage, groupedDamage, kills,
                 results, ticks, sampler.samples(begin, end));

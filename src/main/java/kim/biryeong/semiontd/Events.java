@@ -1,5 +1,7 @@
 package kim.biryeong.semiontd;
 
+import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.config.SemionConfigLoader;
 import kim.biryeong.semiontd.entity.tower.vfx.TowerVfxService;
 import kim.biryeong.semiontd.cosmetic.CosmeticItemSupport;
 import kim.biryeong.semiontd.cosmetic.CosmeticService;
@@ -13,6 +15,7 @@ import kim.biryeong.semiontd.tower.demonlord.DemonLordStates;
 import kim.biryeong.semiontd.tower.frost.FrostFullOperationService;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -36,8 +39,12 @@ public final class Events {
         // 보호 서비스 뒤에 등록해야 마왕만 예외로 피해를 받고 평타를 넣을 수 있습니다.
         DemonLordService.register(gameManager);
         FrostFullOperationService.register(gameManager);
-        ServerLifecycleEvents.SERVER_STARTING.register(server -> kim.biryeong.semiontd.combat.CombatRuntime.start());
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> kim.biryeong.semiontd.combat.CombatRuntime.stop());
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            FabricLoader loader = FabricLoader.getInstance();
+            String mode = SemionConfigLoader.loadCombatMode(loader.getConfigDir().resolve(SemionTd.MOD_ID), SemionTd.LOGGER);
+            CombatRuntime.start(mode, loader.getGameDir());
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> CombatRuntime.stop());
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             gameManager.tick(server);
@@ -46,7 +53,7 @@ public final class Events {
             tipService.tick(server);
             kim.biryeong.semiontd.ui.GambleRevealService.tick(server);
             TowerVfxService.endServerTick(server);
-            kim.biryeong.semiontd.combat.CombatRuntime.finishTick();
+            CombatRuntime.finishTick();
         });
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {

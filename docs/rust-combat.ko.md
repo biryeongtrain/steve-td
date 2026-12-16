@@ -1,5 +1,23 @@
 # Semion TD Rust 전투 엔진
 
+## 서버에서 켜기
+
+기존 Fabric 26.3 서버를 종료한 뒤 백업한다. 설정 지원 패키지의 아래 파일 세 개만 같은 경로로 복사하고 기존대로 서버를 시작한다. Semion TD 모드 JAR은 한 개만 남긴다. 다른 모드와 밸런스 설정은 그대로 둔다.
+
+- `mods/semion-td-1.0-SNAPSHOT+26.3.jar`
+- Windows x64의 `combat/semion_combat.dll` 또는 macOS arm64의 `combat/libsemion_combat.dylib`
+- `config/semion-td/combat_engine.json`
+
+```json
+{
+  "mode": "native"
+}
+```
+
+설정 지원 ZIP은 위 내용을 포함한다. 설정 파일이 없는 서버에서는 첫 실행 시 `java`로 생성한다. 설정을 바꾼 뒤에는 서버를 다시 시작한다. 게임 중 밸런스 리로드로 변경되지 않는다. 시작 로그의 `Combat mode=native` 또는 `Combat mode=shadow`와 실제 라이브러리 경로를 확인한다. 파일이 잘못된 경우 원본은 보존하고 Java로 실행한다.
+
+서버 루트는 Fabric의 게임 디렉터리다. 파일명은 현재 JVM의 `System.mapLibraryName("semion_combat")`로 정한다. 서버 시작 스크립트에 이전에 추가한 `-Dsemion.combat.mode` 또는 `-Dsemion.combat.library`가 있으면 각각 설정 모드와 자동 경로보다 우선한다. 설정만 사용할 때는 두 옵션을 제거한다. [Java 25의 네이티브 접근 정책](https://docs.oracle.com/en/java/javase/25/core/restricted-methods.html)에 따라 최초 접근 시 경고가 표시될 수 있다. 네이티브 접근이 차단된 JVM에서는 관리자에게 허용 여부를 확인한다.
+
 ## 단계별 결과
 
 | 단계 | 이 저장소에서 구현한 범위 | 검증 방법 |
@@ -333,7 +351,7 @@ LIB="$PWD/combat-engine/target/release/libsemion_combat.dylib"
 
 각 모드에서 Gradle 성공, 전체 필수 GameTest 수, `Combat results` 행의 `failure=null`을 확인한다. 규칙 옆에 있는 두 수는 각각 비교 건수와 적용 건수다. 같은 경기에서 반복되는 입력이 많으므로 적용 건수를 독립 경기 수나 속도 향상으로 해석할 수 없다. `nativeNs`에는 Java의 입력 작성, 결과 대조, Minecraft 엔티티 처리, 전송 비용이 빠져 있다.
 
-별도 로컬 서버에서는 JVM 옵션 `--enable-native-access=ALL-UNNAMED -Dsemion.combat.mode=shadow -Dsemion.combat.library=/absolute/path/to/library`를 `-jar` 앞에 둔다. 라이브러리는 JAR에 포함되지 않는다. `java`로 되돌릴 때는 전투 엔진 옵션을 제거하고 다시 시작한다.
+서버에서 설정 파일만으로 실행하는 경우에도 라이브러리는 별도 파일이다. 기동 검증은 `scripts/combat-netty/run.py`에 `--from-config`를 추가해서 재현한다. Java 대조군에는 설정과 라이브러리를 넣지 않는다. 직접 적용 실행은 전투 관련 JVM 옵션 없이 진행하며 추가 대조 실행에만 `-Dsemion.combat.verifyDirect=true`를 준다.
 
 ### 실패 시 Java 복귀 확인
 
@@ -351,7 +369,7 @@ python3 -B scripts/combat-check/fallback.py --server "$TEST_FABRIC_26_3" \
 
 ### 로컬 배포 파일
 
-`build/combat-engine/SemionTD-26.3-combat-39-macOS-arm64.zip`과 `build/combat-engine/SemionTD-26.3-combat-39-Windows-x64.zip`은 기존 Fabric 설치와 함께 사용한다. 모드 JAR만 `mods`에 사용한다. 라이브러리와 검사 도구는 별도 경로에 둔다. 자동 설치나 운영 서버 재시작은 하지 않는다.
+`build/combat-engine/SemionTD-26.3-combat-39-config-macOS-arm64.zip`과 `build/combat-engine/SemionTD-26.3-combat-39-config-Windows-x64.zip`은 기존 Fabric 설치와 함께 사용한다. 모드 JAR만 `mods`에 사용한다. 라이브러리와 검사 도구는 별도 경로에 둔다. 자동 설치나 운영 서버 재시작은 하지 않는다.
 
 - macOS에서는 압축을 푼 폴더에서 `shasum -a 256 -c SHA256SUMS`, `./check-combat.sh`, `./simulate.sh --catalog-coverage`로 파일, FFM 연결 및 지원 타워를 확인한다.
 - Windows에서는 `check-combat.cmd`와 `simulate.cmd --catalog-coverage`를 사용한다. 셸 스크립트와 명령 파일은 함께 제공하는 `catalog/` 아래 `current.json`, `waves.json`, `income.json`, `villager-adv.json`을 사용한다.
@@ -362,8 +380,8 @@ python3 -B scripts/combat-check/fallback.py --server "$TEST_FABRIC_26_3" \
 ```sh
 W=build/combat-engine
 python3 -B scripts/combat-check/package.py --platform macOS-arm64 \
-    --jar "$W/v39-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" --native "$W/v39-artifacts" \
-    --catalog "$W/web_catalog" --output "$W/SemionTD-26.3-combat-39-macOS-arm64.zip"
+    --jar "$W/cfg39-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" --native "$W/cfg39-artifacts" \
+    --catalog "$W/web_catalog" --output "$W/SemionTD-26.3-combat-39-config-macOS-arm64.zip"
 ```
 
 ### Windows x64 점검

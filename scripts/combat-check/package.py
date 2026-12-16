@@ -16,12 +16,16 @@ def package(args):
     windows = args.platform == "Windows-x64"
     library, binary, ext = (("semion_combat.dll", "semion-simulator.exe", "cmd") if windows
                             else ("libsemion_combat.dylib", "semion-simulator", "sh"))
-    files = {name: (args.native / name).read_bytes() for name in (library, binary)}
+    files = {
+        "combat/" + library: (args.native / library).read_bytes(),
+        "config/semion-td/combat_engine.json": b'{\n  "mode": "native"\n}\n',
+        binary: (args.native / binary).read_bytes(),
+    }
     jar = args.jar.resolve()
     with ZipFile(jar) as mod:
         if mod.testzip() or "kim/biryeong/semiontd/combat/CombatLibrary.class" not in mod.namelist():
             raise ValueError("Expected Semion TD combat JAR")
-    files[JAR] = jar.read_bytes()
+    files["mods/" + JAR] = jar.read_bytes()
     for name in CATALOG:
         data = (args.catalog / name).read_bytes()
         json.loads(data)

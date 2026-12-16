@@ -25,6 +25,20 @@ public final class SemionConfigLoader {
     private SemionConfigLoader() {
     }
 
+    private record CombatEngineConfig(String mode) {}
+
+    /** The native library and its buffers are opened only at server start, never on balance reload. */
+    public static String loadCombatMode(Path configDir, Logger logger) {
+        Path path = configDir.resolve("combat_engine.json");
+        String requested = loadOrCreate(path, new CombatEngineConfig("java"), CombatEngineConfig.class, logger).mode();
+        if (requested != null) {
+            String mode = requested.strip().toLowerCase(java.util.Locale.ROOT);
+            if (mode.equals("java") || mode.equals("shadow") || mode.equals("native")) return mode;
+        }
+        logger.warn("Invalid mode in {}. Expected java, shadow or native. Using Java.", path);
+        return "java";
+    }
+
     public static LoadedConfigs load(Path configDir, Logger logger) {
         return load(
                 configDir,

@@ -181,8 +181,14 @@ def verify_engines(root, config, *, allow_legacy=False):
             require(hashlib.sha256(initial.read_bytes()).hexdigest() == digest
                     and json.loads(initial.read_text()) == json.loads(installed.read_text()), f"Changed input {name}")
         text = (folder / "server.log").read_text(errors="replace")
+        if config.get("fromConfig"):
+            settings = json.loads((folder / "config/semion-td/combat_engine.json").read_text())
+            require(settings == {"mode": "native" if mode == "direct" else mode}, "Incorrect mode in combat_engine.json")
         if mode != "java":
-            require(" library=" + str(library.resolve()) in text, "Loaded a different library")
+            path = folder / "combat" / library.name if config.get("fromConfig") else library
+            require(hashlib.sha256(path.read_bytes()).hexdigest() == config["sha256"][library.name],
+                    "Wrong combat library contents")
+            require(" library=" + str(path.resolve()) in text, "Loaded a different library")
         if config["seeded"] and "match" not in config:
             require(re.search(r"SemionTowerEntity\[.*?/5[0-9]{6},", text), "Seeded entity IDs missing")
         evidence[mode] = engine_summary(text, mode)

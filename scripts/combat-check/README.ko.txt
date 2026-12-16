@@ -1,7 +1,7 @@
 Semion TD 26.3  |  Windows x64  |  Java 25  |  전투 ABI 39
 
 기존 Fabric 26.3 서버에 사용하는 전투 모듈입니다. 별도 서버 설치본은 포함하지 않습니다.
-기본 모드는 Java입니다. 이 폴더를 그대로 mods에 넣지 마세요.
+기존 서버에 설치할 때는 아래 2번의 파일 세 개만 사용합니다. 이 폴더 전체를 mods에 넣지 마세요.
 
 1. 접속 없이 확인
 
@@ -9,21 +9,21 @@ Semion TD 26.3  |  Windows x64  |  Java 25  |  전투 ABI 39
 Java 25 x64로 모드 JAR과 DLL을 함께 불러와 일곱 함수와 설계도 복합 피해, 두 틱의 경기 진행을 확인합니다.
 이 검사는 서버를 실행하지 않습니다. checks 폴더는 검사에만 필요합니다.
 
-2. 별도 테스트 서버
+2. 서버에서 Rust 활성화
 
-기존 서버와 설정을 백업해 두고, 서버가 꺼진 상태에서 적용합니다.
-mods에는 semion-td-1.0-SNAPSHOT+26.3.jar 하나만 교체합니다. 다른 의존성은 그대로 둡니다.
-semion_combat.dll은 서버 폴더 아래 combat에 둡니다. semion-simulator.exe는 별도 시뮬레이터입니다.
+서버를 종료하고 기존 파일을 백업합니다. 압축을 푼 폴더에서 아래 파일 세 개만 같은 상대 경로로 복사합니다.
+기존 Semion TD JAR은 교체하고 다른 모드와 설정은 유지합니다.
 
-서버 실행 명령에서 -jar 앞에 다음 JVM 옵션을 추가하면 Shadow 모드로 비교합니다.
-아래 예시의 DLL 경로를 실제 절대 경로에 맞춥니다.
+mods/semion-td-1.0-SNAPSHOT+26.3.jar
+combat/semion_combat.dll
+config/semion-td/combat_engine.json
 
---enable-native-access=ALL-UNNAMED -Dsemion.combat.mode=shadow "-Dsemion.combat.library=C:\SemionTD\combat\semion_combat.dll"
-
-서버 로그의 Combat mode=shadow와 종료 로그의 failure=null을 확인합니다.
-검증한 경로에 Rust 결과를 쓰려면 shadow를 native로 바꿉니다.
-전투 관련 JVM 옵션을 제거하고 다시 시작하면 Java 모드로 돌아갑니다.
-DLL과 JAR은 같은 ABI를 사용해야 합니다.
+동봉한 설정은 {"mode":"native"}입니다. start.bat를 기존대로 실행하고 서버 로그에서 Combat mode=native를 확인합니다.
+설정 파일을 설치하지 않으면 첫 실행 시 {"mode":"java"}를 생성합니다.
+mode를 shadow로 바꾸면 기존 Java 결과를 적용하면서 Rust와 대조합니다. java는 Rust를 끕니다.
+변경 후 서버를 다시 시작합니다. 이전 -Dsemion.combat.mode와 -Dsemion.combat.library가 있으면 그 값이 우선합니다.
+Java 25 기본 설정에서 네이티브 접근 경고가 표시될 수 있습니다. JVM에서 접근을 차단하면 Java로 복귀합니다.
+Windows DLL, macOS dylib 모두 JAR과 같은 ABI 버전을 사용하세요.
 
 3. 서버 없이 전투 시뮬레이션
 
