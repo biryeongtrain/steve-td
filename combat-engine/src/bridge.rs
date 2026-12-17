@@ -554,6 +554,8 @@ impl Input {
             472 => single((a as i32).wrapping_add(1).min(b as i32).into()),
             473 => single(f64::from(a >= b)),
             474 => single(f64::from(crate::blueprint::prefer(a, b, c, d))),
+            475 => crate::monster_ai::decide(&self.args)?,
+            476 => crate::monster_ai::travel(&self.args)?,
             _ => return None,
         };
         // Java's forced kill uses Double.MAX_VALUE. Multiplication by 100 may
@@ -567,7 +569,7 @@ impl Input {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn semion_combat_abi() -> i32 {
-    39
+    40
 }
 
 /// # Safety

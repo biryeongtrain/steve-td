@@ -401,6 +401,35 @@ final class CombatBridgeTest {
     }
 
     @Test
+    void monsterOrdersPreserveCooldownAndWaypointBoundariesAcrossFullBatches() throws Throwable {
+        int size = 4096;
+        try (var arena = Arena.ofConfined()) {
+            var input = arena.allocate((long) size * CombatLibrary.INPUT_BYTES, 8);
+            var output = arena.allocate((long) size * CombatLibrary.OUTPUT_BYTES, 8);
+            var expected = new MonsterOrders.Order[size];
+            double[] distances = {0, 1.44, Math.nextUp(1.44), Math.nextDown(4.0), 4, Math.nextUp(4.0), 9, 225};
+            for (int i = 0; i < size; i++) {
+                int kind = i & 3;
+                var request = new MonsterOrders.Input(kind, distances[(i >> 2) & 7], 2,
+                        kind == 0 ? 0 : (i >> 5) & 3, 17, kind == 0 ? (i >> 5) & 3 : 0, kind == 0 ? 3 : 0,
+                        (i >> 9) * .25 + .01, kind == 0 ? 1.0 : 1.1, (i & 128) != 0, kind != 0 && (i & 256) != 0);
+                request.write(input, (long) i * CombatLibrary.INPUT_BYTES);
+                expected[i] = request.reference();
+            }
+            assertEquals(0, library.evaluate(input, output, size));
+            for (int i = 0; i < size; i++) {
+                var order = expected[i];
+                int row = i * CombatLibrary.OUTPUT_BYTES;
+                var f64 = java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+                assertEquals(order.action().ordinal(), output.get(f64, row));
+                assertEquals(order.cooldown(), output.get(f64, row + 8));
+                assertEquals(order.waypoint(), output.get(f64, row + 16));
+                assertEquals(order.speed(), output.get(f64, row + 24));
+            }
+        }
+    }
+
+    @Test
     void verifiesEveryOperationAgainstABoundaryCase() {
         try (var batch = new CombatBatch(library, true)) {
             batch.observe(CombatRule.HIT, new double[]{0,90,20,0,0,0,100,100,0},
@@ -410,6 +439,10 @@ final class CombatBridgeTest {
             expect(batch, CombatRule.INCOMING, 90, 120, 0.25, 0);
             expect(batch, CombatRule.INTERVAL, 4, 8, 1, 1, 0, 0, 4);
             expect(batch, CombatRule.STACK, 7, 5, 4, 7);
+            batch.observe(CombatRule.MONSTER_AI, new double[]{1,4,2,1,10,0,0,1,1.1,0,0},
+                    new CombatBatch.Result(5,10,0,0), "swing at range");
+            batch.observe(CombatRule.MONSTER_TRAVEL, new double[]{0,.125,0,0,0,1,1,0,.5,.5,.75},
+                    new CombatBatch.Result(-.5,.125,0,.375), "turn and drag");
             expect(batch, CombatRule.DISPATCH, 0.4 + 4 * 0.05, 5, 1, 0.4, 0.05, 0.4, 5);
             expect(batch, CombatRule.DISPATCH, 2.6, 5, 0, 0.4, 0.05, 0.4, 5);
             batch.observe(CombatRule.EFFECT, new double[]{2,3,2,6}, new CombatBatch.Result(2,6,0,0), "");

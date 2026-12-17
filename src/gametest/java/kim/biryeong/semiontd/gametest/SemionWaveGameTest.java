@@ -11,6 +11,7 @@ import kim.biryeong.semiontd.effect.TimedEffectType;
 import kim.biryeong.semiontd.entity.SemionEntityTypes;
 import kim.biryeong.semiontd.entity.boss.BossMonster;
 import kim.biryeong.semiontd.entity.boss.SemionBossEntity;
+import kim.biryeong.semiontd.entity.monster.LaneSpatialIndex;
 import kim.biryeong.semiontd.entity.monster.Monster;
 import kim.biryeong.semiontd.entity.monster.DamageType;
 import kim.biryeong.semiontd.entity.monster.MonsterDimensions;
@@ -42,6 +43,11 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.level.ServerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity.RemovalReason;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -260,6 +266,103 @@ public final class SemionWaveGameTest {
             throw new AssertionError("Wave timeout should mark the monster as final-defense combat.");
         }
         assertClose(Monster.FINAL_DEFENSE_ATTACK_RANGE, monster.attackRange(), "forced final-defense attack range");
+        context.succeed();
+    }
+
+    @GameTest
+    public void indexedDefensesFollowMovesAllegianceAndUnloads(GameTestHelper context) {
+        var lane = lane(context, "indexed-defense");
+        var level = context.getLevel();
+        var entry = entry("index-test", AttackKind.MELEE, 1, 0.0, 1.0, 2.0, 10);
+        var origin = lane.laneLayout().positionAt(0.4);
+        var enemy = new SemionMonsterEntity(SemionEntityTypes.MONSTER, level);
+        var ally = new SemionMonsterEntity(SemionEntityTypes.MONSTER, level);
+        var tower = new SemionTowerEntity(SemionEntityTypes.TOWER, level);
+        for (var mob : List.of(enemy, ally)) {
+            mob.configureFrom(Monster.fromWaveEntry(entry, TeamId.RED, 1), lane.laneLayout());
+            mob.setPos(origin);
+            level.addFreshEntity(mob);
+        }
+        var index = LaneSpatialIndex.forMonster(enemy);
+        if (index == null) throw new AssertionError("Loaded monsters must participate in the lane index");
+        var hits = new java.util.ArrayList<net.minecraft.world.entity.LivingEntity>();
+        tower.configure(new TestTower(TestTowerTypes.TEST_DIRECT, lane.ownerPlayer(), TeamId.RED, 1,
+                GridPosition.from(BlockPos.containing(origin))), lane.laneLayout());
+        tower.setPos(origin.add(1, 0, 0));
+        level.addFreshEntity(tower);
+        index.collect(enemy, 5, hits);
+        if (!hits.contains(tower) || hits.contains(ally)) throw new AssertionError("Unexpected initial defenders");
+        tower.setPos(origin.add(12, 0, 0));
+        ally.setDominatedFor(1);
+        hits.clear();
+        index.collect(enemy, 5, hits);
+        if (hits.contains(tower) || !hits.contains(ally)) throw new AssertionError("Stale move or allegiance");
+        tower.setPos(origin.add(-1, 0, 0));
+        ally.setDominatedFor(-1);
+        hits.clear();
+        index.collect(enemy, 5, hits);
+        if (!hits.contains(tower) || hits.contains(ally)) throw new AssertionError("Failed to restore original lane");
+        tower.discard();
+        hits.clear();
+        index.collect(enemy, 5, hits);
+        if (hits.contains(tower)) throw new AssertionError("Removed tower leaked into the index");
+        enemy.discard();
+        ally.discard();
+        if (LaneSpatialIndex.forMonster(enemy) != null) throw new AssertionError("Removed monster stayed scheduled");
+        context.succeed();
+    }
+
+    @GameTest
+    public void monsterDisplayKeepsPositionUpdatesAndForcedVelocitySync(GameTestHelper context) {
+        if (SemionEntityTypes.MONSTER.trackDeltas() || SemionEntityTypes.MONSTER.updateInterval() != 2) {
+            throw new AssertionError("Routine movement should send positions every two ticks without velocity echoes");
+        }
+        var lane = lane(context, "monster-proxy");
+        var model = new WaveMonsterEntry("proxy", 50, 0, 1, AttackKind.MELEE, "minecraft:zombie",
+                "semion-td:invasion/ogre_champion", MonsterDimensions.DEFAULT, 0, 1, 0, 1, 2, 10);
+        var mob = new SemionMonsterEntity(SemionEntityTypes.MONSTER, context.getLevel());
+        mob.configureFrom(Monster.fromWaveEntry(model, TeamId.RED, 1), lane.laneLayout());
+        mob.setPos(lane.laneLayout().spawn());
+        context.getLevel().addFreshEntity(mob);
+        try {
+            if (!(mob.getHolder() instanceof kim.biryeong.semiontd.entity.model.SemionAnimationHolder<?> holder)) {
+                throw new AssertionError("Expected an attached model");
+            }
+            if (mob.getPolymerEntityType(null) != net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY
+                    || holder.getElements().isEmpty()) throw new AssertionError("Missing virtual display elements");
+            mob.playAnimation(kim.biryeong.semiontd.entity.visual.SemionAnimationState.WALK);
+            holder.tick();
+            if (mob.animationState() != kim.biryeong.semiontd.entity.visual.SemionAnimationState.WALK) {
+                throw new AssertionError("No watchers must not reset the animation");
+            }
+            var sent = new java.util.ArrayList<Packet<? super ClientGamePacketListener>>();
+            var sync = new ServerEntity.Synchronizer() {
+                public void sendToTrackingPlayers(Packet<? super ClientGamePacketListener> p) { sent.add(p); }
+                public void sendToTrackingPlayersAndSelf(Packet<? super ClientGamePacketListener> p) { sent.add(p); }
+                public void sendToTrackingPlayersFiltered(Packet<? super ClientGamePacketListener> p,
+                                                         java.util.function.Predicate<ServerPlayer> filter) { sent.add(p); }
+            };
+            var tracker = new ServerEntity(context.getLevel(), mob,
+                    net.minecraft.world.entity.UpdateInterval.periodic(mob.getType().updateInterval()),
+                    mob.getType().trackDeltas(), sync);
+            mob.needsSync = false;
+            mob.setDeltaMovement(0.1, 0, 0);
+            mob.setPos(mob.position().add(0.1, 0, 0));
+            tracker.sendChanges();
+            if (sent.stream().anyMatch(ClientboundSetEntityMotionPacket.class::isInstance)
+                    || sent.stream().noneMatch(net.minecraft.network.protocol.game.MovementPacket.class::isInstance)) {
+                throw new AssertionError("Expected a position update without a duplicate velocity packet");
+            }
+            sent.clear();
+            mob.setDeltaMovement(0, 0.8, 0);
+            mob.needsSync = true;
+            tracker.sendChanges();
+            if (sent.stream().noneMatch(ClientboundSetEntityMotionPacket.class::isInstance)) {
+                throw new AssertionError("Forced motion must still reach the observer");
+            }
+        } finally {
+            mob.discard();
+        }
         context.succeed();
     }
 

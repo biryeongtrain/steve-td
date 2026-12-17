@@ -2,16 +2,19 @@ package kim.biryeong.semiontd.entity.monster.goal;
 
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.List;
+import kim.biryeong.semiontd.combat.MonsterOrders;
 import kim.biryeong.semiontd.entity.boss.SemionBossEntity;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
+import kim.biryeong.semiontd.entity.monster.LaneSpatialIndex;
 import kim.biryeong.semiontd.entity.visual.SemionAnimationState;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class LaneFollowGoal extends Goal {
-    private static final double WAYPOINT_REACHED_DISTANCE = 1.2;
+    public int waypointIndex() {
+        return waypointIndex;
+    }
     private static final double BOSS_SEARCH_RANGE = 16.0;
 
     private final SemionMonsterEntity monster;
@@ -47,44 +50,22 @@ public final class LaneFollowGoal extends Goal {
 
     @Override
     public void tick() {
-        if (monster.isStunned()) {
-            monster.getNavigation().stop();
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
-        }
-        List<Vec3> points = monster.pathPoints();
-        if (points.isEmpty()) {
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
-        }
-
-        if (waypointIndex >= points.size()) {
-            SemionBossEntity boss = findBossTarget();
-            if (boss != null) {
-                enterFinalDefenseCombat(boss);
-            }
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
-        }
-
-        Vec3 targetPoint = points.get(waypointIndex);
-        double distance = monster.position().distanceTo(targetPoint);
-        if (distance <= WAYPOINT_REACHED_DISTANCE) {
-            waypointIndex++;
-            if (waypointIndex >= points.size()) {
+        var order = MonsterOrders.follow(monster, waypointIndex, speedModifier);
+        waypointIndex = order.waypoint();
+        if (order.action() != MonsterOrders.Action.FOLLOW) {
+            if (order.action() == MonsterOrders.Action.BOSS || order.action() == MonsterOrders.Action.REACHED) {
                 SemionBossEntity boss = findBossTarget();
-                if (boss != null) {
-                    enterFinalDefenseCombat(boss);
-                }
-                monster.getNavigation().stop();
-                monster.playAnimation(SemionAnimationState.IDLE);
-                return;
+                if (boss != null) enterFinalDefenseCombat(boss);
             }
-            targetPoint = points.get(waypointIndex);
+            if (order.action() == MonsterOrders.Action.STOP || order.action() == MonsterOrders.Action.REACHED) {
+                monster.getNavigation().stop();
+            }
+            monster.playAnimation(SemionAnimationState.IDLE);
+            return;
         }
-
+        Vec3 targetPoint = monster.pathPoints().get(waypointIndex);
         monster.playAnimation(SemionAnimationState.WALK);
-        double adjustedSpeed = speedModifier * monster.movementSpeedMultiplier();
+        double adjustedSpeed = order.speed();
         monster.getNavigation().moveTo(targetPoint.x, targetPoint.y, targetPoint.z, adjustedSpeed);
         monster.getMoveControl().setWantedPosition(targetPoint.x, targetPoint.y, targetPoint.z, adjustedSpeed);
         monster.getLookControl().setLookAt(targetPoint.x, targetPoint.y, targetPoint.z);
@@ -92,6 +73,26 @@ public final class LaneFollowGoal extends Goal {
 
     private SemionBossEntity findBossTarget() {
         AABB searchBox = monster.getBoundingBox().inflate(BOSS_SEARCH_RANGE);
+        var index = LaneSpatialIndex.forMonster(monster);
+        if (index != null && monster.runtimeMonster() != null) {
+            SemionBossEntity best = null;
+            double nearest = Double.POSITIVE_INFINITY;
+            for (var boss : index.bosses()) {
+                if (!boss.isAlive() || boss.teamId() != monster.runtimeMonster().targetTeam()
+                        || !boss.getBoundingBox().intersects(searchBox)) continue;
+                double distance = monster.distanceToSqr(boss);
+                if (distance == nearest) return queryBoss(searchBox);
+                if (distance < nearest) {
+                    nearest = distance;
+                    best = boss;
+                }
+            }
+            return best;
+        }
+        return queryBoss(searchBox);
+    }
+
+    private SemionBossEntity queryBoss(AABB searchBox) {
         return monster.level().getEntities(monster, searchBox, entity -> entity instanceof SemionBossEntity && entity.isAlive())
                 .stream()
                 .filter(SemionBossEntity.class::isInstance)

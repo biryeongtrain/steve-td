@@ -1,7 +1,9 @@
 package kim.biryeong.semiontd.entity.monster.goal;
 
 import kim.biryeong.semiontd.combat.CombatRuntime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import kim.biryeong.semiontd.entity.monster.LaneSpatialIndex;
 import java.util.EnumSet;
 import java.util.List;
 import kim.biryeong.semiontd.augment.AugmentCombat;
@@ -18,6 +20,7 @@ import net.minecraft.world.phys.AABB;
 
 public final class AcquireLaneDefenseTargetGoal extends Goal {
     private final SemionMonsterEntity monster;
+    private final List<LivingEntity> nearby = new ArrayList<>();
 
     public AcquireLaneDefenseTargetGoal(SemionMonsterEntity monster) {
         this.monster = monster;
@@ -72,6 +75,23 @@ public final class AcquireLaneDefenseTargetGoal extends Goal {
     private LivingEntity findDemonLordTarget() {
         double targetRange = monster.defenseTargetSearchRange();
         AABB targetBox = monster.getBoundingBox().inflate(targetRange);
+        ServerPlayer best = null;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (var player : monster.level().players()) {
+            if (!(player instanceof ServerPlayer serverPlayer) || !player.isAlive()
+                    || !player.getBoundingBox().intersects(targetBox)) continue;
+            double distance = monster.distanceToSqr(player);
+            if (distance > targetRange * targetRange || distance > nearest) continue;
+            var state = DemonLordStates.get(player.getUUID());
+            if (state == null || !state.inCombat() || !state.canFight(monster.runtimeMonster())) continue;
+            if (distance == nearest) return findDemonLordInWorld(targetBox, targetRange);
+            nearest = distance;
+            best = serverPlayer;
+        }
+        return best;
+    }
+
+    private LivingEntity findDemonLordInWorld(AABB targetBox, double targetRange) {
         return monster.level().getEntities(monster, targetBox, entity -> {
                     if (!(entity instanceof ServerPlayer player) || !player.isAlive()) {
                         return false;
@@ -87,8 +107,43 @@ public final class AcquireLaneDefenseTargetGoal extends Goal {
     }
 
     private LivingEntity findDefenseTarget() {
+        var index = LaneSpatialIndex.forMonster(monster);
+        nearby.clear();
+        if (index == null || !index.collect(monster, monster.defenseTargetSearchRange(), nearby)) {
+            return choose(worldCandidates());
+        }
+        if (!nearby.isEmpty()) {
+            var box = monster.defenseSearchBox();
+            nearby.removeIf(entity -> !entity.isAlive() || !entity.getBoundingBox().intersects(box)
+                    || !((LaneDefenseEntity) entity).drawsAggro() || !monster.canTargetDefense(entity)
+                    || entity instanceof SemionTowerEntity tower && tower.runtimeTower() != null
+                    && !tower.runtimeTower().targetableByMonsters());
+        }
+        // Vanilla iterates sections in world order. Preserve that order for exact ties.
+        for (int i = 1; i < nearby.size(); i++) {
+            double distance = monster.distanceToSqr(nearby.get(i));
+            for (int j = 0; j < i; j++) {
+                if (distance == monster.distanceToSqr(nearby.get(j))) {
+                    nearby.clear();
+                    return choose(worldCandidates());
+                }
+            }
+        }
+        LivingEntity result = nearby.isEmpty() ? null : choose(nearby);
+        nearby.clear();
+        if (CombatRuntime.verifyingDirect()) {
+            var reference = chooseDefense(worldCandidates());
+            if (reference != result) {
+                CombatRuntime.reject("defense index entity=" + monster.getId());
+                return reference;
+            }
+        }
+        return result;
+    }
+
+    private List<LivingEntity> worldCandidates() {
         AABB searchBox = monster.defenseSearchBox();
-        List<LivingEntity> candidates = monster.level().getEntities(
+        return monster.level().getEntities(
                         monster,
                         searchBox,
                         entity -> entity instanceof LivingEntity livingEntity
@@ -104,6 +159,9 @@ public final class AcquireLaneDefenseTargetGoal extends Goal {
                         || towerEntity.runtimeTower() == null
                         || towerEntity.runtimeTower().targetableByMonsters())
                 .toList();
+    }
+
+    private LivingEntity choose(List<LivingEntity> candidates) {
         if (CombatRuntime.enabled()) {
             return CombatRuntime.targets().defense(monster, candidates, AcquireLaneDefenseTargetGoal::prefersEqualDistance,
                     () -> chooseDefense(candidates));

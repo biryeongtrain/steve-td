@@ -6,6 +6,7 @@ import kim.biryeong.semiontd.combat.CombatRuntime;
 import de.tomalbrc.bil.api.AnimatedEntity;
 import de.tomalbrc.bil.api.AnimatedEntityHolder;
 import de.tomalbrc.bil.core.holder.entity.living.LivingEntityHolder;
+import kim.biryeong.semiontd.entity.model.SemionAnimationHolder;
 import com.mojang.datafixers.util.Pair;
 import eu.pb4.polymer.core.api.entity.PolymerEntityUtils;
 import eu.pb4.polymer.virtualentity.api.ElementHolder;
@@ -32,6 +33,7 @@ import kim.biryeong.semiontd.entity.model.BilDeathVisual;
 import kim.biryeong.semiontd.entity.model.SemionBilModelCache;
 import kim.biryeong.semiontd.entity.monster.Monster;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
+import kim.biryeong.semiontd.entity.monster.LaneSpatialIndex;
 import kim.biryeong.semiontd.entity.visual.EntityVisual;
 import kim.biryeong.semiontd.entity.visual.EntityVisualApplierRegistry;
 import kim.biryeong.semiontd.entity.visual.BlockDisplayVisual;
@@ -197,6 +199,12 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         markMoobloomVisualSyncDirty();
     }
 
+
+    @Override
+    public void setPos(double x, double y, double z) {
+        super.setPos(x, y, z);
+        LaneSpatialIndex.towerChanged(this);
+    }
 
     public int laneId() {
         return laneId;
@@ -1002,6 +1010,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         aggroPriority = tower.aggroPriority();
         boolean wasFinalDefense = finalDefense;
         finalDefense = tower.deployedAtFinalDefense();
+        LaneSpatialIndex.towerChanged(this);
         if (finalDefense && (!wasFinalDefense || finalDefenseAnchorPosition == null)) {
             finalDefenseAnchorPosition = towerAnchorPosition(tower);
         } else if (!finalDefense) {
@@ -1642,7 +1651,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         holder = null;
 
         SemionBilModelCache.load(modelId).ifPresent(model -> {
-            holder = new LivingEntityHolder<>(this, model);
+            holder = new SemionAnimationHolder<>(this, model);
             holderAttachment = EntityAttachment.ofTicking(holder, this);
             // A fresh holder has not started the cached animation state yet.
             animationState = null;

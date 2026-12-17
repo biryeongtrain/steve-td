@@ -99,6 +99,21 @@ public final class CombatRuntime {
 
     public record Metrics(String mode, long calls, long nativeNanos) {}
 
+    public static boolean verifyingDirect() {
+        var batch = CURRENT.get();
+        return batch != null && batch.monsters.verify();
+    }
+
+    public static void reject(String reason) {
+        var batch = CURRENT.get();
+        if (batch != null) batch.reject(reason);
+    }
+
+    public static MonsterOrders monsters() {
+        var batch = CURRENT.get();
+        return batch == null || batch.failure() != null ? null : batch.monsters;
+    }
+
     public static Metrics metrics() {
         CombatBatch batch = CURRENT.get();
         return batch == null ? new Metrics("java", 0, 0) : batch.metrics();

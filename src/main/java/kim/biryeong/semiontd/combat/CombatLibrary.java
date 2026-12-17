@@ -31,7 +31,7 @@ final class CombatLibrary {
         Linker linker = Linker.nativeLinker();
         MethodHandle abi = linker.downcallHandle(library.findOrThrow("semion_combat_abi"),
                 FunctionDescriptor.of(JAVA_INT));
-        if ((int) abi.invokeExact() != 39) {
+        if ((int) abi.invokeExact() != 40) {
             throw new IllegalStateException("Unsupported Semion combat ABI");
         }
         lane = linker.downcallHandle(library.findOrThrow("semion_lane_step"),

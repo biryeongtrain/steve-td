@@ -1,10 +1,9 @@
 package kim.biryeong.semiontd.entity.monster.goal;
 
-import kim.biryeong.semiontd.combat.CombatRuntime;
+import kim.biryeong.semiontd.combat.MonsterOrders;
 import java.util.EnumSet;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.visual.SemionAnimationState;
-import kim.biryeong.semiontd.tower.succubus.SuccubusDreams;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 
@@ -29,53 +28,43 @@ public final class MonsterAttackTargetGoal extends Goal {
         return canUse();
     }
 
+    public int cooldownTicks() {
+        return cooldownTicks;
+    }
+
     @Override
     public void tick() {
-        if (SuccubusDreams.isAsleep(monster)) {
-            monster.getNavigation().stop();
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
-        }
-        if (cooldownTicks > 0) {
-            cooldownTicks = CombatRuntime.countdown(cooldownTicks);
-        }
-        if (monster.isStunned()) {
-            monster.getNavigation().stop();
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
-        }
-
         LivingEntity target = monster.getTarget();
-        if (target == null || !target.isAlive()) {
-            monster.playAnimation(SemionAnimationState.IDLE);
-            return;
+        var order = MonsterOrders.attack(monster, cooldownTicks, speedModifier);
+        cooldownTicks = order.cooldown();
+        switch (order.action()) {
+            case STOP, IDLE -> {
+                if (order.action() == MonsterOrders.Action.STOP) monster.getNavigation().stop();
+                monster.playAnimation(SemionAnimationState.IDLE);
+                return;
+            }
+            case RELEASE -> {
+                monster.setTarget(null);
+                monster.getNavigation().stop();
+                monster.playAnimation(SemionAnimationState.WALK);
+                return;
+            }
+            default -> {}
         }
-        if (!monster.canTargetDefense(target)) {
-            monster.setTarget(null);
-            monster.getNavigation().stop();
-            monster.playAnimation(SemionAnimationState.WALK);
-            return;
-        }
-
+        if (target == null || !target.isAlive()) return;
         monster.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        double attackRange = monster.attackRange();
-        double attackRangeSqr = attackRange * attackRange;
-        double distanceSqr = monster.distanceToSqr(target);
-        if (distanceSqr > attackRangeSqr) {
+        if (order.action() == MonsterOrders.Action.CHASE) {
             monster.playAnimation(SemionAnimationState.WALK);
-            double adjustedSpeed = speedModifier * monster.movementSpeedMultiplier();
-            monster.getNavigation().moveTo(target, adjustedSpeed);
-            monster.getMoveControl().setWantedPosition(target.getX(), target.getY(), target.getZ(), adjustedSpeed);
+            monster.getNavigation().moveTo(target, order.speed());
+            monster.getMoveControl().setWantedPosition(target.getX(), target.getY(), target.getZ(), order.speed());
             return;
         }
-
         monster.getNavigation().stop();
-        if (cooldownTicks > 0) {
+        if (order.action() != MonsterOrders.Action.STRIKE) {
             monster.playAnimation(SemionAnimationState.IDLE);
             return;
         }
-
-        // 공격 방식이 있는 몬스터는 애니메이션에서 무기가 닿는 틱에 피해가 들어갑니다(startAttack).
+        // The hit can synchronously change the attacker's speed. Sample recovery after that callback.
         monster.startAttack(target);
         cooldownTicks = monster.attackIntervalTicks();
     }

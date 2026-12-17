@@ -6,6 +6,7 @@ import kim.biryeong.semiontd.combat.CombatRuntime;
 import de.tomalbrc.bil.api.AnimatedEntity;
 import de.tomalbrc.bil.api.AnimatedEntityHolder;
 import de.tomalbrc.bil.core.holder.entity.living.LivingEntityHolder;
+import kim.biryeong.semiontd.entity.model.SemionAnimationHolder;
 import eu.pb4.polymer.virtualentity.api.attachment.EntityAttachment;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -76,6 +77,18 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
     private Monster runtimeMonster;
     private LaneRegionLayout laneLayout;
     private String blockbenchModelId;
+    private LaneFollowGoal laneGoal;
+    private MonsterAttackTargetGoal attackGoal;
+
+    public int laneWaypoint() {
+        return laneGoal.waypointIndex();
+    }
+
+    public int attackCooldown() {
+        return attackGoal.cooldownTicks();
+    }
+
+    private List<Vec3> route = List.of();
     private EntityDimensions runtimeDimensions = MonsterDimensions.DEFAULT.toEntityDimensions();
     private SemionAnimationState animationState = SemionAnimationState.IDLE;
     /** 공격·치유처럼 한 번 도는 동작이 끝나는 틱. 그 전에는 걷기·대기로 바뀌어도 멈추지 않습니다. */
@@ -107,8 +120,10 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
-        goalSelector.addGoal(1, new MonsterAttackTargetGoal(this, 1.1));
-        goalSelector.addGoal(2, new LaneFollowGoal(this, 1.0));
+        attackGoal = new MonsterAttackTargetGoal(this, 1.1);
+        laneGoal = new LaneFollowGoal(this, 1.0);
+        goalSelector.addGoal(1, attackGoal);
+        goalSelector.addGoal(2, laneGoal);
         targetSelector.addGoal(0, new AcquireLaneDefenseTargetGoal(this));
     }
 
@@ -149,6 +164,7 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
      */
     public void setDominatedFor(int laneId) {
         dominatedLaneId = laneId;
+        LaneSpatialIndex.dominationChanged(this);
         if (laneId >= 0) {
             setTarget(null);
         }
@@ -185,6 +201,13 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
     public void configureFrom(Monster monster, LaneRegionLayout laneLayout) {
         this.runtimeMonster = monster;
         this.laneLayout = laneLayout;
+        if (laneLayout == null) {
+            route = List.of();
+        } else {
+            var points = new ArrayList<>(laneLayout.waypoints());
+            points.add(laneLayout.bossPosition());
+            route = List.copyOf(points);
+        }
         this.blockbenchModelId = monster.blockbenchModelId().orElse(null);
         this.runtimeDimensions = monster.dimensions().toEntityDimensions();
         refreshDimensions();
@@ -274,14 +297,7 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
     }
 
     public List<Vec3> pathPoints() {
-        if (laneLayout == null) {
-            return List.of();
-        }
-
-        List<Vec3> points = new ArrayList<>(laneLayout.waypoints().size() + 1);
-        points.addAll(laneLayout.waypoints());
-        points.add(laneLayout.bossPosition());
-        return points;
+        return route;
     }
 
     public AABB defenseSearchBox() {
@@ -704,7 +720,41 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
             setDeltaMovement(0, getDeltaMovement().y, 0);
             getNavigation().stop();
         }
-        super.travel(isStunned() || isRooted() ? Vec3.ZERO : movementInput);
+        Vec3 command = isStunned() || isRooted() ? Vec3.ZERO : movementInput;
+        var engine = CombatRuntime.monsters();
+        if (engine == null || runtimeMonster == null || isInLiquid() || isFallFlying() || isPassenger()
+                || onClimbable() || wasInPowderSnow || isInPowderSnow || shouldDiscardFriction()
+                || hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION) || omnidirectionalAirMover()) {
+            super.travel(command);
+            return;
+        }
+
+        float friction = onGround() ? modifiedFriction(level().getBlockState(getBlockPosBelowThatAffectsMyMovement())
+                .getBlock().getFriction(), (float) getAttributeValue(Attributes.FRICTION_MODIFIER)) : -1;
+        float air = (float) getAttributeValue(Attributes.AIR_DRAG_MODIFIER);
+        float drag = modifiedFriction(0.91F, air);
+        float speed = onGround() ? getSpeed() : getFlyingSpeed();
+        Vec3 initial = getDeltaMovement();
+        var motion = engine.travel(initial, command, getYRot(), speed, friction, drag);
+        Vec3 expected = null;
+        if (CombatRuntime.verifyingDirect()) {
+            float scale = friction > 0.6 ? speed * (0.21600002F / (friction * friction * friction)) : speed;
+            expected = initial.add(getInputVector(command, scale, getYRot()));
+        }
+        if (motion == null || !engine.apply(motion, expected, (friction < 0 ? 1 : friction) * drag)) {
+            super.travel(command);
+            return;
+        }
+        setDeltaMovement(motion.velocity());
+        move(net.minecraft.world.entity.MoverType.SELF, motion.velocity());
+        Vec3 resolved = getDeltaMovement();
+        double vy = (horizontalCollision || jumping) && onClimbable() ? 0.2 : resolved.y;
+        setDeltaMovement(resolved.x * motion.drag(), (vy - getEffectiveGravity()) * modifiedFriction(0.98F, air),
+                resolved.z * motion.drag());
+    }
+
+    private static float modifiedFriction(float base, float modifier) {
+        return Math.clamp(1.0F - (1.0F - base) * modifier, 0.0F, 1.0F);
     }
 
     @Override
@@ -1050,7 +1100,7 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         holder = null;
 
         SemionBilModelCache.load(modelId).ifPresent(model -> {
-            holder = new LivingEntityHolder<>(this, model);
+            holder = new SemionAnimationHolder<>(this, model);
             holderAttachment = EntityAttachment.ofTicking(holder, this);
             // 새 모델에는 아직 아무 애니메이션도 돌지 않습니다. playAnimation은 같은 상태면 건너뛰므로, 지금 상태(처음엔 idle)를
             // 여기서 바로 틀어야 가만히 선 몹이 기본 자세(팔을 늘어뜨리고 무기를 눕힌 모습)로 굳지 않습니다.

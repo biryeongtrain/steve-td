@@ -22,10 +22,18 @@ public final class AugmentCatalog {
             "semiontd:tactical_designation_3", List.of("ASSAULT", "COVER"),
             "semiontd:engagement_plan", List.of("QUICK", "LONG"),
             "semiontd:biased_armor", List.of("PHYSICAL", "MAGIC"));
+    private static final Map<String, String> STANCE_EFFECTS = stanceEffects();
     private static final List<AugmentDefinition> BASE_DEFINITIONS = createDefinitions();
     private static final List<AugmentDefinition> DEFINITIONS = splitStances();
 
     private AugmentCatalog() {}
+
+    private static Map<String, String> stanceEffects() {
+        Map<String, String> effects = new java.util.HashMap<>();
+        STANCES.forEach((id, modes) -> modes.forEach(mode ->
+                effects.put(id + "_" + mode.toLowerCase(java.util.Locale.ROOT), id)));
+        return Map.copyOf(effects);
+    }
 
     public static String normalizeId(String id) {
         if (id == null || id.isBlank()) {throw new IllegalArgumentException("Augment ID is required.");}
@@ -36,10 +44,7 @@ public final class AugmentCatalog {
     /** Split cards share the existing effect and balance keys, not player-selectable modes. */
     public static String effectId(String id) {
         String normalized = normalizeId(id);
-        int suffix = normalized.lastIndexOf('_');
-        String parent = normalized.substring(0, suffix < 0 ? normalized.length() : suffix);
-        return STANCES.getOrDefault(parent, List.of()).stream()
-                .anyMatch(mode -> normalized.equals(parent + "_" + mode.toLowerCase(java.util.Locale.ROOT))) ? parent : normalized;
+        return STANCE_EFFECTS.getOrDefault(normalized, normalized);
     }
     public static String fixedMode(String id) {
         String normalized = normalizeId(id), effect = effectId(id);

@@ -22,6 +22,7 @@ final class CombatBatch implements AutoCloseable {
     private final TargetBatch targets;
     private final FormationBatch formations;
     private final LaneBatch lanes;
+    final MonsterOrders monsters;
     final TowerActions actions = new TowerActions(this);
     private final long[] compared = new long[RULES.length];
     private final long[] applied = new long[RULES.length];
@@ -34,6 +35,7 @@ final class CombatBatch implements AutoCloseable {
     CombatBatch(CombatLibrary library, boolean nativeMode) {
         this.library = library;
         verified = nativeMode ? new Entry[CACHE_SIZE] : null;
+        monsters = new MonsterOrders(this, library, arena, nativeMode);
         survival = new SurvivalBatch(this, arena, library, nativeMode);
         targets = new TargetBatch(this, arena, library, nativeMode);
         formations = new FormationBatch(this, arena, library, nativeMode);
@@ -133,6 +135,7 @@ final class CombatBatch implements AutoCloseable {
     }
 
     void finishTick() {
+        monsters.finishTick();
         flush();
         tick++;
     }
@@ -194,7 +197,7 @@ final class CombatBatch implements AutoCloseable {
         for (CombatRule rule : RULES) {
             report.append(' ').append(rule).append('=').append(compared(rule)).append('/').append(applied(rule));
         }
-        return report.append(lanes.report()).append(targets.report()).toString();
+        return report.append(lanes.report()).append(targets.report()).append(monsters.report()).toString();
     }
 
     @Override

@@ -1,4 +1,4 @@
-Semion TD 26.3  |  macOS arm64  |  Java 25  |  전투 ABI 39
+Semion TD 26.3  |  macOS arm64  |  Java 25  |  전투 ABI 40
 
 Apple Silicon용 전투 모듈입니다. 기존 Fabric 26.3 서버와 Polymer 등 원래 의존성이 필요합니다.
 기존 서버에 설치할 때는 아래 2번의 파일 세 개만 사용합니다. 이 폴더 전체를 mods에 넣지 마세요.
@@ -10,7 +10,7 @@ Apple Silicon용 전투 모듈입니다. 기존 Fabric 26.3 서버와 Polymer �
 shasum -a 256 -c SHA256SUMS
 ./check-combat.sh
 
-JDK 25 arm64에서 일곱 네이티브 함수, 설계도 복합 피해, 두 틱의 경기 진행을 검사합니다.
+JDK 25 arm64에서 일곱 네이티브 함수, 몬스터 이동·공격, 설계도 복합 피해, 두 틱의 경기 진행을 검사합니다.
 서버는 기동하지 않습니다. checks 폴더는 이 검사에만 필요합니다.
 
 2. 서버에서 Rust 활성화

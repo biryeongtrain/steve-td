@@ -27,6 +27,7 @@ pub mod legion;
 pub mod lifecycle;
 pub mod mage;
 mod match_bridge;
+mod monster_ai;
 pub mod nether;
 pub mod neutral;
 pub mod ocean;

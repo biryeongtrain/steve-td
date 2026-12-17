@@ -23,6 +23,9 @@ public final class SemionEntityTypes {
             "monster",
             EntityType.Builder.of(SemionMonsterEntity::new, MobCategory.MONSTER)
                     .noSave()
+                    // Authoritative position paths still update every two ticks. Explicit
+                    // impulses keep needsSync; periodic velocity deltas duplicate walking.
+                    .dontTrackDeltas()
                     .sized(0.6F, 1.95F)
                     .clientTrackingRange(8)
                     .updateInterval(2)

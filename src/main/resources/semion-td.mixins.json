@@ -9,6 +9,7 @@
     "EngineerPressurePlateMixin",
     "BezierInterpolatorMixin",
     "EntityRuntimeSaveMixin",
+    "MonsterCollisionMixin",
     "ArmorSlotMixin",
     "FlowingFluidMixin",
     "PlayerMixin",

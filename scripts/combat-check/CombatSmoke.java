@@ -44,6 +44,17 @@ public final class CombatSmoke {
             require(library.evaluate(input, output, 1) == 0 && output.get(JAVA_DOUBLE, 0) == 180,
                     "blueprint execute, boss slayer and critical hit");
 
+            input.set(JAVA_LONG, 0, CombatRule.MONSTER_AI.code);
+            double[] swing = {1, 4, 2, 1, 9, 0, 0, 1, 1.1, 0, 0};
+            for (int i = 0; i < swing.length; i++) input.setAtIndex(JAVA_DOUBLE, i + 1, swing[i]);
+            require(library.evaluate(input, output, 1) == 0 && output.get(JAVA_DOUBLE, 0) == 5
+                    && output.get(JAVA_DOUBLE, 8) == 9, "monster attack at range");
+            input.set(JAVA_LONG, 0, CombatRule.MONSTER_TRAVEL.code);
+            double[] turn = {0, 0, 0, 0, 0, 1, 1, 0, .5, .5, .75};
+            for (int i = 0; i < turn.length; i++) input.setAtIndex(JAVA_DOUBLE, i + 1, turn[i]);
+            require(library.evaluate(input, output, 1) == 0 && output.get(JAVA_DOUBLE, 0) == -.5
+                    && output.get(JAVA_DOUBLE, 24) == .375, "monster displacement and drag");
+
             long handle = library.create();
             require(handle > 0, "match creation");
             try {
