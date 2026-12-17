@@ -50,8 +50,7 @@ def compile_fixture(seed, artifacts, out, match=None, legacy=False):
     # Resolve only the compile-time dependencies packed inside the distributions.
     nested = []
     modules = [(deps[0], "fabric-lifecycle-events-v1"), (deps[0], "fabric-api-base"), (product, "map-templates")]
-    if match:
-        modules.extend([(product, "blockbench-import-library"), (deps[4], "polymer-core")])
+    modules.extend([(product, "blockbench-import-library"), (deps[4], "polymer-core")])
     for file, pattern in modules:
         with ZipFile(file) as archive:
             name = single(key for key in archive.namelist() if key.endswith(".jar")
@@ -184,7 +183,7 @@ def observe(root, processes, client_cp, port, env, mode, counts, ticks):
         print(mode, count, stage["spawned"], round(stage["damage"], 2), len(stage["wire"]), flush=True)
 
 
-def run(seed, out, mode, counts, ticks, build, seeded, match=None, from_config=False):
+def run(seed, out, mode, counts, ticks, build, seeded, match=None, from_config=False, profile=False):
     product, library, deps, fixture, client_cp = build
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -199,6 +198,10 @@ def run(seed, out, mode, counts, ticks, build, seeded, match=None, from_config=F
            if key in os.environ}
     env["SEMION_BALANCE_GITHUB_NOTIFICATIONS"] = "false"
     flags = ["-Dsemion.qa.local=true", f"-Dsemion.qa.ticks={ticks}", f"-Dsemion.qa.seeded={str(seeded).lower()}"]
+    if profile:
+        flags.extend(["-XX:FlightRecorderOptions=stackdepth=128",
+                      "-XX:StartFlightRecording=filename=server.jfr,settings=profile,dumponexit=true,"
+                      "jdk.ExecutionSample#period=2ms,jdk.NativeMethodSample#period=5ms"])
     engine = "native" if mode == "direct" else mode
     if from_config:
         # The Java control omits both files to exercise first-run default generation.
@@ -258,6 +261,7 @@ def main():
     parser.add_argument("--balance", type=Path, help="Apply the same three balance JSON files before test server startup")
     parser.add_argument("--legacy", action="store_true", help="Single Java reference from a pre-engine match JAR")
     parser.add_argument("--from-config", action="store_true", help="Start from combat_engine.json and combat/ without JVM mode, library or native-access arguments")
+    parser.add_argument("--profile", action="store_true", help="Record server.jfr in each isolated server directory")
     parser.add_argument("--unseeded", action="store_true", help="Use the original entity UUID and random sources")
     parser.add_argument("--ticks", type=int, default=300)
     parser.add_argument("--match", choices=("standard", "milestones", "invasion", "catalog"),
@@ -303,6 +307,8 @@ def main():
         state["balance"] = {p.name: sha(p) for p in balance.iterdir()}
     if args.from_config:
         state["fromConfig"] = True
+    if args.profile:
+        state["profile"] = True
     if args.legacy:
         state["legacy"] = True
     if args.match:
@@ -316,7 +322,7 @@ def main():
         state["individual"] = True
     (out / "setup.json").write_text(json.dumps(state, indent=2))
     for mode in args.modes:
-        run(seed, out, mode, args.counts, args.ticks, build, not args.unseeded, args.match, args.from_config)
+        run(seed, out, mode, args.counts, args.ticks, build, not args.unseeded, args.match, args.from_config, args.profile)
 
 
 if __name__ == "__main__":

@@ -135,21 +135,29 @@ def compare(reference, current):
     require(len(baseline) == len(actual), "Different replay lengths")
     diff = [a["tick"] for a, b in zip(baseline, actual) if a["state"] != b["state"]]
     health = [a["tick"] for a, b in zip(baseline, actual) if a["healthHash"] != b["healthHash"]]
+    motion = []
+    if any("motionHash" in row for rows in (baseline, actual) for row in rows):
+        require(all(re.fullmatch("[0-9a-f]{64}", row.get("motionHash", "")) for rows in (baseline, actual) for row in rows),
+                "Incomplete monster motion evidence")
+        motion = [a["tick"] for a, b in zip(baseline, actual) if a["motionHash"] != b["motionHash"]]
     expected, observed = reference["towerResults"], current["towerResults"]
     require(len(expected) == len(observed) == 48, "Missing tower snapshots")
     changed = [i for i, pair in enumerate(zip(expected, observed)) if pair[0] != pair[1]]
     return dict(mismatchedTicks=len(diff), firstDifference=diff[0] if diff else None,
+                motionMismatches=len(motion), firstMotionDifference=motion[0] if motion else None,
                 changedTowers=len(changed), firstTower=changed[0] if changed else None,
                 groupedDamageDelta=current["groupedDamage"] - reference["groupedDamage"],
                 healthMismatches=len(health), firstHealthDifference=health[0] if health else None,
                 damageDelta=current["damage"] - reference["damage"], killsDelta=current["kills"] - reference["kills"])
 
 
-def verify_engines(root, config, *, allow_legacy=False):
+def verify_engines(root, config, *, allow_legacy=False, paired_baseline=False):
     legacy = allow_legacy and config.get("legacy")
     modes = ["java"] if legacy else ["java", "shadow", "native", "direct"]
-    require(sorted(config["modes"]) == sorted(modes),
-            "Legacy reference requires only Java" if legacy else "Need all four modes")
+    if paired_baseline:
+        require(not legacy and config.get("seeded") and config.get("fromConfig"), "Expected a seeded config baseline")
+        modes = ["java", "direct"]
+    require(sorted(config["modes"]) == sorted(modes), f"Required modes: {modes}")
     files = config["sha256"]
     require({"netqa.jar", "server.jar", "fabric.jar"}.issubset(files)
             and len([n for n in files if n.startswith("semion-td-") and n.endswith(".jar")]) == 1,
@@ -195,12 +203,12 @@ def verify_engines(root, config, *, allow_legacy=False):
     return evidence
 
 
-def read_run(root):
+def read_run(root, *, paired_baseline=False):
     config = json.loads((root / "setup.json").read_text())
     counts = config["counts"]
     ticks = config["ticks"]
     require(counts == [1, 4, 8] and ticks >= 240, "Need 1, 4 and 8 viewers for at least 240 ticks")
-    evidence = verify_engines(root, config)
+    evidence = verify_engines(root, config, paired_baseline=paired_baseline)
     stages = []
     reference = {}
     for mode in evidence:
@@ -222,11 +230,60 @@ def read_run(root):
     return dict(config=config, engines=evidence, stages=stages)
 
 
+def movement_evidence(log):
+    require("Combat divergence" not in log and "failure=null" in log, "Unreliable native movement run")
+    columns = {}
+    for op in ("MONSTER_AI", "MONSTER_TRAVEL"):
+        entries = re.findall(rf"\b{op}=(\d+)/(\d+)", log)
+        require(len(entries) == 1 and int(entries[0][1]) > 0, f"No applied {op}")
+        columns[op] = int(entries[0][1])
+    for key in ("aiBatches", "planned", "refreshed", "walks", "chases", "swings", "plannedStrikes"):
+        entries = re.findall(rf"\b{key}=(\d+)", log)
+        require(len(entries) == 1, f"Missing or repeated {key}")
+        columns[key] = int(entries[0])
+    require(columns["planned"] + columns["refreshed"] == columns["MONSTER_AI"]
+            and 0 < columns["aiBatches"] < columns["planned"]
+            and 0 < columns["plannedStrikes"] <= columns["swings"]
+            and columns["walks"] and columns["chases"], "Missing batched movement or attack decisions")
+    return columns
+
+
+def compare_builds(previous, current, result):
+    base = read_run(previous, paired_baseline=True)
+    a, b = base["config"], result["config"]
+    for key in ("counts", "ticks", "seeded", "fromConfig", "balance", "profile"):
+        require(a.get(key) == b.get(key), f"Different benchmark input: {key}")
+
+    def fixture(root, config):
+        inputs = {name: digest for name, digest in config["sha256"].items()
+                  if not name.startswith("semion-td-") and "semion_combat." not in name}
+        # The jar command embeds timestamps. Compare uncompressed class files and resources.
+        with ZipFile(root / "java/mods/netqa.jar") as qa:
+            inputs["netqa.jar"] = {n: hashlib.sha256(qa.read(n)).hexdigest() for n in qa.namelist()}
+        return inputs
+
+    require(fixture(previous, a) == fixture(current, b), "Changed test fixture or server dependencies")
+    for n in a["counts"]:
+        reference = json.loads((previous / "java" / f"netqa-{n}.json").read_text())
+        require(all("motionHash" in row for row in reference["ticks"]), "Baseline needs movement traces")
+        for root, modes in ((previous, a["modes"]), (current, b["modes"])):
+            for mode in modes:
+                data = json.loads((root / mode / f"netqa-{n}.json").read_text())
+                diff = compare(reference, data)
+                require(not any(diff.values()), f"Cross-build drift in {root}/{mode} with {n} observers: {diff}")
+                require(data["peakAlive"] == reference["peakAlive"], "Different simultaneous mob count")
+    result["motion"] = movement_evidence((current / "direct/server.log").read_text(errors="replace"))
+    result["baseline"] = base
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Compare to an earlier seeded --from-config --modes java direct run")
     args = parser.parse_args()
     result = read_run(args.root)
+    if args.baseline:
+        compare_builds(args.baseline, args.root, result)
     rows = result["stages"]
     out = args.root / "report.json"
     out.write_text(json.dumps(result, indent=2) + "\n")
@@ -239,7 +296,7 @@ def main():
         print(r["mode"], r["observers"], *(round(r[k], 4) for k in
               ("frameP95Ms", "eventLoopCores", "txMiBps", "delayP99Ms", "pendingMaxBytes", "blockedChannelMs")),
               r["mismatchedTicks"], r["firstDifference"], r["changedTowers"], r["groupedDamageDelta"])
-    if any(r["mismatchedTicks"] or r["healthMismatches"] or r["damageDelta"] or r["killsDelta"]
+    if any(r["mismatchedTicks"] or r["healthMismatches"] or r["motionMismatches"] or r["damageDelta"] or r["killsDelta"]
            or r["changedTowers"] or r["groupedDamageDelta"] for r in rows):
         raise SystemExit("Independent server runs differ. This run does not establish match parity.")
 

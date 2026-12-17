@@ -63,6 +63,18 @@ class NetworkReportTests(unittest.TestCase):
         self.assertEqual(diff["healthMismatches"], 0)
         self.assertEqual(diff["killsDelta"], 0)
 
+    def test_motion_detects_same_progress_but_different_positions_and_missing_frames(self):
+        def battle(value):
+            return dict(spawned=1, damage=2, groupedDamage=2, kills=0, towerResults=[{}] * 48,
+                        ticks=[dict(tick=1, state="same", healthHash="same", motionHash=value)])
+        diff = report["compare"](battle("a" * 64), battle("b" * 64))
+        self.assertEqual(diff["firstMotionDifference"], 1)
+        self.assertEqual(diff["mismatchedTicks"], 0)
+        first, second = battle("a" * 64), battle("a" * 64)
+        del second["ticks"][0]["motionHash"]
+        with self.assertRaisesRegex(ValueError, "motion"):
+            report["compare"](first, second)
+
     def test_per_tower_and_grouped_drift_are_separate(self):
         baseline = dict(spawned=1, damage=7, groupedDamage=7, kills=0, ticks=[], towerResults=[{"hp": 5}] * 48)
         current = dict(baseline, groupedDamage=7.000000000000001)
@@ -73,6 +85,14 @@ class NetworkReportTests(unittest.TestCase):
         result = report["compare"](baseline, current)
         self.assertEqual(result["firstTower"], 47)
         self.assertEqual(result["changedTowers"], 1)
+
+    def test_movement_requires_actual_batched_walk_chase_and_swing_decisions(self):
+        log = ("failure=null MONSTER_AI=0/55 MONSTER_TRAVEL=0/103 aiBatches=5 planned=52 refreshed=3 "
+               "walks=20 chases=5 swings=3 plannedStrikes=2")
+        self.assertEqual(report["movement_evidence"](log)["plannedStrikes"], 2)
+        for invalid in ("MONSTER_AI=0/55", "MONSTER_TRAVEL=0/103", "plannedStrikes=2", "chases=5", "planned=52"):
+            with self.assertRaises(ValueError):
+                report["movement_evidence"](log.replace(invalid, invalid.split("=")[0] + "=0"))
 
     def test_direct_mode_requires_applied_native_decisions(self):
         log = ("Starting Minecraft server on 127.0.0.1:12345\n"

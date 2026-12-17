@@ -16,6 +16,7 @@ description: Semion TD에서 빌더·타워·증강의 전투 판정을 Rust 엔
 | 설정 수치, 기존 규칙의 입력 | Java 호출부에서 변경값이 이미 Rust 인수로 넘어가는지 확인한다. 값만 바뀌면 같은 규칙을 재사용하고 기본값을 Rust에 복제하지 않는다. |
 | 피해, 스택, 증강 배율 등 순수 계산 | `CombatRuntime.decide` → `CombatRule` → `bridge.rs`의 `Input::evaluate` → 해당 수식. 여러 결과를 함께 돌려줄 때는 `CombatRuntime.pressure`를 참고한다. |
 | 타겟, 진형, 레인 진행, 광역 처리 | `TargetBatch`, `FormationBatch`, `SurvivalBatch`, `LaneBatch.Task` 중 같은 동작의 호출부와 Rust 처리기를 함께 찾는다. 후보 순서와 동률 처리, 레인 필터, 버퍼 한도 초과 시 Java 경로를 보존한다. |
+| 몬스터 이동, 추격, 공격 주기 | [몬스터 행동과 이동](../../../docs/rust-combat.ko.md#몬스터-행동과-이동)의 `MonsterOrders`와 `monster_ai.rs`를 함께 변경한다. 행동 적용 전 입력을 다시 확인하고, 이동과 타격의 월드 반영은 엔티티 순서대로 한 번만 수행한다. `report.py --baseline`으로 틱별 이동 해시와 전투 결과를 대조한다. |
 | 독립 경기, 시뮬레이터 | `CombatMatch`와 `match_bridge.rs`의 명령·상태를 대조하고 `battle.rs`, `battle/`, `bin/simulator.rs`에서 요청된 경로를 확인한다. 서버의 실제 호출 여부는 별도로 추적한다. |
 
 빌더의 등록·업그레이드는 [빌더 스킬](../semiontd-builder-tower-dev/SKILL.md), 증강의 후보·설명·중복 방지는 [증강 스킬](../semiontd-register-augment/SKILL.md)을 따른다. 월드 조회, 난수 추출, 피해·보상 반영, 엔티티와 Polymer 연출은 Java에서 담당한다. 같은 판정에 필요한 난수는 한 번만 뽑아 공유한다.

@@ -39,11 +39,25 @@ Fabric 26.3과 Java 25에서 기존 전투를 유지하며 Rust의 판정을 비
 |---|---|
 | `java` | 네이티브 라이브러리를 열지 않는다. |
 | `shadow` | Java 결과를 적용하고 Rust 계산과 비교한다. |
-| `native` | 레인 진행도와 생존 성장, 진형, 타겟 선택, 광역 범위와 순서, 사망 스택, 부활 대기, 최종 방어 배치, 동물 무리와 우두머리 오라, 시드가 주어진 표적·복제 순서, 최종 방어 보스의 표적과 행동을 Rust에서 일괄 계산한다. 그 밖의 순수 수식은 앞서 Java와 일치했던 Rust 결과를 같은 입력에만 쓴다. 최초 입력은 Java가 담당한다. |
+| `native` | 몬스터의 이동 벡터는 각 이동 시점에 Rust에서 계산한다. 몬스터 AI, 레인 진행도와 생존 성장, 진형, 타겟 선택, 광역 범위와 순서, 사망 스택, 부활 대기, 최종 방어 배치, 동물 무리와 우두머리 오라, 시드가 주어진 표적·복제 순서, 최종 방어 보스의 표적과 행동을 Rust에서 일괄 계산한다. 그 밖의 순수 수식은 앞서 Java와 일치했던 Rust 결과를 같은 입력에만 쓴다. 최초 입력은 Java가 담당한다. |
 
 `CombatRuntime`은 서버 스레드에서 시작하고 종료한다. 다른 스레드, 네이티브 파일 누락, 로드 오류에는 Java 경로가 남는다. 비교가 실패하면 해당 스레드의 전환을 중지하고 로그에 최초 불일치를 남긴다. 검증용 `semion.combat.required=true`는 로드 오류나 불일치를 테스트 실패로 처리한다. 네이티브 코드 자체가 프로세스를 종료시키는 문제는 같은 JVM 안에서 복구할 수 없다.
 
-현재 ABI 버전은 39다. Java와 Rust를 같은 소스에서 함께 빌드한다. `CombatBatch`는 틱 종료 또는 4,096행 도달 시 FFM으로 명령을 일괄 전송한다. 행은 96바이트로, 64비트 명령 번호와 double 인수 11개를 포함한다. 결과는 32바이트이며 double 4개다. `CombatRule`의 번호는 `combat-engine/src/bridge.rs`와 일치해야 한다. 입력 전체와 명령을 검사한다. 부동소수점 결과에 허용 오차를 두지 않는다. 피해·회복·통계·보호막 소모·보상 등 상태 변경은 서버에서 한 번만 처리한다.
+현재 ABI 버전은 40이다. 이전 버전의 DLL이나 dylib는 새 JAR과 함께 교체해야 한다. Java와 Rust를 같은 소스에서 함께 빌드한다. `CombatBatch`는 틱 종료 또는 4,096행 도달 시 FFM으로 명령을 일괄 전송한다. 행은 96바이트로, 64비트 명령 번호와 double 인수 11개를 포함한다. 결과는 32바이트이며 double 4개다. `CombatRule`의 번호는 `combat-engine/src/bridge.rs`와 일치해야 한다. 입력 전체와 명령을 검사한다. 부동소수점 결과에 허용 오차를 두지 않는다. 피해·회복·통계·보호막 소모·보상 등 상태 변경은 서버에서 한 번만 처리한다.
+
+#### 몬스터 행동과 이동
+
+`MonsterOrders`와 `combat-engine/src/monster_ai.rs`가 경유지 전환, 추격, 공격, 대기, 표적 해제, 수면·기절 중 재사용 대기 시간을 결정한다. 서버가 월드별로 활성 몬스터의 행동 입력을 모아서 한 번에 최대 4,096건을 보낸다. 몬스터의 원래 실행 차례가 오면 같은 틱의 선행 공격, 표적 변경, 밀림 등으로 달라진 입력을 다시 계산한다. `MONSTER_AI`가 계산한 행동을 원래 엔티티 순서로 한 번만 실행한다. 실제 타격과 선딜, 보상, 특수 소환 스킬은 기존 서버 훅을 따른다.
+
+`MONSTER_TRAVEL`은 방향 입력 정규화, 편주각에 따른 월드 좌표 변환, 지면 마찰과 공중 이동, 기존 속도를 반영해 이번 틱의 이동 벡터와 수평 감쇠율을 계산한다. 이동은 항목별로 직전 엔티티의 충돌·밀림 결과를 반영해야 하므로 실제 이동 시점에 호출한다. Fabric이 지형 경로, 블록과의 충돌 해소, 중력과 실제 위치 반영을 담당한다. 물속, 사다리, 가루눈, 탑승, 공중 부양 등은 Minecraft 이동을 사용한다.
+
+`LaneSpatialIndex`는 레벨·레인별 8×8칸 영역에서 방어 후보를 찾고 최종 방어, 지배된 몬스터, 보스와 플레이어를 구분한다. 거리가 같은 후보가 있으면 월드 순서를 보존한다. 일반 몬스터끼리도 서로 밀 수 있다. 단단한 충돌 형상이 없는 구간에서만 엔티티 충돌 형상 조회를 생략한다. 블록 충돌과 월드 경계 검사는 유지한다.
+
+모든 실행 모드에서 Java가 증강 선택과 태세 별칭을 선택 확정 시점에 저장한다. 몬스터 위치는 2틱 간격을 유지하고 일반 이동의 별도 속도 전송만 생략한다. 강제 이동은 동기화한다. `SemionAnimationHolder`는 관전자가 없는 동안 모델의 애니메이션과 부착 위치를 갱신하고 가상 요소별 비동기 업데이트를 생략한다.
+
+`Combat results`의 `MONSTER_AI`와 `MONSTER_TRAVEL`은 비교/적용 건수다. `aiBatches`는 일괄 계산 호출 수, `planned`와 `refreshed`는 일괄 결과 사용과 개별 재계산 횟수다. `swings`는 공격 시작 수, `plannedStrikes`는 그중 일괄 계산한 공격 시작 수다. 이 카운터는 타격 성공 수나 초당 처리량과 다르다.
+
+#### 다른 전투 계산
 
 `SurvivalBatch`는 레인 동기화 직전에 몬스터별 위치와 경유지, 생존 시간, 돌파 시간, 성장 주기를 모아 단일 호출로 일괄 계산한다. 실제 위치가 바뀌면 기존 경로에서 재계산한다. 레인 동기화 중 보스 도달 여부 등 입력이 바뀌었거나 버퍼 한도를 넘는 경우 해당 계산은 Java가 담당한다. 다음 레인의 처리에 같은 버퍼를 쓴다.
 
@@ -362,16 +376,16 @@ LIB="$PWD/combat-engine/target/release/libsemion_combat.dylib"
 ```sh
 W=build/combat-engine
 python3 -B scripts/combat-check/fallback.py --server "$TEST_FABRIC_26_3" \
-    --jar "$W/v39-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" \
-    --library "$W/v39-artifacts/libsemion_combat.dylib" \
-    --previous "$W/v38-artifacts/libsemion_combat.dylib"
+    --jar "$W/v40-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" \
+    --library "$W/v40-artifacts/libsemion_combat.dylib" \
+    --previous "$W/cfg39-artifacts/libsemion_combat.dylib"
 ```
 
-라이브러리 누락, ABI 38 로드, 고의로 다른 집중 사격 계산 결과를 전달한 경우를 시험했다. 세 경우 모두 일반 설정에서는 Java가 계산을 이어 갔다. `semion.combat.required=true`에서는 오류를 보고했다. 이 검사는 네이티브 프로세스 자체가 중단되는 고장까지 복구하지는 못한다.
+라이브러리 누락, 이전 ABI 로드, 고의로 다른 집중 사격 계산 결과를 전달한 경우를 시험했다. 세 경우 모두 일반 설정에서는 Java가 계산을 이어 갔다. `semion.combat.required=true`에서는 오류를 보고했다. 이 검사는 네이티브 프로세스 자체가 중단되는 고장까지 복구하지는 못한다.
 
 ### 로컬 배포 파일
 
-`build/combat-engine/SemionTD-26.3-combat-39-config-macOS-arm64.zip`과 `build/combat-engine/SemionTD-26.3-combat-39-config-Windows-x64.zip`은 기존 Fabric 설치와 함께 사용한다. 모드 JAR만 `mods`에 사용한다. 라이브러리와 검사 도구는 별도 경로에 둔다. 자동 설치나 운영 서버 재시작은 하지 않는다.
+`build/combat-engine/SemionTD-26.3-combat-40-macOS-arm64.zip`과 `build/combat-engine/SemionTD-26.3-combat-40-Windows-x64.zip`은 기존 Fabric 설치와 함께 사용한다. 모드 JAR만 `mods`에 사용한다. 라이브러리와 검사 도구는 별도 경로에 둔다. 자동 설치나 운영 서버 재시작은 하지 않는다.
 
 - macOS에서는 압축을 푼 폴더에서 `shasum -a 256 -c SHA256SUMS`, `./check-combat.sh`, `./simulate.sh --catalog-coverage`로 파일, FFM 연결 및 지원 타워를 확인한다.
 - Windows에서는 `check-combat.cmd`와 `simulate.cmd --catalog-coverage`를 사용한다. 셸 스크립트와 명령 파일은 함께 제공하는 `catalog/` 아래 `current.json`, `waves.json`, `income.json`, `villager-adv.json`을 사용한다.
@@ -382,8 +396,8 @@ python3 -B scripts/combat-check/fallback.py --server "$TEST_FABRIC_26_3" \
 ```sh
 W=build/combat-engine
 python3 -B scripts/combat-check/package.py --platform macOS-arm64 \
-    --jar "$W/cfg39-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" --native "$W/cfg39-artifacts" \
-    --catalog "$W/web_catalog" --output "$W/SemionTD-26.3-combat-39-config-macOS-arm64.zip"
+    --jar "$W/v40-artifacts/semion-td-1.0-SNAPSHOT+26.3.jar" --native "$W/v40-artifacts" \
+    --catalog "$W/web_catalog" --output "$W/SemionTD-26.3-combat-40-macOS-arm64.zip"
 ```
 
 ### Windows x64 점검
@@ -391,7 +405,8 @@ python3 -B scripts/combat-check/package.py --platform macOS-arm64 \
 Windows 패키지에는 26.3 JAR, x64 DLL, 독립 시뮬레이터 EXE, 카탈로그, 실행·검사 명령 파일, 점검용 JAR과 안내가 들어 있다. 테스트한 macOS 빌드와 모드 JAR의 SHA-256이 같다. 기존 서버의 Fabric·Polymer 및 다른 모드는 별도로 필요하다. `checks` 폴더는 서버 모드 디렉터리 밖에 둔다. Java 25 x64 환경에서 압축을 푼 뒤 명령 프롬프트에서 `check-combat.cmd`를 실행하면 서버를 띄우지 않고 7개 함수와 경기 두 틱을 검사한다.
 
 - DLL과 EXE는 Rust 1.100.1의 `x86_64-pc-windows-gnu` 타깃과 Zig 0.14.1의 MinGW 링커로 교차 빌드했다. 두 파일의 PE 형식과 의존성, DLL 내보내기 7개를 확인했다.
-- Windows DLL의 일부 순수 계산을 x64 에뮬레이터에서 실행했다. ABI 39, 설계도 512행을 포함한 피해·파견·상태 등 1,666행, 보스의 행동 결정 128회, 표적 정책 22종 × 32회가 macOS arm64 Rust 결과와 일치했다. `build/combat-engine/v39-windows-check.json`에 검사한 파일의 해시와 범위를 기록했다.
+- 2026-12-17 ABI 40 DLL을 x64 에뮬레이터에서 확인했다. 몬스터 AI 512행과 이동 512행, 피해·파견·상태 등 기존 판정이 macOS arm64 Rust 결과와 일치했다. `build/combat-engine/v40-windows-check.json`에 검사 범위와 해시가 있다. 이번 빌드는 Windows 실기에서 실행하지 않았다.
+- 이전 ABI 39 DLL의 일부 순수 계산을 x64 에뮬레이터에서 실행했다. 설계도 512행을 포함한 피해·파견·상태 등 1,666행, 보스의 행동 결정 128회, 표적 정책 22종 × 32회가 macOS arm64 Rust 결과와 일치했다. `build/combat-engine/v39-windows-check.json`에 검사한 파일의 해시와 범위를 기록했다.
 - 2026-12-16에 `scripts/combat-check/CombatSmoke.java`로 macOS와 Windows x64에서 배포 JAR의 Java FFM 호출을 확인했다. Windows Java 25.0.3에서는 추가 JVM 옵션 없이 ABI 39 DLL을 불러왔다. 네이티브 접근 경고가 한 번 표시됐고 7개 함수와 경기 두 틱 검사를 통과했다. Windows에서 전용 서버와 시뮬레이터 EXE는 실행하지 않았다.
 
 ## 전체 경기와 카탈로그 재현
@@ -492,8 +507,8 @@ python3 scripts/compare-combat-load.py build/combat-engine/java.log build/combat
 
 ```sh
 python3 scripts/combat-netty/run.py --server "$TEST_FABRIC_26_3" \
-    --artifacts build/combat-engine/v39-artifacts --output build/combat-engine/net/measurement \
-    --modes direct native shadow java
+    --artifacts build/combat-engine/v40-artifacts --output build/combat-engine/net/measurement \
+    --modes direct native shadow java --ticks 300 --counts 1 4 8 --from-config
 python3 scripts/combat-netty/report.py build/combat-engine/net/measurement
 python3 scripts/combat-netty/test_report.py
 ```
@@ -501,9 +516,42 @@ python3 scripts/combat-netty/test_report.py
 - `--server`는 Fabric 실행기와 서버 JAR, 라이브러리, Fabric API, Polymer, Friends & Foes 및 패치가 있는 테스트 설치다. Java 25 및 Loom 26.3의 common·client JAR 캐시가 필요하다. 아티팩트 폴더에는 Semion TD JAR과 같은 빌드의 네이티브 라이브러리가 하나씩 있어야 한다.
 - Java, Shadow, Native 검증 켬, Native 직접 적용을 각각 새 JVM에서 실행한다. 각 JVM 안에서 로컬 TCP 관전자를 1명, 4명, 8명 순서로 늘린다. 실제 게임 프로토콜로 레지스트리 및 청크를 받고 틱·텔레포트·연결 유지 응답을 보낸다. 리소스팩은 해시를 확인하고 로드 응답만 모사한다. 화면 렌더링, FPS, 외부 회선, 암호화된 온라인 로그인, 플레이어 입력은 측정하지 않는다.
 - 80틱 대기 후 25라운드 8개 레인에 주민·동물 타워 48기를 놓는다. 무증강, 공격, 방어, 인컴 증강을 각각 두 레인에 적용한다. 지형은 레인 단위로 벽을 두며, 시험용 Mixin이 타워와 몬스터의 숫자 ID, UUID와 엔티티 난수 시드를 결정한다. `--unseeded`는 이 고정을 끈다.
-- 300틱 동안 매 틱 레인 순서대로 돌파 수, 타워 수·체력·최대 체력·남은 스킬 대기 시간, 몬스터 수·체력·최대 체력·경로 진행도를 SHA-256으로 비교한다. 진행도와 대기 시간을 제외한 해시도 따로 비교한다. 최종 피해와 처치 수까지 비교하고 어긋나는 첫 틱을 기록한다. 고정 입력의 이 구간만 검증하며 구매, 업그레이드, 최종 방어와 전체 경기 기록의 동등성은 별도 검증 대상이다.
+- 300틱 동안 좌표·속도·표적 ID·애니메이션·타격 대기 상태를 매 틱 해시로 남긴다. 그와 별도로 매 틱 레인 순서대로 돌파 수, 타워 수·체력·최대 체력·남은 스킬 대기 시간, 몬스터 수·체력·최대 체력·경로 진행도를 SHA-256으로 비교한다. 진행도와 대기 시간을 제외한 해시도 따로 비교한다. 최종 피해와 처치 수까지 비교하고 어긋나는 첫 틱을 기록한다. 고정 입력의 이 구간만 검증하며 구매, 업그레이드, 최종 방어와 전체 경기 기록의 동등성은 별도 검증 대상이다.
 - 틱 시간은 Fabric 시작 이벤트부터 해당 틱의 레인 처리가 끝날 때까지다. 관측자는 각 채널의 이벤트 루프에 25ms 간격으로 작업을 예약한다. 지연 시간은 예약부터 실행까지이며 전체 왕복 시간이 아니다. Netty CPU는 채널이 공유하는 스레드를 한 번만 세고 스레드 CPU 시간 증가량을 측정 시간으로 나눈 뒤 더한다. 전송량은 소켓 쪽 Netty 핸들러에서 관측한 압축 후 바이트로 TCP 헤더는 제외한다. 쓰기 대기 시간은 채널별 쓰기 불가 시간의 합이다.
 - 전체 원본은 모드별 `netqa-*.json`, `peers.csv`, `server.log`와 `client.log`에 기록한다. `report.py`는 필수 모드와 시나리오, 접속 유지, 표본 누락, 전투 실행, 네이티브 사용 여부 및 쓰기 실패를 확인하고 `report.json`과 `load.csv`를 만든다.
+
+### 두 빌드의 이동과 전투 비교
+
+`--baseline`은 같은 테스트 코드로 이전 빌드를 다시 실행한 결과를 받는다. 비교 대상의 테스트 클래스와 리소스, Minecraft·Fabric·모드 의존성, 시드 설정, 틱 수, 관전자 수와 설정 로드 방식을 확인한다. 이동 해시가 없는 예전 로그는 빌드 간 동등성 증거에서 제외한다. CPU 분석은 각 서버에서 `--profile`로 JFR을 기록하는 별도 회차에서 진행한다.
+
+```sh
+QA=scripts/combat-netty
+W=build/combat-engine
+python3 -B "$QA/run.py" --server "$TEST_FABRIC_26_3" --artifacts "$W/cfg39-artifacts" \
+    --output "$W/net/before40" --modes java direct --from-config --counts 1 4 8 --ticks 300
+python3 -B "$QA/run.py" --server "$TEST_FABRIC_26_3" --artifacts "$W/v40-artifacts" \
+    --output "$W/net/after40" --modes direct java shadow native --from-config --counts 1 4 8 --ticks 300
+python3 -B "$QA/report.py" "$W/net/after40" --baseline "$W/net/before40"
+```
+
+### 2026-12-17 로컬 TCP 측정 (ABI 40)
+
+macOS arm64 Java 25에서 같은 게임 입력, 서버 의존성, 테스트 클래스와 리소스를 사용했다. 25라운드, 8레인, 타워 48기, 몬스터 576마리, 최대 동시 생존 575마리로 1·4·8명 관전자 구간마다 80틱 준비 후 300틱을 기록했다. 첫 회는 ABI 39 Java → ABI 39 Rust → ABI 40 Rust → ABI 40 Java 순서, 둘째 회는 역순이다. 첫 회의 Shadow와 전수 검증은 별도로 실행했다. 전수 검증 프로세스가 중단되어 같은 입력을 확인한 후 해당 모드를 처음부터 다시 측정했다. 중간에 종료된 자료는 제외했다.
+
+각 칸은 이전 빌드에서 새 빌드로 바뀐 값이다. Rust는 검증용 추가 JVM 옵션 없이 `native` 설정을 사용했다. 틱 평균과 p95는 두 회차의 600틱을 합친 값이다. Netty 지표는 두 회차 값의 평균이다.
+
+| 관전자 | Rust 틱 평균 ms | Rust 틱 p95 ms | Java 틱 평균 ms | Rust 전송 MiB/s | Rust Netty CPU 코어 | Rust 예약 지연 p99 ms |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 9.799 → 8.901 | 15.115 → 14.585 | 9.664 → 8.105 | 0.0830 → 0.0778 | 0.0185 → 0.0192 | 0.109 → 0.113 |
+| 4 | 8.441 → 7.212 | 12.718 → 11.725 | 8.703 → 7.351 | 0.3285 → 0.3072 | 0.0623 → 0.0652 | 0.095 → 0.191 |
+| 8 | 10.457 → 8.241 | 18.971 → 14.153 | 9.214 → 9.365 | 0.6519 → 0.6103 | 0.3182 → 0.2266 | 0.170 → 0.344 |
+
+- 새 Rust는 1·4·8명에서 기존 Rust보다 평균 틱 시간이 각각 9.2%, 14.6%, 21.2% 줄었다. 공간 인덱스·패킷·증강 캐시는 공통 개선이다. **새 Java와 비교**하면 새 Rust 평균은 1명에서 9.8% 길고, 4명·8명에서 각각 1.9%, 12.0% 짧았다.
+- 8명에서 기존 Rust는 회차별로 8.96/11.95ms, 새 Java는 7.16/11.57ms, 새 Rust는 8.23/8.26ms였다. 두 회차의 Netty CPU와 지연 차이가 컸다. 4명 Java 한 틱이 61.29ms였고 새 Rust 직접 적용에서 50ms 초과는 없었다. 관전자 실험에서 생성된 몬스터 중 처치 기록은 1건이다. 처치 연쇄가 많은 조합이나 외부 회선, 실제 렌더링으로 수치를 일반화할 수 없다.
+- 매 회 Rust 직접 적용 900틱에서 이동 456,306건과 AI 결정 229,017건을 처리했다. 223,254건은 일괄 결과, 5,763건은 개별 계산이다. 공격 시작 2,487건 중 1,926건을 일괄 처리했다. 두 회 모두 기존 Java와 이동·체력·틱 상태·타워별 기록·총 피해·처치 수가 일치했다. 8인 회차당 평균 네트워크 쓰기 횟수는 729,761회에서 679,257회로 줄었다.
+- 별도 450틱 JFR 실행에서 8인 Rust 서버 스레드의 실행 표본은 이전 1,383개, 새 버전 1,034개였다. 방어 대상이나 보스를 찾는 중 `Level.getEntities`를 호출한 표본은 17.28%에서 0건으로, `AugmentSnapshot.has`가 포함된 표본은 4.12%에서 0.39%로 줄었다. 여전히 `SemionMonsterEntity.aiStep`이 64.41%, 그중 이동을 포함한 `travel`이 전체의 33.46%였다. 스택은 서로 겹치며 표본 비율을 절대 시간이나 전체 틱 절감률로 환산할 수 없다. 기존 JFR은 이동 해시를 남기지 않아 이 회차의 대조는 공통 전투 기록만 사용했다.
+- 별도 26.3 클라이언트로 로컬 서버의 Polymer 팩을 받아 `ogre_champion`의 정지·보행을 관찰했다. 시야를 벗어난 동안 관전자 수가 1 → 0 → 1로 바뀌었고 복귀 시 이동한 위치에 걷는 모델 한 개가 보였다. 네이티브 적용은 이동 398건, 행동 199건이며 `failure=null`이었다. 캡처는 `build/combat-engine/ai40/` 아래 `idle.png`, `walk2.png`, `return.png`이다.
+- 원자료는 `build/combat-engine/ai40/`의 `base300`, `after300`, `repeat40`, `repeat39`에 있다. 요약과 회차별 표는 `build/combat-engine/SemionTD-26.3-combat-40-benchmark.html` 및 같은 이름의 JSON에 있다.
 
 ### 2026-12-16 로컬 TCP 측정 (ABI 39)
 

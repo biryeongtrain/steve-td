@@ -68,6 +68,8 @@ public final class NetworkBattle implements ModInitializer {
     private final Set<UUID> monsters = new HashSet<>();
     private final ByteBuffer vitals = ByteBuffer.allocate(1 << 18);
     private String healthHash;
+    private final ByteBuffer movement = ByteBuffer.allocate(1 << 18);
+    private String motionHash;
     private final List<Sample> ticks = new ArrayList<>();
     private final EconomyService economy = new EconomyService(EconomyConfig.defaultConfig());
     private final MonsterScalingConfig scaling = MonsterScalingConfig.defaultConfig();
@@ -96,7 +98,7 @@ public final class NetworkBattle implements ModInitializer {
         augments = new AugmentConfig(true, true, defaults.rarityWeights(), defaults.parameters(), defaults.disabledIds());
     }
 
-    private record Sample(int tick, long wallNs, long laneNs, int alive, int minTracked, int maxTracked, String state, String healthHash) {}
+    private record Sample(int tick, long wallNs, long laneNs, int alive, int minTracked, int maxTracked, String state, String healthHash, String motionHash) {}
     private record Report(String mode, boolean rechecked, int observers, int lanes, int round, int towers, long setupNs,
                           long start, long end, long startMs, long endMs, long cpuNs, long calls, long nativeNs, int spawned, int peakAlive,
                           double damage, double groupedDamage, int kills, List<TowerRoundMetricsSnapshot> towerResults,
@@ -168,7 +170,7 @@ public final class NetworkBattle implements ModInitializer {
             }
             int alive = lanes.stream().mapToInt(l -> l.activeMonsters().size()).sum();
             highWater = Math.max(highWater, alive);
-            ticks.add(new Sample(phase - 1, frameNs, laneNs, alive, min, max, fingerprint, healthHash));
+            ticks.add(new Sample(phase - 1, frameNs, laneNs, alive, min, max, fingerprint, healthHash, motionHash));
         }
         if (phase > DURATION) {
             finish();
@@ -189,6 +191,7 @@ public final class NetworkBattle implements ModInitializer {
     private String fingerprint() throws java.security.NoSuchAlgorithmException {
         frame.clear();
         vitals.clear();
+        movement.clear();
         for (var lane : lanes) {
             frame.putInt(lane.leakedCountThisRound()).putInt(lane.towers().size());
             vitals.putInt(lane.leakedCountThisRound()).putInt(lane.towers().size());
@@ -200,11 +203,25 @@ public final class NetworkBattle implements ModInitializer {
             frame.putInt(lane.activeMonsters().size());
             vitals.putInt(lane.activeMonsters().size());
             for (var enemy : lane.activeMonsters()) {
+                // Measured after the frame timer. Entity IDs are fixed by SeedMixin, including their AI phase.
+                movement.putInt(enemy.minecraftEntityId());
+                if (lane.arenaWorld().getEntity(enemy.minecraftEntityId()) instanceof SemionMonsterEntity mob) {
+                    Vec3 pos = mob.position();
+                    Vec3 delta = mob.getDeltaMovement();
+                    movement.put((byte) 1).putDouble(pos.x).putDouble(pos.y).putDouble(pos.z)
+                            .putDouble(delta.x).putDouble(delta.y).putDouble(delta.z)
+                            .putInt(mob.getTarget() == null ? -1 : mob.getTarget().getId())
+                            .putInt(mob.animationState().ordinal()).put((byte) (mob.hasPendingHit() ? 1 : 0));
+                } else {
+                    movement.put((byte) 0);
+                }
                 vitals.putDouble(enemy.health()).putDouble(enemy.maxHealth());
                 frame.putDouble(enemy.health()).putDouble(enemy.maxHealth()).putDouble(enemy.laneProgress());
             }
         }
         var digest = MessageDigest.getInstance("SHA-256");
+        digest.update(movement.flip());
+        motionHash = HexFormat.of().formatHex(digest.digest());
         digest.update(vitals.flip());
         healthHash = HexFormat.of().formatHex(digest.digest());
         digest.update(frame.flip());
