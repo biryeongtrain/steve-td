@@ -38,12 +38,38 @@ public final class FantasyBalance {
         return TowerBalanceRuntime.abilityInt(towerId, "duskProduction", 0);
     }
 
+    /** 여명 효과가 켜진 동안 여명을 생산하는 내 타워 하나하나에 더하는 생산량. */
+    public static int dawnAllyProduction(String towerId) {
+        return TowerBalanceRuntime.abilityInt(towerId, "dawnAllyProduction", 0);
+    }
+
+    public static int duskAllyProduction(String towerId) {
+        return TowerBalanceRuntime.abilityInt(towerId, "duskAllyProduction", 0);
+    }
+
     public static double healthBonus(String towerId, int producers) {
         return value(towerId, "dawnHealth") + value(towerId, "dawnHealthPerTower") * producers;
     }
 
     public static double damageBonus(String towerId, int producers) {
         return value(towerId, "duskDamage") + value(towerId, "duskDamagePerTower") * producers;
+    }
+
+    public static double darkHealth(String towerId) {
+        return value(towerId, "darkHealth");
+    }
+
+    public static double darkDamage(String towerId) {
+        return value(towerId, "darkDamage");
+    }
+
+    public static double darkAttackSpeed(String towerId) {
+        return value(towerId, "darkAttackSpeed");
+    }
+
+    /** 암흑기 라운드가 끝날 때 타워 하나가 올리는 암흑기 수치. */
+    public static int darkGauge(String towerId) {
+        return TowerBalanceRuntime.abilityInt(towerId, "darkGauge", 0);
     }
 
     public static double damageReduction(String towerId, int producers) {
@@ -64,7 +90,7 @@ public final class FantasyBalance {
         return Math.min(1.0, value(towerId, key) + growth);
     }
 
-    private static double value(String towerId, String key) {
+    static double value(String towerId, String key) {
         return Math.max(0.0, TowerBalanceRuntime.ability(towerId, key, 0.0));
     }
 }

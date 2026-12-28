@@ -3,6 +3,7 @@ package kim.biryeong.semiontd.tower;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
 import kim.biryeong.semiontd.tower.gamble.GamblePoker;
 import kim.biryeong.semiontd.tower.gamble.PokerTableTower;
 import kim.biryeong.semiontd.augment.AugmentCombat;
@@ -79,6 +80,12 @@ public final class ProductionTowerService {
         // 정원사는 한 명에 하나입니다.
         if (PlantTowers.isGardener(towerType) && laneContext.lane.towers().stream().anyMatch(existing ->
                 PlantTowers.isGardener(existing.type()) && laneContext.player.uuid().equals(existing.ownerPlayer())
+                        && !existing.isTemporaryCopy())) {
+            return TowerPlacementResult.TOWER_LIMIT_REACHED;
+        }
+        // 차원날개와 밀랍비늘도 한 명에 하나씩입니다.
+        if (FantasyTowers.isUnique(towerType) && laneContext.lane.towers().stream().anyMatch(existing ->
+                towerType.id().equals(existing.type().id()) && laneContext.player.uuid().equals(existing.ownerPlayer())
                         && !existing.isTemporaryCopy())) {
             return TowerPlacementResult.TOWER_LIMIT_REACHED;
         }

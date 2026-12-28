@@ -939,6 +939,10 @@ public abstract class Tower {
     public void onIgniteKill(SemionMonsterEntity target) {
     }
 
+    /** 이 타워가 건 지속 피해가 실제로 체력을 깎을 때마다 불립니다. */
+    public void onPoisonDamage(SemionMonsterEntity target, double dealtDamage) {
+    }
+
     public void onNearbyMonsterDeath(PlayerLane lane, Monster monster, Vec3 deathPosition) {
     }
 

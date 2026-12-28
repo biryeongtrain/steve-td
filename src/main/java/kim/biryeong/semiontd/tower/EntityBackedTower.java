@@ -192,7 +192,7 @@ public abstract class EntityBackedTower extends Tower {
         return false;
     }
 
-    private double anchorX() {
+    protected final double anchorX() {
         return position().x() + 0.5;
     }
 
@@ -204,7 +204,7 @@ public abstract class EntityBackedTower extends Tower {
         return 1.0;
     }
 
-    private double anchorZ() {
+    protected final double anchorZ() {
         return position().z() + 0.5;
     }
 }

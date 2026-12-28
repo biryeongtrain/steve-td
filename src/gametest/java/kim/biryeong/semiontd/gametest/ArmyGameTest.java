@@ -63,8 +63,8 @@ public final class ArmyGameTest {
             require(ProductionTowerCatalog.all().stream()
                     .filter(entry -> entry.availability() == ProductionTowerCatalog.Availability.JOB)
                     .filter(entry -> !kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.isBlueprintId(entry.type().id()))
-                    .filter(ProductionTowerCatalog.CatalogEntry::starter).count() == 155,
-                    "Built-ins must include 155 job starters including the ticket-gated joker, poker table, gardener, and new demon lord skills.");
+                    .filter(ProductionTowerCatalog.CatalogEntry::starter).count() == 159,
+                    "Built-ins must include 159 job starters including the ticket-gated joker, poker table, gardener, and new demon lord skills.");
             require(ProductionTowerService.availableTowers(game, owner).stream()
                     .filter(entry -> ArmyTowers.isArmyTower(entry.type())).count() == 3,
                     "Army must expose headquarters, guard, and combat starters.");

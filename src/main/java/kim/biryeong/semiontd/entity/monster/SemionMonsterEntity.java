@@ -818,6 +818,14 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         return timedEffects.hasSource(type, sourceId);
     }
 
+    public double timedEffectMagnitude(TimedEffectType type, Identifier sourceId) {
+        return timedEffects.magnitude(type, sourceId);
+    }
+
+    public double persistentEffectMagnitude(TimedEffectType type, Identifier sourceId) {
+        return timedEffects.persistentMagnitude(type, sourceId);
+    }
+
     public boolean setPersistentEffect(TimedEffectType type, Identifier sourceId, double magnitude) {
         return timedEffects.setPersistent(type, sourceId, magnitude);
     }
@@ -953,6 +961,7 @@ public class SemionMonsterEntity extends PathfinderMob implements AnimatedEntity
         double dealtDamage = Math.max(0.0, previousHealth - runtimeMonster.health());
         if (dealtDamage > 0.0) {
             poison.sourceTower().recordDamageDealt(this, dealtDamage, DamageType.MAGIC);
+            poison.sourceTower().onPoisonDamage(this, dealtDamage);
             if (killed) {
                 AugmentCombat.recordKillOrigin(poison.sourceTower(), runtimeMonster);
                 poison.sourceTower().recordKill();

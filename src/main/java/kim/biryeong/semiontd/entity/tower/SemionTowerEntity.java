@@ -26,6 +26,7 @@ import kim.biryeong.semiontd.entity.defender.LaneDefenseEntity;
 import kim.biryeong.semiontd.entity.healing.HealingTarget;
 import kim.biryeong.semiontd.entity.model.BilDeathVisual;
 import kim.biryeong.semiontd.entity.model.SemionBilModelCache;
+import kim.biryeong.semiontd.entity.model.TowerModelHolder;
 import kim.biryeong.semiontd.entity.monster.Monster;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.visual.EntityVisual;
@@ -1610,7 +1611,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
         holder = null;
 
         SemionBilModelCache.load(modelId).ifPresent(model -> {
-            holder = new LivingEntityHolder<>(this, model);
+            holder = new TowerModelHolder<>(this, model);
             holderAttachment = EntityAttachment.ofTicking(holder, this);
             // A fresh holder has not started the cached animation state yet.
             animationState = null;

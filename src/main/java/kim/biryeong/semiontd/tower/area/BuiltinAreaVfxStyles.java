@@ -5,6 +5,7 @@ import kim.biryeong.semiontd.api.area.AreaVfxOutput;
 import kim.biryeong.semiontd.api.area.AreaVfxParticle;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 
 public final class BuiltinAreaVfxStyles {
@@ -13,6 +14,9 @@ public final class BuiltinAreaVfxStyles {
     private static final AreaVfxParticle DRAGON_MAGENTA_PARTICLE = particle(0xFF2BD6, 1.4F, "witch");
     private static final AreaVfxParticle DRAGON_VIOLET_PARTICLE = particle(0xB52CFF, 1.2F, "dragon_breath");
     private static final AreaVfxParticle DRAGON_PURPLE_PARTICLE = particle(0x6F2DBD, 1.0F, "dragon_breath");
+    private static final AreaVfxParticle EMBER_PARTICLE = particle(0xFF7A1F, 1.4F, "flame");
+    private static final AreaVfxParticle FLAME_PARTICLE = new AreaVfxParticle(
+            ParticleTypes.FLAME, Identifier.fromNamespaceAndPath("minecraft", "flame"));
     private static final int DRAGON_WAVE_RAYS = 12;
 
     private BuiltinAreaVfxStyles() {
@@ -28,6 +32,7 @@ public final class BuiltinAreaVfxStyles {
         registry.register(AreaVfxStyles.BUFF, BuiltinAreaVfxStyles::buff);
         registry.register(AreaVfxStyles.DEBUFF, BuiltinAreaVfxStyles::debuff);
         registry.register(AreaVfxStyles.DRAGON_BREATH, BuiltinAreaVfxStyles::dragonSplash);
+        registry.register(AreaVfxStyles.BURNING_GROUND, BuiltinAreaVfxStyles::burningGround);
     }
 
     private static void splash(AreaVfxContext context, AreaVfxOutput output) {
@@ -114,6 +119,14 @@ public final class BuiltinAreaVfxStyles {
             output.trail(DRAGON_MAGENTA_PARTICLE, center.add(0.0, 0.18, 0.0), innerControl, transition, 7, false);
             output.trail(DRAGON_PURPLE_PARTICLE, transition, outerControl, edge, 9, false);
         }
+    }
+
+    /** 장판이 남아 있는 동안 되풀이해 그립니다. 테두리는 범위, 안쪽 불꽃은 바닥을 나타냅니다. */
+    private static void burningGround(AreaVfxContext context, AreaVfxOutput output) {
+        int outline = outlinePoints(context.radius());
+        output.circle(EMBER_PARTICLE, context.center(), context.radius(), outline, true);
+        output.circle(FLAME_PARTICLE, context.center(), context.radius() * 0.7, Math.max(12, outline / 3), true);
+        output.circle(FLAME_PARTICLE, context.center(), context.radius() * 0.35, Math.max(8, outline / 6), false);
     }
 
     private static void hitTrails(AreaVfxContext context, AreaVfxOutput output, int points) {

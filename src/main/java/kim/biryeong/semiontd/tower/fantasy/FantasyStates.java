@@ -1,12 +1,15 @@
 package kim.biryeong.semiontd.tower.fantasy;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import kim.biryeong.semiontd.game.PlayerLane;
 import kim.biryeong.semiontd.tower.Tower;
+import kim.biryeong.semiontd.ui.SemionText;
+import net.minecraft.server.level.ServerPlayer;
 
-/** 플레이어별 시기와 암흑기 수치. 라운드가 끝날 때 한 번만 정산합니다. */
+/** 플레이어별 시기와 암흑기 수치. 시기는 타워가 바뀔 때마다, 암흑기 수치는 라운드가 끝날 때만 바뀝니다. */
 public final class FantasyStates {
     private static final Map<UUID, State> STATES = new ConcurrentHashMap<>();
 
@@ -17,9 +20,13 @@ public final class FantasyStates {
         public static final State INITIAL = new State(FantasyPeriod.NONE, 0);
     }
 
-    /** 한 플레이어가 설치한 타워의 생산량 합과, 각 쪽을 생산하는 타워 수. */
-    public record Production(long dawn, long dusk, int dawnTowers, int duskTowers) {
-        public static final Production EMPTY = new Production(0, 0, 0, 0);
+    /**
+     * 한 플레이어의 생산량 합(지금 시기의 추가 생산 포함), 각 쪽을 생산하는 타워 수, 추가 생산을 뺀 기본 합.
+     * full은 시기와 관계없이 양쪽 추가 생산을 모두 넣은 합이며 시기를 정할 때 씁니다. 지금 시기의 추가 생산만 넣으면
+     * 같은 편성도 놓은 순서에 따라 시기가 달라지고, 한 번 정해진 시기에서 벗어나지 못합니다.
+     */
+    public record Production(long dawn, long dusk, int dawnTowers, int duskTowers, long baseDawn, long baseDusk,
+            long fullDawn, long fullDusk) {
     }
 
     public static State state(UUID playerId) {
@@ -41,43 +48,85 @@ public final class FantasyStates {
      * 양쪽 모두 0이면 균형으로 보지 않습니다.
      */
     public static State settle(State current, long dawn, long dusk, long threshold) {
-        long darkness;
-        FantasyPeriod period;
-        if (dawn == dusk) {
-            darkness = current.darkness() + dawn + dusk;
-            period = dawn > 0 ? FantasyPeriod.GOLDEN : FantasyPeriod.NONE;
-        } else {
-            darkness = Math.max(0, current.darkness() - Math.abs(dawn - dusk));
-            period = dawn > dusk ? FantasyPeriod.DAWN : FantasyPeriod.DUSK;
+        return settle(current, dawn, dusk, dawn, dusk, threshold);
+    }
+
+    /** 시기는 양쪽 추가 생산을 모두 넣어 정하고, 암흑기 수치는 기본 생산량으로만 움직입니다. */
+    static State settle(State current, long dawn, long dusk, long baseDawn, long baseDusk, long threshold) {
+        long darkness = dawn == dusk
+                ? current.darkness() + baseDawn + baseDusk
+                : Math.max(0, current.darkness() - Math.abs(baseDawn - baseDusk));
+        return new State(periodOf(dawn, dusk, darkness, threshold), darkness);
+    }
+
+    static FantasyPeriod periodOf(long dawn, long dusk, long darkness, long threshold) {
+        if (darkness >= threshold) {
+            return FantasyPeriod.DARK;
         }
-        return new State(darkness >= threshold ? FantasyPeriod.DARK : period, darkness);
+        if (dawn == dusk) {
+            return dawn > 0 ? FantasyPeriod.GOLDEN : FantasyPeriod.NONE;
+        }
+        return dawn > dusk ? FantasyPeriod.DAWN : FantasyPeriod.DUSK;
+    }
+
+    /** 설치·업그레이드·판매로 바뀐 생산량을 시기에 바로 반영합니다. 암흑기 수치는 그대로 둡니다. */
+    static void refresh(UUID playerId, PlayerLane lane) {
+        if (playerId == null || lane == null) {
+            return;
+        }
+        State current = state(playerId);
+        Production production = production(playerId, lane);
+        FantasyPeriod period = periodOf(production.fullDawn(), production.fullDusk(),
+                current.darkness(), FantasyBalance.darkThreshold());
+        if (period != current.period()) {
+            STATES.put(playerId, new State(period, current.darkness()));
+            announce(playerId, lane);
+        }
+    }
+
+    public static void announce(UUID playerId, PlayerLane lane) {
+        if (lane.arenaWorld() == null) {
+            return;
+        }
+        ServerPlayer player = lane.arenaWorld().getServer().getPlayerList().getPlayer(playerId);
+        if (player != null) {
+            State state = state(playerId);
+            player.sendSystemMessage(SemionText.prefixedMini("<bold>" + state.period().markup()
+                    + "</bold> <gray>· 암흑기 수치 " + state.darkness() + " / "
+                    + FantasyBalance.darkThreshold() + "</gray>"));
+        }
     }
 
     public static State settleRound(UUID playerId, PlayerLane lane) {
         Production production = production(playerId, lane);
-        State next = settle(state(playerId), production.dawn(), production.dusk(), FantasyBalance.darkThreshold());
+        State current = state(playerId);
+        if (current.period() == FantasyPeriod.DARK) {
+            long gauge = ownTowers(playerId, lane).stream()
+                    .mapToLong(tower -> FantasyBalance.darkGauge(tower.type().id())).sum();
+            current = new State(current.period(), current.darkness() + gauge);
+        }
+        State next = settle(current, production.fullDawn(), production.fullDusk(),
+                production.baseDawn(), production.baseDusk(), FantasyBalance.darkThreshold());
         STATES.put(playerId, next);
         return next;
     }
 
     /** 전투 중 쓰러진 타워도 설치된 타워이므로 포함합니다. 임시 복제본은 제외합니다. */
     public static Production production(UUID playerId, PlayerLane lane) {
-        if (playerId == null || lane == null) {
-            return Production.EMPTY;
-        }
         long dawn = 0;
         long dusk = 0;
         int dawnTowers = 0;
         int duskTowers = 0;
-        for (Tower tower : lane.towers()) {
-            if (!playerId.equals(tower.ownerPlayer()) || tower.isTemporaryCopy()
-                    || !FantasyTowers.isFantasyTower(tower.type())) {
-                continue;
-            }
+        long dawnBonus = 0;
+        long duskBonus = 0;
+        FantasyPeriod period = state(playerId).period();
+        for (Tower tower : ownTowers(playerId, lane)) {
             int dawnOutput = FantasyBalance.dawnProduction(tower.type().id());
             int duskOutput = FantasyBalance.duskProduction(tower.type().id());
             dawn += dawnOutput;
             dusk += duskOutput;
+            dawnBonus += FantasyBalance.dawnAllyProduction(tower.type().id());
+            duskBonus += FantasyBalance.duskAllyProduction(tower.type().id());
             if (dawnOutput > 0) {
                 dawnTowers++;
             }
@@ -85,6 +134,19 @@ public final class FantasyStates {
                 duskTowers++;
             }
         }
-        return new Production(dawn, dusk, dawnTowers, duskTowers);
+        long fullDawn = dawn + dawnBonus * dawnTowers;
+        long fullDusk = dusk + duskBonus * duskTowers;
+        return new Production(period.dawnActive() ? fullDawn : dawn, period.duskActive() ? fullDusk : dusk,
+                dawnTowers, duskTowers, dawn, dusk, fullDawn, fullDusk);
+    }
+
+    static List<Tower> ownTowers(UUID playerId, PlayerLane lane) {
+        if (playerId == null || lane == null) {
+            return List.of();
+        }
+        return lane.towers().stream()
+                .filter(tower -> playerId.equals(tower.ownerPlayer()) && !tower.isTemporaryCopy()
+                        && FantasyTowers.isFantasyTower(tower.type()))
+                .toList();
     }
 }

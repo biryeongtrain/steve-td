@@ -113,13 +113,16 @@ public final class SemionBilModelCache {
      * <p>BIL은 큐브 회전을 아이템 모델 요소로 옮기면서 0이 아닌 첫 축 하나만 남깁니다. 그래서 블록벤치에서 여러 축으로
      * 기울인 판이 게임에서는 엉뚱한 방향의 막대로 보입니다. 그룹(뼈)은 회전 전체를 쿼터니언으로 옮기므로, 큐브의 회전과
      * 회전축을 새 그룹({@code <이름>_rot})에 넘기고 큐브는 돌리지 않습니다. 모델 파일은 그대로 두고 불러올 때만 고칩니다.
+     *
+     * <p>그룹 목록이 따로 없는 4.x 형식은 건드리지 않습니다. 이 형식에서는 새 그룹의 회전을 읽지 못해 큐브가 사라지고, 26.3의
+     * BIL과 클라이언트는 여러 축 회전을 그대로 표시합니다.
      */
     public static int wrapMultiAxisRotations(JsonObject model) {
         if (!model.has("elements") || !model.has("outliner") || !model.get("outliner").isJsonArray()) {
             return 0;
         }
         if (!model.has("groups") || !model.get("groups").isJsonArray()) {
-            model.add("groups", new JsonArray());
+            return 0;
         }
         JsonArray groups = model.getAsJsonArray("groups");
         int changed = 0;

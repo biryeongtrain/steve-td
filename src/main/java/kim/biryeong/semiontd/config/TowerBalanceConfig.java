@@ -1062,6 +1062,19 @@ public record TowerBalanceConfig(
         putUpgrade(upgrades, FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY.id(), 110);
         putUpgrade(upgrades, FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY.id(), 60);
         putUpgrade(upgrades, FantasyTowers.STAR_FAIRY, FantasyTowers.DUSK_STAR_FAIRY.id(), 110);
+        putUpgrade(upgrades, FantasyTowers.LIFE_SPRING, FantasyTowers.GUARDIAN_SPRING.id(), 220);
+        putUpgrade(upgrades, FantasyTowers.GUARDIAN_SPRING, FantasyTowers.SUN_SPRING.id(), 360);
+        putUpgrade(upgrades, FantasyTowers.LIFE_SPRING, FantasyTowers.STORM_SPRING.id(), 250);
+        putUpgrade(upgrades, FantasyTowers.STORM_SPRING, FantasyTowers.RAGNAROK_SPRING.id(), 400);
+        putUpgrade(upgrades, FantasyTowers.LIFE_SPRING, FantasyTowers.PITCH_BLACK_SPRING.id(), 300);
+        putUpgrade(upgrades, FantasyTowers.PITCH_BLACK_SPRING, FantasyTowers.CHAOS_SPRING.id(), 400);
+        putUpgrade(upgrades, FantasyTowers.SCALE_GUARDIAN, FantasyTowers.BLUE_SCALE_GUARDIAN.id(), 230);
+        putUpgrade(upgrades, FantasyTowers.SCALE_GUARDIAN, FantasyTowers.SUN_GATEKEEPER.id(), 200);
+        putUpgrade(upgrades, FantasyTowers.SUN_GATEKEEPER, FantasyTowers.RADIANT_GATEKEEPER.id(), 300);
+        putUpgrade(upgrades, FantasyTowers.RADIANT_GATEKEEPER, FantasyTowers.JUDGE.id(), 450);
+        putUpgrade(upgrades, FantasyTowers.SCALE_GUARDIAN, FantasyTowers.MOONLIGHT_GATEKEEPER.id(), 200);
+        putUpgrade(upgrades, FantasyTowers.MOONLIGHT_GATEKEEPER, FantasyTowers.FULL_MOON_GATEKEEPER.id(), 300);
+        putUpgrade(upgrades, FantasyTowers.FULL_MOON_GATEKEEPER, FantasyTowers.ENFORCER.id(), 450);
     }
 
     private static void putFantasyAbilities(Map<String, Map<String, Double>> abilities) {
@@ -1102,6 +1115,189 @@ public record TowerBalanceConfig(
                 "duskSplashRatioPerTower", 0.02,
                 "duskSplashRatioCap", 0.2
         ));
+        putAbilities(abilities, FantasyTowers.LIFE_SPRING.id(), Map.ofEntries(
+                Map.entry("dawnHealAmount", 10.0),
+                Map.entry("dawnHealMissingRatio", 0.03),
+                Map.entry("dawnHealCooldownTicks", 100.0),
+                Map.entry("duskStrikeDamage", 10.0),
+                Map.entry("duskStrikeMissingRatio", 0.01),
+                Map.entry("duskStrikeCooldownTicks", 100.0),
+                Map.entry("duskStrikeTargets", 1.0)
+        ));
+        putAbilities(abilities, FantasyTowers.GUARDIAN_SPRING.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 15.0),
+                Map.entry("dawnHealAmount", 30.0),
+                Map.entry("dawnHealMissingRatio", 0.03),
+                Map.entry("dawnHealCooldownTicks", 100.0),
+                Map.entry("dawnDamageReduction", 0.15),
+                Map.entry("dawnAuraRadius", 3.0),
+                Map.entry("dawnAuraDamageReduction", 0.05),
+                Map.entry("dawnAuraMaxStacks", 3.0),
+                Map.entry("duskStrikeDamage", 50.0),
+                Map.entry("duskStrikeMissingRatio", 0.02),
+                Map.entry("duskStrikeCooldownTicks", 100.0),
+                Map.entry("duskStrikeTargets", 1.0),
+                Map.entry("duskStrikeVulnerability", 0.15),
+                Map.entry("duskStrikeVulnerabilityTicks", 100.0)
+        ));
+        putAbilities(abilities, FantasyTowers.SUN_SPRING.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 25.0),
+                Map.entry("dawnHealAmount", 50.0),
+                Map.entry("dawnHealMissingRatio", 0.04),
+                Map.entry("dawnHealCooldownTicks", 100.0),
+                Map.entry("dawnDamageReduction", 0.25),
+                Map.entry("dawnAuraRadius", 4.0),
+                Map.entry("dawnAuraDamageReduction", 0.06),
+                Map.entry("dawnAuraMaxHealth", 0.03),
+                Map.entry("dawnAuraMaxStacks", 3.0),
+                Map.entry("duskStrikeDamage", 100.0),
+                Map.entry("duskStrikeMissingRatio", 0.02),
+                Map.entry("duskStrikeCooldownTicks", 100.0),
+                Map.entry("duskStrikeTargets", 2.0),
+                Map.entry("duskStrikeVulnerability", 0.25),
+                Map.entry("duskStrikeVulnerabilityTicks", 100.0)
+        ));
+        putAbilities(abilities, FantasyTowers.STORM_SPRING.id(), Map.ofEntries(
+                Map.entry("duskProduction", 15.0),
+                Map.entry("dawnRetaliationChance", 0.4),
+                Map.entry("dawnRetaliationDamage", 5.0),
+                Map.entry("dawnRetaliationPerDusk", 0.5),
+                Map.entry("duskBurnRadius", 3.0),
+                Map.entry("duskBurnDamage", 30.0),
+                Map.entry("duskBurnTicks", 80.0),
+                Map.entry("duskAllyDamage", 0.01)
+        ));
+        putAbilities(abilities, FantasyTowers.RAGNAROK_SPRING.id(), Map.ofEntries(
+                Map.entry("duskProduction", 25.0),
+                Map.entry("dawnRetaliationChance", 0.6),
+                Map.entry("dawnRetaliationDamage", 10.0),
+                Map.entry("dawnRetaliationPerDusk", 0.5),
+                Map.entry("dawnRetaliationStunTicks", 20.0),
+                Map.entry("duskBurnRadius", 3.0),
+                Map.entry("duskBurnDamage", 60.0),
+                Map.entry("duskBurnTicks", 80.0),
+                Map.entry("duskAllyDamage", 0.01),
+                Map.entry("duskAllyAttackSpeed", 0.01)
+        ));
+        putAbilities(abilities, FantasyTowers.PITCH_BLACK_SPRING.id(), Map.ofEntries(
+                Map.entry("dawnHealth", 100.0),
+                Map.entry("duskDamage", 5.0),
+                Map.entry("darkHealth", 200.0),
+                Map.entry("darkDamage", 30.0),
+                Map.entry("darkAttackSpeed", 0.3),
+                Map.entry("darkSplashRadius", 2.5),
+                Map.entry("darkSplashRatio", 0.5),
+                Map.entry("darkGauge", 30.0)
+        ));
+        putAbilities(abilities, FantasyTowers.CHAOS_SPRING.id(), Map.ofEntries(
+                Map.entry("dawnHealth", 100.0),
+                Map.entry("duskDamage", 5.0),
+                Map.entry("darkHealth", 400.0),
+                Map.entry("darkDamage", 50.0),
+                Map.entry("darkAttackSpeed", 0.3),
+                Map.entry("darkSplashRadius", 2.5),
+                Map.entry("darkSplashRatio", 0.5),
+                Map.entry("darkBoltDamage", 300.0),
+                Map.entry("darkBoltCooldownTicks", 100.0),
+                Map.entry("darkGauge", 60.0)
+        ));
+        putAbilities(abilities, FantasyTowers.SCALE_GUARDIAN.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 10.0),
+                Map.entry("duskProduction", 5.0),
+                Map.entry("goldenIncomeDamage", 0.3),
+                Map.entry("dawnAllyProduction", 5.0),
+                Map.entry("duskAllyProduction", 5.0)
+        ));
+        putAbilities(abilities, FantasyTowers.BLUE_SCALE_GUARDIAN.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 20.0),
+                Map.entry("duskProduction", 10.0),
+                Map.entry("goldenIncomeDamage", 0.5),
+                Map.entry("dawnAllyProduction", 5.0),
+                Map.entry("duskAllyProduction", 5.0)
+        ));
+        putAbilities(abilities, FantasyTowers.SUN_GATEKEEPER.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 25.0),
+                Map.entry("burnRatio", 0.25),
+                Map.entry("burnTicks", 60.0),
+                Map.entry("dawnAllyProduction", 10.0),
+                Map.entry("dawnDuskTowerDamagePenalty", 0.1),
+                Map.entry("duskSelfDamagePenalty", 0.2)
+        ));
+        putAbilities(abilities, FantasyTowers.RADIANT_GATEKEEPER.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 35.0),
+                Map.entry("burnRatio", 0.3),
+                Map.entry("burnTicks", 60.0),
+                Map.entry("burnSpreadRadius", 5.0),
+                Map.entry("dawnAllyProduction", 10.0),
+                Map.entry("dawnDuskTowerDamagePenalty", 0.1),
+                Map.entry("duskSelfDamagePenalty", 0.5)
+        ));
+        putAbilities(abilities, FantasyTowers.JUDGE.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 50.0),
+                Map.entry("burnRatio", 0.35),
+                Map.entry("burnTicks", 60.0),
+                Map.entry("burnSpreadRadius", 5.0),
+                Map.entry("dawnAllyProduction", 15.0),
+                Map.entry("dawnDuskTowerDamagePenalty", 0.1),
+                Map.entry("duskSelfDamagePenalty", 0.5),
+                Map.entry("finalDawnProduction", 1500.0),
+                Map.entry("finalRange", 1.0),
+                Map.entry("finalDodge", 0.08)
+        ));
+        putAbilities(abilities, FantasyTowers.MOONLIGHT_GATEKEEPER.id(), Map.ofEntries(
+                Map.entry("duskProduction", 30.0),
+                Map.entry("goldenDamage", 0.2),
+                Map.entry("goldenWeaken", 0.05),
+                Map.entry("goldenWeakenMaxStacks", 3.0),
+                Map.entry("dawnAllyProduction", 10.0),
+                Map.entry("duskAllyProduction", 10.0)
+        ));
+        putAbilities(abilities, FantasyTowers.FULL_MOON_GATEKEEPER.id(), Map.ofEntries(
+                Map.entry("duskProduction", 40.0),
+                Map.entry("goldenDamage", 0.3),
+                Map.entry("goldenWeaken", 0.075),
+                Map.entry("goldenWeakenMaxStacks", 3.0),
+                Map.entry("dawnAllyProduction", 10.0),
+                Map.entry("duskAllyProduction", 10.0)
+        ));
+        putAbilities(abilities, FantasyTowers.ENFORCER.id(), Map.ofEntries(
+                Map.entry("duskProduction", 50.0),
+                Map.entry("duskAllyProduction", 15.0),
+                Map.entry("rampDamage", 0.05),
+                Map.entry("rampDamageCap", 1.0),
+                Map.entry("killDamage", 0.1),
+                Map.entry("dawnSelfDamagePenalty", 0.5),
+                Map.entry("duskDawnTowerHealthPenalty", 0.1),
+                Map.entry("finalDuskProduction", 1500.0),
+                Map.entry("finalMaxHealth", 0.1),
+                Map.entry("finalBonusHitChance", 0.08),
+                Map.entry("finalBonusHitDamage", 0.5)
+        ));
+        putAbilities(abilities, FantasyTowers.DIMENSION_WING.id(), Map.ofEntries(
+                Map.entry("duskProduction", 200.0),
+                Map.entry("attackDamageRatio", 0.6),
+                Map.entry("attackDamagePerDusk", 0.001),
+                Map.entry("attackHits", 3.0),
+                Map.entry("dawnWardMaxStacks", 6.0),
+                Map.entry("dawnWardDamage", 1.0),
+                Map.entry("duskBlinkHealthRatio", 0.33),
+                Map.entry("duskBlinkDistance", 6.0),
+                Map.entry("duskBlinkHiddenTicks", 10.0),
+                Map.entry("duskBlinkRadius", 3.0),
+                Map.entry("duskBlinkDamageRatio", 2.0),
+                Map.entry("duskBlinkCooldownTicks", 60.0)
+        ));
+        putAbilities(abilities, FantasyTowers.WAXSCALE.id(), Map.ofEntries(
+                Map.entry("dawnProduction", 200.0),
+                Map.entry("healthPerDawn", 1.0),
+                Map.entry("dawnHarden", 0.003),
+                Map.entry("dawnHardenMaxStacks", 100.0),
+                Map.entry("dawnLegacyHealthRatio", 1.0),
+                Map.entry("duskSlow", 0.15),
+                Map.entry("duskSlowMaxStacks", 3.0),
+                Map.entry("duskSlowRadius", 2.0),
+                Map.entry("duskSlowTicks", 80.0)
+        ));
     }
 
     private void validateFantasyAbilities() {
@@ -1111,11 +1307,23 @@ public record TowerBalanceConfig(
         validateRange(global, "darkMaxHealthPenalty", 0.0, 0.9);
         validateRange(global, "darkDamagePenalty", 0.0, 0.9);
         for (TowerType type : FantasyTowers.all()) {
-            validateIntegral(type.id(), true, "dawnProduction", "duskProduction");
+            validateIntegral(type.id(), true, "dawnProduction", "duskProduction", "dawnAuraMaxStacks",
+                    "dawnRetaliationStunTicks", "darkGauge", "dawnAllyProduction", "duskAllyProduction",
+                    "finalDawnProduction", "finalDuskProduction", "dawnWardMaxStacks", "duskBlinkHiddenTicks",
+                    "duskBlinkCooldownTicks", "dawnHardenMaxStacks");
+            validateIntegral(type.id(), false, "dawnHealCooldownTicks", "duskStrikeCooldownTicks", "duskStrikeTargets",
+                    "duskStrikeVulnerabilityTicks", "duskBurnTicks", "darkBoltCooldownTicks", "burnTicks",
+                    "goldenWeakenMaxStacks", "attackHits", "duskSlowMaxStacks", "duskSlowTicks");
             validateRatios(type.id(),
+                    "dawnHealMissingRatio", "duskStrikeMissingRatio", "dawnAuraDamageReduction",
+                    "dawnRetaliationChance", "darkSplashRatio",
                     "dawnDamageReduction", "dawnDamageReductionPerTower", "dawnDamageReductionCap",
-                    "duskSplashRatio", "duskSplashRatioPerTower", "duskSplashRatioCap");
+                    "duskSplashRatio", "duskSplashRatioPerTower", "duskSplashRatioCap",
+                    "dawnDuskTowerDamagePenalty", "duskDawnTowerHealthPenalty", "dawnSelfDamagePenalty",
+                    "duskSelfDamagePenalty", "goldenWeaken", "finalDodge", "finalBonusHitChance", "duskBlinkHealthRatio",
+                    "dawnHarden", "duskSlow");
         }
+        validateRange(FantasyTowers.DIMENSION_WING.id(), "attackDamageRatio", 0.01, 100.0);
     }
 
     private static void putPetOwnerAbilities(

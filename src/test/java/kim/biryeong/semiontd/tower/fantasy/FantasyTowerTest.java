@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.model.SemionBilModelCache;
@@ -78,6 +79,15 @@ class FantasyTowerTest {
     }
 
     @Test
+    void extraProductionDecidesThePeriodButNotTheDarkness() {
+        FantasyStates.State before = new FantasyStates.State(FantasyPeriod.GOLDEN, 100);
+        assertEquals(new FantasyStates.State(FantasyPeriod.GOLDEN, 600),
+                FantasyStates.settle(before, 625, 625, 250, 250, 3000));
+        assertEquals(new FantasyStates.State(FantasyPeriod.DAWN, 90),
+                FantasyStates.settle(before, 625, 250, 60, 50, 3000));
+    }
+
+    @Test
     void scalingEffectsStopAtTheirCaps() {
         String spring = FantasyTowers.RADIANT_SPRING_FAIRY.id();
         assertEquals(0.11, FantasyBalance.damageReduction(spring, 1), 1.0E-9);
@@ -89,22 +99,45 @@ class FantasyTowerTest {
     }
 
     @Test
-    void oneStarterBranchesIntoDawnAndDuskRoutes() {
+    void startersBranchIntoTheirRoutes() {
         SemionJob job = JobRegistry.find(FantasyTowerJob.ID).orElseThrow();
         List<TowerType> starters = ProductionTowerCatalog.all().stream()
                 .filter(entry -> FantasyTowers.isFantasyTower(entry.type()) && entry.starter())
                 .map(ProductionTowerCatalog.CatalogEntry::type).toList();
-        assertEquals(List.of(FantasyTowers.COLORLESS_FAIRY.id()), starters.stream().map(TowerType::id).toList());
+        assertEquals(Set.of(FantasyTowers.COLORLESS_FAIRY.id(), FantasyTowers.LIFE_SPRING.id(),
+                        FantasyTowers.SCALE_GUARDIAN.id(), FantasyTowers.DIMENSION_WING.id(),
+                        FantasyTowers.WAXSCALE.id()),
+                starters.stream().map(TowerType::id).collect(Collectors.toSet()));
+        assertEquals(5, starters.size());
         for (TowerType type : FantasyTowers.all()) {
             assertEquals(List.of(job), JobRegistry.all().stream()
                     .filter(candidate -> candidate.includesTowerInCatalog(type)).toList(), type.id());
-            assertInstanceOf(FantasyTower.class, ProductionTowerCatalog.find(type.id()).orElseThrow()
-                    .create(UUID.randomUUID(), TeamId.RED, 1, new GridPosition(0, 80, 0)));
+            var created = ProductionTowerCatalog.find(type.id()).orElseThrow()
+                    .create(UUID.randomUUID(), TeamId.RED, 1, new GridPosition(0, 80, 0));
+            assertInstanceOf(FantasyTower.class, created);
+            assertEquals(FantasyTowers.isSpring(type), created instanceof FantasySpringTower, type.id());
+            assertEquals(FantasyTowers.isGuardian(type), created instanceof FantasyGuardianTower, type.id());
+            assertEquals(FantasyTowers.isDimensionWing(type), created instanceof FantasyDimensionWingTower, type.id());
+            assertEquals(FantasyTowers.isWaxscale(type), created instanceof FantasyWaxscaleTower, type.id());
+            assertEquals(!FantasyTowers.isSpring(type), created.canChaseTargets(), type.id());
         }
         assertUpgrade(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.SPRING_FAIRY, 60);
         assertUpgrade(FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY, 110);
         assertUpgrade(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY, 60);
         assertUpgrade(FantasyTowers.STAR_FAIRY, FantasyTowers.DUSK_STAR_FAIRY, 110);
+        assertUpgrade(FantasyTowers.LIFE_SPRING, FantasyTowers.GUARDIAN_SPRING, 220);
+        assertUpgrade(FantasyTowers.GUARDIAN_SPRING, FantasyTowers.SUN_SPRING, 360);
+        assertUpgrade(FantasyTowers.LIFE_SPRING, FantasyTowers.STORM_SPRING, 250);
+        assertUpgrade(FantasyTowers.STORM_SPRING, FantasyTowers.RAGNAROK_SPRING, 400);
+        assertUpgrade(FantasyTowers.LIFE_SPRING, FantasyTowers.PITCH_BLACK_SPRING, 300);
+        assertUpgrade(FantasyTowers.PITCH_BLACK_SPRING, FantasyTowers.CHAOS_SPRING, 400);
+        assertUpgrade(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.BLUE_SCALE_GUARDIAN, 230);
+        assertUpgrade(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.SUN_GATEKEEPER, 200);
+        assertUpgrade(FantasyTowers.SUN_GATEKEEPER, FantasyTowers.RADIANT_GATEKEEPER, 300);
+        assertUpgrade(FantasyTowers.RADIANT_GATEKEEPER, FantasyTowers.JUDGE, 450);
+        assertUpgrade(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.MOONLIGHT_GATEKEEPER, 200);
+        assertUpgrade(FantasyTowers.MOONLIGHT_GATEKEEPER, FantasyTowers.FULL_MOON_GATEKEEPER, 300);
+        assertUpgrade(FantasyTowers.FULL_MOON_GATEKEEPER, FantasyTowers.ENFORCER, 450);
     }
 
     private static void assertUpgrade(TowerType from, TowerType to, long cost) {
@@ -114,13 +147,17 @@ class FantasyTowerTest {
     }
 
     @Test
-    void everyStageLoadsItsOwnCrystalModelWithAnimations() {
-        assertEquals(FantasyTowers.all().size(), FantasyTowers.all().stream()
+    void everyStageLoadsItsOwnModelWithAnimations() {
+        List<TowerType> modeled = FantasyTowers.all();
+        assertEquals(modeled.size(), modeled.stream()
                 .map(type -> type.visual().blockbenchModel().orElseThrow()).distinct().count());
-        for (TowerType type : FantasyTowers.all()) {
+        for (TowerType type : modeled) {
             var model = SemionBilModelCache.load(type.visual().blockbenchModel().orElseThrow()).orElseThrow();
             assertTrue(model.animations().keySet().containsAll(Set.of("idle", "walk", "attack")),
                     type.id() + " " + model.animations().keySet());
+            // 여러 축으로 기울인 큐브가 모델 없는 빈 뼈로 빠지면 게임에서 보이지 않습니다.
+            assertTrue(model.nodeMap().values().stream().allMatch(node -> node.modelData() != null || "root".equals(node.name())),
+                    type.id() + " has a bone without cubes");
         }
     }
 
@@ -151,7 +188,10 @@ class FantasyTowerTest {
             var abilities = JsonParser.parseReader(new InputStreamReader(
                     Objects.requireNonNull(input), StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("abilities");
             for (TowerType type : FantasyTowers.all()) {
-                assertEquals(defaults.abilities().get(type.id()).keySet(), abilities.getAsJsonObject(type.id()).keySet());
+                var bundled = abilities.getAsJsonObject(type.id());
+                assertEquals(defaults.abilities().get(type.id()).keySet(), bundled.keySet());
+                defaults.abilities().get(type.id()).forEach((key, value) ->
+                        assertEquals(value, bundled.get(key).getAsDouble(), type.id() + "." + key));
             }
         }
     }
@@ -161,6 +201,16 @@ class FantasyTowerTest {
         assertInvalid(FantasyBalance.CONFIG_ID, "darkThreshold", 0.0);
         assertInvalid(FantasyBalance.CONFIG_ID, "darkMaxHealthPenalty", 1.0);
         assertInvalid(FantasyTowers.SPRING_FAIRY.id(), "dawnProduction", 2.5);
+        assertInvalid(FantasyTowers.CHAOS_SPRING.id(), "darkBoltCooldownTicks", 0.0);
+        assertInvalid(FantasyTowers.STORM_SPRING.id(), "dawnRetaliationChance", 1.5);
+        assertInvalid(FantasyTowers.JUDGE.id(), "burnTicks", 0.0);
+        assertInvalid(FantasyTowers.JUDGE.id(), "finalDodge", 1.5);
+        assertInvalid(FantasyTowers.ENFORCER.id(), "duskAllyProduction", 2.5);
+        assertInvalid(FantasyTowers.DIMENSION_WING.id(), "attackHits", 0.0);
+        assertInvalid(FantasyTowers.DIMENSION_WING.id(), "attackDamageRatio", 0.0);
+        assertInvalid(FantasyTowers.DIMENSION_WING.id(), "duskBlinkHealthRatio", 1.5);
+        assertInvalid(FantasyTowers.WAXSCALE.id(), "duskSlow", 1.5);
+        assertInvalid(FantasyTowers.WAXSCALE.id(), "duskSlowTicks", 0.0);
     }
 
     private static void assertInvalid(String id, String key, double value) {
