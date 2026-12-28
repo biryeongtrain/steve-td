@@ -2,47 +2,13 @@
 // 판타지 빌더의 결정 정령 Blockbench 모델을 만듭니다. 저장소 루트에서 실행합니다.
 //   node tools/fantasy-models/generate.mjs
 // 모델은 -z(Blockbench north)를 바라보며, 움직이는 부분마다 그룹(뼈) 하나를 씁니다.
-import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { deflateSync } from 'node:zlib';
+import { png, rgb, uid } from './lib.mjs';
 
 const OUT = 'src/main/resources/model/semion-td/tower';
 const UV = 64; // UV 공간
 const DENS = 2; // 모델 1픽셀에 텍셀 2×2
 const TEX = UV * DENS;
-
-const uid = (...parts) => {
-    const h = createHash('md5').update(parts.join('/')).digest('hex');
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-3${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-};
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-
-function png(pixels, size) {
-    const crcOf = buffer => {
-        let c = ~0;
-        for (const b of buffer) {
-            c ^= b;
-            for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
-        }
-        return ~c >>> 0;
-    };
-    const chunk = (type, data) => {
-        const body = Buffer.concat([Buffer.from(type), data]);
-        const out = Buffer.alloc(body.length + 8);
-        out.writeUInt32BE(data.length, 0);
-        body.copy(out, 4);
-        out.writeUInt32BE(crcOf(body), body.length + 4);
-        return out;
-    };
-    const header = Buffer.alloc(13);
-    header.writeUInt32BE(size, 0);
-    header.writeUInt32BE(size, 4);
-    header.set([8, 6, 0, 0, 0], 8);
-    const raw = Buffer.alloc(size * (size * 4 + 1));
-    for (let y = 0; y < size; y++) pixels.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
-    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-        chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
-}
 
 /** 넓은 띠의 아래·위 높이. 위는 밝은 윗면, 아래는 어두운 아랫면입니다. */
 const BELT = [10, 14];

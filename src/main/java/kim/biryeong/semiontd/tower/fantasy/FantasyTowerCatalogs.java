@@ -17,10 +17,43 @@ public final class FantasyTowerCatalogs {
         register(FantasyTowers.STAR_FAIRY, 2);
         register(FantasyTowers.DUSK_STAR_FAIRY, 3);
 
+        register(FantasyTowers.LIFE_SPRING, 1);
+        register(FantasyTowers.GUARDIAN_SPRING, 2);
+        register(FantasyTowers.SUN_SPRING, 3);
+        register(FantasyTowers.STORM_SPRING, 2);
+        register(FantasyTowers.RAGNAROK_SPRING, 3);
+        register(FantasyTowers.PITCH_BLACK_SPRING, 2);
+        register(FantasyTowers.CHAOS_SPRING, 3);
+
+        register(FantasyTowers.SCALE_GUARDIAN, 1);
+        register(FantasyTowers.BLUE_SCALE_GUARDIAN, 2);
+        register(FantasyTowers.SUN_GATEKEEPER, 2);
+        register(FantasyTowers.RADIANT_GATEKEEPER, 3);
+        register(FantasyTowers.JUDGE, 4);
+        register(FantasyTowers.MOONLIGHT_GATEKEEPER, 2);
+        register(FantasyTowers.FULL_MOON_GATEKEEPER, 3);
+        register(FantasyTowers.ENFORCER, 4);
+
+        register(FantasyTowers.DIMENSION_WING, 1);
+        register(FantasyTowers.WAXSCALE, 1);
+
         link(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.SPRING_FAIRY);
         link(FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY);
         link(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY);
         link(FantasyTowers.STAR_FAIRY, FantasyTowers.DUSK_STAR_FAIRY);
+        link(FantasyTowers.LIFE_SPRING, FantasyTowers.GUARDIAN_SPRING);
+        link(FantasyTowers.GUARDIAN_SPRING, FantasyTowers.SUN_SPRING);
+        link(FantasyTowers.LIFE_SPRING, FantasyTowers.STORM_SPRING);
+        link(FantasyTowers.STORM_SPRING, FantasyTowers.RAGNAROK_SPRING);
+        link(FantasyTowers.LIFE_SPRING, FantasyTowers.PITCH_BLACK_SPRING);
+        link(FantasyTowers.PITCH_BLACK_SPRING, FantasyTowers.CHAOS_SPRING);
+        link(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.BLUE_SCALE_GUARDIAN);
+        link(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.SUN_GATEKEEPER);
+        link(FantasyTowers.SUN_GATEKEEPER, FantasyTowers.RADIANT_GATEKEEPER);
+        link(FantasyTowers.RADIANT_GATEKEEPER, FantasyTowers.JUDGE);
+        link(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.MOONLIGHT_GATEKEEPER);
+        link(FantasyTowers.MOONLIGHT_GATEKEEPER, FantasyTowers.FULL_MOON_GATEKEEPER);
+        link(FantasyTowers.FULL_MOON_GATEKEEPER, FantasyTowers.ENFORCER);
 
         if (JobRegistry.find(FantasyTowerJob.ID).isEmpty()) {
             JobRegistry.registerIfAbsent(new FantasyTowerJob());
@@ -32,10 +65,15 @@ public final class FantasyTowerCatalogs {
             return;
         }
         TowerType resolved = TowerBalanceRuntime.resolve(type);
+        ProductionTowerCatalog.TowerFactory factory = FantasyTowers.isSpring(type)
+                ? FantasySpringTower::new
+                : FantasyTowers.isGuardian(type) ? FantasyGuardianTower::new
+                : FantasyTowers.isDimensionWing(type) ? FantasyDimensionWingTower::new
+                : FantasyTowers.isWaxscale(type) ? FantasyWaxscaleTower::new : FantasyTower::new;
         if (tier == 1) {
-            ProductionTowerCatalog.registerStarter(resolved, FantasyTower::new);
+            ProductionTowerCatalog.registerStarter(resolved, factory);
         } else {
-            ProductionTowerCatalog.register(resolved, FantasyTower::new, tier);
+            ProductionTowerCatalog.register(resolved, factory, tier);
         }
     }
 

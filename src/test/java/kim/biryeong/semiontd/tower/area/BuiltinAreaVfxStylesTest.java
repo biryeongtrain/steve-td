@@ -95,6 +95,20 @@ class BuiltinAreaVfxStylesTest {
         }
     }
 
+    @Test
+    void burningGroundOutlinesItsRangeAndFillsTheFloor() {
+        AreaVfxStyleRegistryImpl registry = new AreaVfxStyleRegistryImpl();
+        BuiltinAreaVfxStyles.register(registry);
+        RecordingOutput output = new RecordingOutput();
+        registry.find(AreaVfxStyles.BURNING_GROUND).orElseThrow()
+                .plan(context(AreaVfxStyles.BURNING_GROUND, Vec3.ZERO), output);
+        assertEquals(3, output.circles.size());
+        assertEquals(3.0, output.circles.getFirst().radius());
+        assertTrue(output.circles.stream().skip(1).allMatch(circle -> circle.radius() < 3.0
+                && circle.particle().vanilla() == ParticleTypes.FLAME));
+        assertTrue(output.lines.isEmpty() && output.trails.isEmpty());
+    }
+
     private static AreaVfxContext context(Identifier styleId, Vec3 target) {
         return context(styleId, target, 3.0);
     }

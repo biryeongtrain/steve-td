@@ -12,6 +12,7 @@ public final class AreaVfxStyles {
     public static final Identifier BUFF = id("buff");
     public static final Identifier DEBUFF = id("debuff");
     public static final Identifier DRAGON_BREATH = id("dragon_breath");
+    public static final Identifier BURNING_GROUND = id("burning_ground");
 
     private AreaVfxStyles() {
     }
