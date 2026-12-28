@@ -54,6 +54,7 @@ import kim.biryeong.semiontd.tower.succubus.SuccubusTowers;
 import kim.biryeong.semiontd.tower.nether.NetherTowers;
 import kim.biryeong.semiontd.tower.ocean.OceanTowers;
 import kim.biryeong.semiontd.tower.pet.PetTowers;
+import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
 import kim.biryeong.semiontd.tower.plant.PlantTowers;
 import kim.biryeong.semiontd.tower.queen.QueenTowers;
@@ -705,6 +706,9 @@ public final class TowerVfxService {
         }
         if (PirateTowers.isPirateTower(type)) {
             return BuilderPalette.PIRATE;
+        }
+        if (FantasyTowers.isFantasyTower(type)) {
+            return BuilderPalette.FANTASY;
         }
         return BuilderPalette.DEFAULT;
     }

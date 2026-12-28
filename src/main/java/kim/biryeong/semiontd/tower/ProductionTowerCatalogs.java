@@ -16,6 +16,7 @@ import kim.biryeong.semiontd.tower.demonlord.DemonLordTowerCatalogs;
 import kim.biryeong.semiontd.tower.developer.DeveloperTowerCatalogs;
 import kim.biryeong.semiontd.tower.end.EndTowerCatalogs;
 import kim.biryeong.semiontd.tower.engineer.EngineerTowerCatalogs;
+import kim.biryeong.semiontd.tower.fantasy.FantasyTowerCatalogs;
 import kim.biryeong.semiontd.tower.illager.IllagerTowerCatalogs;
 import kim.biryeong.semiontd.tower.futureagency.FutureAgencyTowerCatalogs;
 import kim.biryeong.semiontd.tower.frost.FrostTowerCatalogs;
@@ -75,6 +76,7 @@ public final class ProductionTowerCatalogs {
             PetTowerCatalogs.register();
             AugmentTowers.register();
             PirateTowerCatalogs.register();
+            FantasyTowerCatalogs.register();
             // 경기 중에 만든 설계도는 카탈로그를 새로 지을 때 사라지므로 다시 올립니다.
             kim.biryeong.semiontd.tower.blueprint.BlueprintStates.reinstall();
         }
