@@ -62,6 +62,7 @@ import kim.biryeong.semiontd.tower.pet.PetTowers;
 import kim.biryeong.semiontd.tower.plant.PlantTowers;
 import kim.biryeong.semiontd.tower.queen.QueenTowers;
 import kim.biryeong.semiontd.tower.resonance.ResonanceTowers;
+import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
 import kim.biryeong.semiontd.tower.thunder.ThunderTowers;
 import kim.biryeong.semiontd.tower.undead.UndeadTowers;
 import kim.biryeong.semiontd.tower.villager.VillagerTowers;
@@ -133,6 +134,9 @@ public final class TowerVfxGameTest {
         assertPalette(FrostTowers.ICEBOX_T3, BuilderPalette.FROST);
         for (TowerType type : PetTowers.all()) {
             assertPalette(type, BuilderPalette.PET);
+        }
+        for (TowerType type : FantasyTowers.all()) {
+            assertPalette(type, BuilderPalette.FANTASY);
         }
         context.succeed();
     }

@@ -1,5 +1,10 @@
 {
   "towers": {
+    "fantasy_colorless_fairy": { "mineralCost": 20, "maxHealth": 30.0, "range": 5.0, "damage": 3.0, "attackIntervalTicks": 20, "aggroPriority": 10 },
+    "fantasy_spring_fairy": { "mineralCost": 60, "maxHealth": 100.0, "range": 5.0, "damage": 5.0, "attackIntervalTicks": 17, "aggroPriority": 15 },
+    "fantasy_radiant_spring_fairy": { "mineralCost": 110, "maxHealth": 170.0, "range": 6.0, "damage": 12.5, "attackIntervalTicks": 17, "aggroPriority": 20 },
+    "fantasy_star_fairy": { "mineralCost": 60, "maxHealth": 70.0, "range": 5.0, "damage": 10.0, "attackIntervalTicks": 17, "aggroPriority": 10 },
+    "fantasy_dusk_star_fairy": { "mineralCost": 110, "maxHealth": 120.0, "range": 6.0, "damage": 17.5, "attackIntervalTicks": 15, "aggroPriority": 10 },
     "augment_folding_barricade": {
       "mineralCost": 160,
       "maxHealth": 300.0,
@@ -4252,6 +4257,10 @@
     }
   },
   "upgradeCosts": {
+    "fantasy_colorless_fairy->fantasy_spring_fairy": 60,
+    "fantasy_spring_fairy->fantasy_radiant_spring_fairy": 110,
+    "fantasy_colorless_fairy->fantasy_star_fairy": 60,
+    "fantasy_star_fairy->fantasy_dusk_star_fairy": 110,
     "villager_splash_t1->villager_splash_t2": 80,
     "villager_splash_t2->villager_splash_t3": 150,
     "t1_golem_tower->t2_golem_tower": 100,
@@ -4724,6 +4733,12 @@
     "pirate_deep_anchor->pirate_ancient_anchor": 1200
   },
   "abilities": {
+    "fantasy_global": { "darkThreshold": 3000.0, "goldenMaxHealthBonus": 0.1, "darkMaxHealthPenalty": 0.15, "darkDamagePenalty": 0.1 },
+    "fantasy_colorless_fairy": { "dawnHealth": 20.0, "duskDamage": 2.0 },
+    "fantasy_spring_fairy": { "dawnProduction": 5.0, "dawnHealthPerTower": 10.0, "duskDamagePerTower": 1.0 },
+    "fantasy_radiant_spring_fairy": { "dawnProduction": 10.0, "dawnHealthPerTower": 15.0, "duskDamagePerTower": 1.5, "dawnDamageReduction": 0.1, "dawnDamageReductionPerTower": 0.01, "dawnDamageReductionCap": 0.1 },
+    "fantasy_star_fairy": { "duskProduction": 5.0, "dawnHealthPerTower": 10.0, "duskDamagePerTower": 1.0 },
+    "fantasy_dusk_star_fairy": { "duskProduction": 10.0, "dawnHealthPerTower": 10.0, "duskDamagePerTower": 1.5, "duskSplashRadius": 2.0, "duskSplashRatio": 0.5, "duskSplashRatioPerTower": 0.02, "duskSplashRatioCap": 0.2 },
     "pirate_admiral": { "spendThreshold": 200.0, "paybackLow": 50.0, "paybackHigh": 75.0, "maxHealthBonusLow": 2.0, "maxHealthBonusHigh": 4.0, "damageBonus": 0.5, "effectCount": 1.0 },
     "pirate_golden_admiral": { "effectCount": 2.0 },
     "pirate_deckhand": { "incomeMin": 1.0, "incomeMax": 3.0, "openingDamageBonus": 0.5, "openingDamageTicks": 120.0 },

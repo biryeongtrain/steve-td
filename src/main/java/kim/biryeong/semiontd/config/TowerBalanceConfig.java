@@ -51,6 +51,8 @@ import kim.biryeong.semiontd.tower.mage.MageSpell;
 import kim.biryeong.semiontd.tower.mage.MageTowers;
 import kim.biryeong.semiontd.tower.pet.PetBalance;
 import kim.biryeong.semiontd.tower.pet.PetTowers;
+import kim.biryeong.semiontd.tower.fantasy.FantasyBalance;
+import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
 import kim.biryeong.semiontd.tower.pirate.PirateTowers;
 import kim.biryeong.semiontd.tower.succubus.SuccubusBalance;
 import kim.biryeong.semiontd.tower.succubus.SuccubusTowers;
@@ -264,6 +266,7 @@ public record TowerBalanceConfig(
         addPetTowers(towers);
         kim.biryeong.semiontd.tower.augment.AugmentTowers.all().forEach(type -> addTower(towers, type));
         addPirateTowers(towers);
+        addFantasyTowers(towers);
 
         LinkedHashMap<String, Long> upgradeCosts = new LinkedHashMap<>();
         putUpgrade(upgradeCosts, VillagerTowers.T1_SPLASH_TOWER, "villager_splash_t2", 110);
@@ -353,6 +356,7 @@ public record TowerBalanceConfig(
         putFrostUpgrades(upgradeCosts);
         putPetUpgrades(upgradeCosts);
         putPirateUpgrades(upgradeCosts);
+        putFantasyUpgrades(upgradeCosts);
 
         LinkedHashMap<String, Map<String, Double>> abilities = new LinkedHashMap<>();
         putAbilities(abilities, IllagerRaidStates.RAID_CONFIG_ID, Map.of(
@@ -933,6 +937,7 @@ public record TowerBalanceConfig(
         putFrostAbilities(abilities);
         putPetAbilities(abilities);
         putPirateAbilities(abilities);
+        putFantasyAbilities(abilities);
 
         TowerBalanceConfig fallback = new TowerBalanceConfig(
                 towers,
@@ -1046,6 +1051,71 @@ public record TowerBalanceConfig(
         putAbilities(abilities, PirateTowers.DROPPED_ANCHOR.id(), Map.of("radius", 2.0, "damageReduction", 0.01, "durationTicks", 80.0, "saleBonus", 0.001, "saleBonusCap", 0.1, "maxStacks", 2.0));
         putAbilities(abilities, PirateTowers.DEEP_ANCHOR.id(), Map.of("radius", 2.0, "damageReduction", 0.02, "durationTicks", 140.0, "saleBonus", 0.001, "saleBonusCap", 0.1, "maxStacks", 2.0));
         putAbilities(abilities, PirateTowers.ANCIENT_ANCHOR.id(), Map.of("radius", 2.0, "damageReduction", 0.05, "durationTicks", 240.0, "saleBonus", 0.001, "saleBonusCap", 0.1, "maxStacks", 2.0));
+    }
+
+    private static void addFantasyTowers(Map<String, TowerStats> towers) {
+        FantasyTowers.all().forEach(type -> addTower(towers, type));
+    }
+
+    private static void putFantasyUpgrades(Map<String, Long> upgrades) {
+        putUpgrade(upgrades, FantasyTowers.COLORLESS_FAIRY, FantasyTowers.SPRING_FAIRY.id(), 60);
+        putUpgrade(upgrades, FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY.id(), 110);
+        putUpgrade(upgrades, FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY.id(), 60);
+        putUpgrade(upgrades, FantasyTowers.STAR_FAIRY, FantasyTowers.DUSK_STAR_FAIRY.id(), 110);
+    }
+
+    private static void putFantasyAbilities(Map<String, Map<String, Double>> abilities) {
+        putAbilities(abilities, FantasyBalance.CONFIG_ID, Map.of(
+                "darkThreshold", (double) FantasyBalance.DARK_THRESHOLD,
+                "goldenMaxHealthBonus", FantasyBalance.GOLDEN_MAX_HEALTH_BONUS,
+                "darkMaxHealthPenalty", FantasyBalance.DARK_MAX_HEALTH_PENALTY,
+                "darkDamagePenalty", FantasyBalance.DARK_DAMAGE_PENALTY
+        ));
+        putAbilities(abilities, FantasyTowers.COLORLESS_FAIRY.id(), Map.of(
+                "dawnHealth", 20.0,
+                "duskDamage", 2.0
+        ));
+        putAbilities(abilities, FantasyTowers.SPRING_FAIRY.id(), Map.of(
+                "dawnProduction", 5.0,
+                "dawnHealthPerTower", 10.0,
+                "duskDamagePerTower", 1.0
+        ));
+        putAbilities(abilities, FantasyTowers.RADIANT_SPRING_FAIRY.id(), Map.of(
+                "dawnProduction", 10.0,
+                "dawnHealthPerTower", 15.0,
+                "duskDamagePerTower", 1.5,
+                "dawnDamageReduction", 0.1,
+                "dawnDamageReductionPerTower", 0.01,
+                "dawnDamageReductionCap", 0.1
+        ));
+        putAbilities(abilities, FantasyTowers.STAR_FAIRY.id(), Map.of(
+                "duskProduction", 5.0,
+                "dawnHealthPerTower", 10.0,
+                "duskDamagePerTower", 1.0
+        ));
+        putAbilities(abilities, FantasyTowers.DUSK_STAR_FAIRY.id(), Map.of(
+                "duskProduction", 10.0,
+                "dawnHealthPerTower", 10.0,
+                "duskDamagePerTower", 1.5,
+                "duskSplashRadius", 2.0,
+                "duskSplashRatio", 0.5,
+                "duskSplashRatioPerTower", 0.02,
+                "duskSplashRatioCap", 0.2
+        ));
+    }
+
+    private void validateFantasyAbilities() {
+        String global = FantasyBalance.CONFIG_ID;
+        validateIntegral(global, false, "darkThreshold");
+        validateRatios(global, "goldenMaxHealthBonus");
+        validateRange(global, "darkMaxHealthPenalty", 0.0, 0.9);
+        validateRange(global, "darkDamagePenalty", 0.0, 0.9);
+        for (TowerType type : FantasyTowers.all()) {
+            validateIntegral(type.id(), true, "dawnProduction", "duskProduction");
+            validateRatios(type.id(),
+                    "dawnDamageReduction", "dawnDamageReductionPerTower", "dawnDamageReductionCap",
+                    "duskSplashRatio", "duskSplashRatioPerTower", "duskSplashRatioCap");
+        }
     }
 
     private static void putPetOwnerAbilities(
@@ -2022,6 +2092,7 @@ public record TowerBalanceConfig(
         validateBodyAbilities();
         validateFrostAbilities();
         validatePetAbilities();
+        validateFantasyAbilities();
         String blueprint = kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID;
         validateRatios(blueprint, "earlyDiscountRatio");
         validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice");

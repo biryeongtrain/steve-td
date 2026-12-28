@@ -33,6 +33,7 @@
       "kim.biryeong.semiontd.augment.JobAugmentSelectionGameTest",
       "kim.biryeong.semiontd.tower.animal.JobAdvAnimalResonanceGameTest",
       "kim.biryeong.semiontd.tower.pirate.PirateAugmentGameTest",
+      "kim.biryeong.semiontd.tower.fantasy.FantasyGameTest",
       "kim.biryeong.semiontd.tower.adversary.HeroAdversaryAugmentGameTest",
       "kim.biryeong.semiontd.tower.legion.LegionAugmentGameTest",
       "kim.biryeong.semiontd.tower.ocean.OceanAugmentsGameTest",
