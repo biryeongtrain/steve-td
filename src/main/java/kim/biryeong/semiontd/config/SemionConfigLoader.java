@@ -215,8 +215,12 @@ public final class SemionConfigLoader {
             write(path, defaults.toJson(), logger);
             return defaults;
         }
-        try (Reader reader = Files.newBufferedReader(path)) {
-            JsonElement json = JsonParser.parseReader(reader);
+        try {
+            JsonElement json;
+            // Windows cannot replace a file while it is still open for reading.
+            try (Reader reader = Files.newBufferedReader(path)) {
+                json = JsonParser.parseReader(reader);
+            }
             if (!json.isJsonObject()) {
                 throw new IllegalArgumentException("Augment config must be an object");
             }
