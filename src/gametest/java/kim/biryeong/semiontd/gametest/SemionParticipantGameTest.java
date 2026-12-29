@@ -4134,7 +4134,8 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             var afterStart = manager.publishLastBuild(player, "다음 경기 시작 후 저장");
             awaitingWrites = true;
             java.util.concurrent.CompletableFuture.allOf(afterResult, duringCountdown, afterStart)
-                    .whenComplete((ignored, error) -> {
+                    .whenComplete((ignored, error) -> context.runAfterDelay(1, () -> {
+                        // 틱 사이에 끝내면 GameTest가 완료를 통지하지 않아 뒤의 묶음이 시작되지 않는다.
                         manager.shutdown();
                         if (error != null) {
                             context.fail(Component.literal("Failed to save finished builds: " + error));
@@ -4147,7 +4148,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                                 && assertPresent(context, afterStart.getNow(Optional.empty()), "Previous match recording should remain publishable until the next match finishes.")) {
                             context.succeed();
                         }
-                    });
+                    }));
         } catch (Exception exception) {
             context.fail(Component.literal("Build guide should remain publishable until the next countdown completes: " + exception.getMessage()));
         } finally {

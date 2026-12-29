@@ -49,14 +49,15 @@ public final class ServerIoGameTest {
         context.runAfterDelay(3, () -> {
             boolean tickedBeforeRelease = !blocked.isDone() && !drained.isDone();
             release.countDown();
-            drained.whenComplete((done, error) -> {
+            drained.whenComplete((done, error) -> context.runAfterDelay(1, () -> {
+                // 틱 사이에 끝내면 GameTest가 완료를 통지하지 않아 뒤의 묶음이 시작되지 않는다.
                 manager.shutdown();
                 if (error != null || !tickedBeforeRelease || !blocked.getNow(false) || stale.get() || !shown.get()) {
                     context.fail(Component.literal("Build list stalled ticks, touched SQLite on main, or opened a stale page"));
                 } else {
                     context.succeed();
                 }
-            });
+            }));
         });
     }
 }
