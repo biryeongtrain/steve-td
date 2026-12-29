@@ -49,6 +49,7 @@ public class FantasyTower extends ProductionTower {
     private int wardStacks;
     private double wardDamage;
     private WardDisplay wardDisplay;
+    private int regenerationTicks;
 
     public FantasyTower(TowerType type, UUID ownerPlayer, TeamId teamId, int laneId, GridPosition position) {
         super(type, ownerPlayer, teamId, laneId, position);
@@ -208,8 +209,27 @@ public class FantasyTower extends ProductionTower {
     }
 
     @Override
+    public void tick(PlayerLane lane) {
+        super.tick(lane);
+        if (health() <= 0.0 || dawnProduction() <= 0
+                || !augmentSnapshot().has(FantasyAugments.FIVE_MORE_MINUTES)
+                || ++regenerationTicks < FantasyAugments.REGENERATION_INTERVAL_TICKS) {
+            return;
+        }
+        regenerationTicks = 0;
+        runtimeEntity(lane).filter(SemionTowerEntity::isAlive)
+                .ifPresent(entity -> FantasyAugments.regenerate(this, entity));
+    }
+
+    private void clearRegeneration(PlayerLane lane) {
+        regenerationTicks = 0;
+        runtimeEntity(lane).ifPresent(entity -> entity.setAbsorptionAmount(0.0F));
+    }
+
+    @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
         clearWard();
+        clearRegeneration(lane);
         super.onWaveStarted(lane, currentRound);
         FantasyStates.Production production = FantasyStates.production(ownerPlayer(), lane);
         // 자기가 생산하는 쪽의 타워 수로 성장합니다. 무색 요정은 생산하지 않아 고정 수치만 받습니다.
@@ -324,6 +344,7 @@ public class FantasyTower extends ProductionTower {
     @Override
     public void resetForRound(PlayerLane lane) {
         clearWard();
+        clearRegeneration(lane);
         waveDawn = 0;
         waveDusk = 0;
         clearAllyEffects();
@@ -521,7 +542,8 @@ public class FantasyTower extends ProductionTower {
         }
         lines.add("생산 <yellow>여명 " + production.dawn() + "</yellow> / <light_purple>황혼 "
                 + production.dusk() + "</light_purple>");
-        lines.add(FantasyText.paint("암흑기 수치 " + state.darkness() + " / " + FantasyBalance.darkThreshold()));
+        lines.add(FantasyText.paint("암흑기 수치 " + state.darkness() + " / "
+                + FantasyStates.darkThreshold(ownerPlayer(), attachedLane())));
         double reduction = 1.0 - (1.0 - waveDamageReduction()) * (1.0 - auraDamageReduction);
         if (reduction > 0.0) {
             lines.add("받는 피해 감소 " + percentInteger(reduction));
@@ -542,6 +564,10 @@ public class FantasyTower extends ProductionTower {
         }
         if (wardStacks > 0) {
             lines.add("보호막 " + wardStacks);
+        }
+        double shield = runtimeEntity(attachedLane()).map(SemionTowerEntity::getAbsorptionAmount).orElse(0.0F);
+        if (shield >= 1.0) {
+            lines.add("보호막 체력 " + Math.round(shield));
         }
         if (waveSplashRatio() > 0.0) {
             lines.add("주위 피해 " + percentInteger(waveSplashRatio()));

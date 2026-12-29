@@ -266,6 +266,12 @@ final class JobAugmentSummaries {
                     "웨이브 시작 시 {radius}블록 내 설계 타워에서 전투 모듈 1개 복사. 최대 {maxModuleLevel}단계";
             case "job_blueprint_p" ->
                     "설계 타워 소모 슬롯 -{slotReduction}. 최소 1슬롯 사용";
+            case "job_fantasy_towers_s" ->
+                    "여명 생산 타워가 초당 체력 {healPerSecond} 회복. 초과분은 최대 체력 {shieldRatio:percent}까지 보호막";
+            case "job_fantasy_towers_g1" ->
+                    "금빛 시기로 라운드를 마치면 에메랄드 +{emeraldReward}, 다이아 +{diamondReward}";
+            case "job_fantasy_towers_p" ->
+                    "검은 시기까지의 상한 +{thresholdBonus}. 검은 시기에서 벗어날 때마다 상한 +{thresholdPerEscape}";
             default -> card.description();
         };
         return AugmentDescriptions.renderTemplate(template, config.parametersFor(card.id()));

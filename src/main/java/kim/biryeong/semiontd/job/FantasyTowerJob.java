@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.tower.TowerType;
+import kim.biryeong.semiontd.tower.fantasy.FantasyAugments;
 import kim.biryeong.semiontd.tower.fantasy.FantasyStates;
 import kim.biryeong.semiontd.tower.fantasy.FantasyText;
 import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
@@ -42,6 +43,7 @@ public final class FantasyTowerJob extends SemionJob {
         context.game().playerLane(playerId).ifPresent(lane -> {
             FantasyStates.settleRound(playerId, lane);
             FantasyStates.announce(playerId, lane);
+            FantasyAugments.settleRound(context, lane, round);
         });
     }
 

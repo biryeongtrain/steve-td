@@ -452,6 +452,18 @@
       "statMultiplier": 3
     },
     "semiontd:job_developer_towers_p": {},
+    "semiontd:job_fantasy_towers_s": {
+      "healPerSecond": 5,
+      "shieldRatio": 0.1
+    },
+    "semiontd:job_fantasy_towers_g1": {
+      "emeraldReward": 100,
+      "diamondReward": 100
+    },
+    "semiontd:job_fantasy_towers_p": {
+      "thresholdBonus": 3000,
+      "thresholdPerEscape": 500
+    },
     "semiontd:job_frost_s": {
       "radius": 2,
       "durationTicks": 80,

@@ -253,6 +253,7 @@ public final class PlayerLane {
             tower.syncAugments(augmentSnapshot, this);
         }
         kim.biryeong.semiontd.tower.pet.PetBondService.refresh(this);
+        kim.biryeong.semiontd.tower.fantasy.FantasyStates.refresh(ownerPlayer, this);
     }
 
     public TraitLoadout traitLoadout() {

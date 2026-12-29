@@ -246,17 +246,17 @@ public final class BalanceFieldRegistry {
         return switch (key) {
             case "amount" -> entity.contains("reserve_production_") ? "emerald/second" : "diamond";
             case "advanceCap", "incomeBonus", "matchIncomeCap", "roundBonusCap", "ticketValue", "diamondReward", "secondCoreCost" -> "diamond";
-            case "emeraldPerShell" -> "emerald";
+            case "emeraldPerShell", "emeraldReward" -> "emerald";
             case "initialMana", "manaCost" -> "mana";
             case "openingWater", "waterPerCharge" -> "water";
             case "allFailedScoreLoss" -> "score";
-            case "gaugePerVolley" -> "gauge";
+            case "gaugePerVolley", "thresholdBonus", "thresholdPerEscape" -> "gauge";
             case "generationBonus" -> "power";
             case "growthRounds", "hatchWaves", "roundReduction" -> "rounds";
             case "radius", "radiusBonus", "damageRadius", "triggerRadius", "shellRadius", "jackpotRadius", "hatchedRange",
                     "minimumRange", "distance", "length", "width", "linkRange", "yardRadius" -> "blocks";
             case "chargeDamage", "hatchedDamage", "mineDamage", "shellDamage", "damagePerHitCap" -> "damage";
-            case "hatchedHealth", "healCap" -> "health";
+            case "hatchedHealth", "healCap", "healPerSecond" -> "health";
             case "advanceMultiplier", "artilleryIncomingMultiplier", "attackMultiplier", "auraMultiplier", "bodyMultiplier",
                     "capMultiplier", "chillMultiplier", "costMultiplier", "damageCap", "debtMultiplier", "diamondMultiplier",
                     "durationMultiplier", "effectMultiplier", "failureScoreMultiplier", "healthMultiplier", "oppositeMultiplier",
@@ -270,7 +270,7 @@ public final class BalanceFieldRegistry {
                     "longDamageReduction", "markDamageBonus", "maxHealthBonus", "maxHealthDamageRatio", "oppositeEffectRatio",
                     "otherDamagePenalty", "overflowRatio", "overkillRatio", "penaltyPerStack", "powerPerTier", "quickDamageBonus",
                     "redirectRatio", "refundRatio", "repeatDamageRatio", "reviveHealthRatio", "rewardBonus", "scalePerClone",
-                    "secondaryRatio", "slow", "statBonus", "statRatio", "statReversalChance", "transferRatio", "upgradeCostBonus", "vanguardDamagePenalty",
+                    "secondaryRatio", "shieldRatio", "slow", "statBonus", "statRatio", "statReversalChance", "transferRatio", "upgradeCostBonus", "vanguardDamagePenalty",
                     "vanguardDamageReduction", "waitReduction", "weaponDamageBonus", "discountRatio" -> "ratio";
             case "castInterval", "neighborCount" -> "count";
             default -> AugmentConfig.parameterLimits(key).integer() ? "count" : null;
@@ -293,6 +293,11 @@ public final class BalanceFieldRegistry {
             case "maxModuleKinds" -> "원본 모듈 종류 상한";
             case "maxModuleLevel" -> "복사 모듈 단계 상한";
             case "slotReduction" -> "사용 슬롯 감소량";
+            case "healPerSecond" -> "초당 회복량";
+            case "shieldRatio" -> "보호막 상한 비율";
+            case "emeraldReward" -> "에메랄드 보상";
+            case "thresholdBonus" -> "암흑기 상한 증가량";
+            case "thresholdPerEscape" -> "암흑기 탈출당 상한 증가량";
             case "everyAttacks" -> "발동에 필요한 기본 공격 수";
             case "maxTargets", "targetCount", "targets" -> "최대 대상 수";
             case "maxStacks" -> "최대 중첩 수";
