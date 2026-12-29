@@ -231,7 +231,7 @@ public record AugmentConfig(boolean enabled, boolean publicPoolEnabled,
                 "otherDamagePenalty", "damageThreshold", "healthThreshold", "redirectRatio", "payoutMultiplier", "bodyMultiplier",
                 "echoRatio", "bonusRatio", "healRatio", "repeatDamageRatio", "inheritRatio", "copyRatio", "childRatio",
                 "statRatio", "healthRatio", "healthLossRatio", "healthCapRatio", "reviveHealthRatio", "intervalRatio",
-                "refundRatio", "transferRatio", "decayReduction", "waitReduction", "slow", "chill", "statReversalChance", "discountRatio").contains(key);
+                "refundRatio", "transferRatio", "decayReduction", "waitReduction", "slow", "chill", "statReversalChance", "discountRatio", "shieldRatio").contains(key);
         boolean positiveInteger = key.endsWith("Ticks") || Set.of("maxStacks", "charges", "ticketCount", "repaymentCount",
                 "targetCount", "maxCharges", "hatchWaves", "maxShells", "shellTargets", "maxHeals", "attacksPerCharge", "mineTargets", "scoreMultiplier",
                 "attacks", "attacksRequired", "centers", "chainTargets", "chestsPerStack", "companions", "copiesPerSummon",
@@ -244,7 +244,8 @@ public record AugmentConfig(boolean enabled, boolean publicPoolEnabled,
                 "targets", "targetsPerRelay", "tickets", "transfersPerCharge", "waterPerCharge", "yardRadius", "gaugePerVolley",
                 "maxModuleLevel", "slotReduction").contains(key);
         boolean positive = Set.of("echoRatio", "bodyMultiplier", "healthMultiplier", "attackMultiplier", "costMultiplier", "damagePerHitCap").contains(key);
-        boolean integer = positiveInteger || Set.of("amount", "ticketValue", "advanceCap", "incomeBonus", "matchIncomeCap", "roundBonusCap", "neighborCount", "maxModuleKinds").contains(key);
+        boolean integer = positiveInteger || Set.of("amount", "ticketValue", "advanceCap", "incomeBonus", "matchIncomeCap", "roundBonusCap", "neighborCount", "maxModuleKinds",
+                "emeraldReward", "thresholdBonus", "thresholdPerEscape").contains(key);
         double min = positiveInteger || key.equals("emeraldPerShell") ? 1 : positive ? Double.MIN_VALUE : 0;
         return new ParameterLimits(min, fraction ? 1 : 1_000_000, integer);
     }

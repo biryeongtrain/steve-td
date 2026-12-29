@@ -15,6 +15,9 @@ public final class FantasyStates {
     /** 직전 전투의 시기. 라운드 정산 때 바뀝니다. */
     private static final Map<UUID, FantasyPeriod> PREVIOUS = new ConcurrentHashMap<>();
 
+    /** 겨울잠을 가진 채 암흑기에서 벗어난 횟수. */
+    private static final Map<UUID, Integer> ESCAPES = new ConcurrentHashMap<>();
+
     private FantasyStates() {
     }
 
@@ -51,6 +54,18 @@ public final class FantasyStates {
         if (playerId != null) {
             STATES.remove(playerId);
             PREVIOUS.remove(playerId);
+            ESCAPES.remove(playerId);
+        }
+    }
+
+    static long darkThreshold(UUID playerId, PlayerLane lane) {
+        return FantasyAugments.darkThreshold(lane, playerId == null ? 0 : ESCAPES.getOrDefault(playerId, 0));
+    }
+
+    private static void countEscape(UUID playerId, PlayerLane lane, FantasyPeriod before, FantasyPeriod after) {
+        if (before == FantasyPeriod.DARK && after != FantasyPeriod.DARK
+                && lane.augmentSnapshot().has(FantasyAugments.HIBERNATION)) {
+            ESCAPES.merge(playerId, 1, Integer::sum);
         }
     }
 
@@ -80,16 +95,17 @@ public final class FantasyStates {
         return dawn > dusk ? FantasyPeriod.DAWN : FantasyPeriod.DUSK;
     }
 
-    /** 설치·업그레이드·판매로 바뀐 생산량을 시기에 바로 반영합니다. 암흑기 수치는 그대로 둡니다. */
-    static void refresh(UUID playerId, PlayerLane lane) {
+    /** 설치·업그레이드·판매로 바뀐 생산량과 증강으로 바뀐 상한을 시기에 바로 반영합니다. 암흑기 수치는 그대로 둡니다. */
+    public static void refresh(UUID playerId, PlayerLane lane) {
         if (playerId == null || lane == null) {
             return;
         }
         State current = state(playerId);
         Production production = production(playerId, lane);
         FantasyPeriod period = periodOf(production.fullDawn(), production.fullDusk(),
-                current.darkness(), FantasyBalance.darkThreshold());
+                current.darkness(), darkThreshold(playerId, lane));
         if (period != current.period()) {
+            countEscape(playerId, lane, current.period(), period);
             STATES.put(playerId, new State(period, current.darkness()));
             announce(playerId, lane);
         }
@@ -104,7 +120,7 @@ public final class FantasyStates {
             State state = state(playerId);
             player.sendSystemMessage(SemionText.prefixedMini("<bold>" + state.period().markup()
                     + "</bold> <gray>·</gray> " + FantasyText.paint("암흑기 수치 " + state.darkness() + " / "
-                    + FantasyBalance.darkThreshold())));
+                    + darkThreshold(playerId, lane))));
         }
     }
 
@@ -112,6 +128,7 @@ public final class FantasyStates {
     public static State settleRound(UUID playerId, PlayerLane lane) {
         Production production = production(playerId, lane);
         State current = state(playerId);
+        long threshold = darkThreshold(playerId, lane);
         List<Tower> own = ownTowers(playerId, lane);
         PREVIOUS.put(playerId, foughtPeriod(own, current.period()));
         if (current.period() == FantasyPeriod.DARK) {
@@ -120,7 +137,7 @@ public final class FantasyStates {
             current = new State(current.period(), current.darkness() + gauge);
         }
         State next = settle(current, production.fullDawn(), production.fullDusk(),
-                production.baseDawn(), production.baseDusk(), FantasyBalance.darkThreshold());
+                production.baseDawn(), production.baseDusk(), threshold);
         long drain = own.stream().mapToLong(tower -> FantasyBalance.settleDarknessDrain(tower.type().id())).sum();
         long darkness = Math.max(0, next.darkness() - drain);
         for (Tower tower : own) {
@@ -131,8 +148,9 @@ public final class FantasyStates {
             }
         }
         Production switched = production(playerId, lane);
-        next = new State(periodOf(switched.fullDawn(), switched.fullDusk(), darkness, FantasyBalance.darkThreshold()),
+        next = new State(periodOf(switched.fullDawn(), switched.fullDusk(), darkness, threshold),
                 darkness);
+        countEscape(playerId, lane, current.period(), next.period());
         STATES.put(playerId, next);
         return next;
     }

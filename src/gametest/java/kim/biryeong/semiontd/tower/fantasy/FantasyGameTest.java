@@ -3,12 +3,18 @@ package kim.biryeong.semiontd.tower.fantasy;
 import java.nio.charset.StandardCharsets;
 import eu.pb4.polymer.virtualentity.api.elements.GenericEntityElement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import kim.biryeong.semiontd.augment.AugmentCatalog;
+import kim.biryeong.semiontd.augment.AugmentChoice;
+import kim.biryeong.semiontd.augment.AugmentConfig;
+import kim.biryeong.semiontd.augment.AugmentSnapshot;
+import kim.biryeong.semiontd.augment.PlayerAugmentState;
 import kim.biryeong.semiontd.config.AttackKind;
 import kim.biryeong.semiontd.config.EconomyConfig;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
@@ -1032,6 +1038,148 @@ public final class FantasyGameTest {
             upgraded.copyFrom(deer, 330);
             require(upgraded.awakened(), "An upgrade must keep the horns.");
         });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void fiveMoreMinutesHealsDawnTowersAndTurnsTheRestIntoAShield(GameTestHelper context) {
+        withLane(context, "fantasy-augment-silver", (lane, owner, spawned) -> {
+            FantasyTower dawn = add(context, lane, FantasyTowers.SPRING_FAIRY, owner, new BlockPos(2, 2, 2));
+            FantasyTower dusk = add(context, lane, FantasyTowers.STAR_FAIRY, owner, new BlockPos(5, 2, 5));
+            lane.assignAugmentSnapshot(augments(FantasyAugments.FIVE_MORE_MINUTES));
+            startWave(lane, owner, FantasyPeriod.DUSK);
+            SemionTowerEntity body = entity(context, dawn);
+            double max = dawn.currentMaxHealth();
+            for (FantasyTower tower : List.of(dawn, dusk)) {
+                tower.syncHealth(tower.currentMaxHealth() - 7);
+                entity(context, tower).setHealth((float) tower.health());
+            }
+            double duskHealth = dusk.health();
+
+            second(lane, dawn, dusk);
+            requireClose(max - 2, dawn.health(), "A dawn tower must regain 5 health per second");
+            requireClose(0, body.getAbsorptionAmount(), "A wounded tower must not gain a shield");
+            requireClose(duskHealth, dusk.health(), "A dusk tower must not heal");
+
+            second(lane, dawn);
+            requireClose(max, dawn.health(), "The heal must stop at max health");
+            requireClose(3, body.getAbsorptionAmount(), "Only the 3 left over must become a shield");
+            for (int i = 0; i < 20; i++) {
+                second(lane, dawn);
+            }
+            requireClose(max * 0.1, body.getAbsorptionAmount(), "The shield must stop at 10% of max health");
+
+            body.hurtIgnoringReductions(body.damageSources().generic(), max * 0.1 + 4);
+            requireClose(0, body.getAbsorptionAmount(), "Damage must spend the shield first");
+            requireClose(max - 4, dawn.health(), "Only the damage past the shield must reach the health");
+
+            second(lane, dawn);
+            require(body.getAbsorptionAmount() > 0.0F, "The shield must grow back after a full heal.");
+            dawn.resetForRound(lane);
+            requireClose(0, entity(context, dawn).getAbsorptionAmount(), "The shield must end with the round");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void goldenRoundsPayOnlyWithTheDreamedGoldenAge(GameTestHelper context) {
+        TowerBalanceConfig defaults = TowerBalanceConfig.defaultConfig();
+        UUID owner = stableUuid("fantasy-augment-gold");
+        SemionGame game = null;
+        try {
+            TowerBalanceRuntime.apply(defaults);
+            ProductionTowerCatalogs.reloadBuiltIns(defaults);
+            game = new SemionGame(EconomyConfig.defaultConfig(), WaveConfig.defaultConfig(),
+                    SyntheticArenaFactory.create(context.getLevel(), context.absolutePos(BlockPos.ZERO)));
+            require(game.selectJob(owner, FantasyTowerJob.ID), "Fantasy job selection must succeed.");
+            require(game.start(context.getLevel().getServer(), new ParticipantSelectionPlan(MatchMode.NORMAL,
+                    List.of(new AssignedParticipant(owner, "fantasy-tester", TeamId.RED, 1)), Set.of(), 1)),
+                    "Fantasy game must start.");
+            var economy = game.players().get(owner).economy();
+            economy.addMineral(10_000);
+            PlayerLane lane = game.playerLane(owner).orElseThrow();
+            JobContext jobContext = new JobContext(game, game.players().get(owner));
+            FantasyTowerJob job = new FantasyTowerJob();
+            GridPosition spring = grow(game, owner, lane, FantasyTowers.SPRING_FAIRY);
+            grow(game, owner, lane, FantasyTowers.STAR_FAIRY);
+
+            // 초반 라운드는 에메랄드 보유 한도가 낮아 보상이 잘리므로 10라운드대로 봅니다.
+            requirePay(economy, 0, () -> job.onRoundEnded(jobContext, 11), "Golden must pay nothing without the card");
+            lane.assignAugmentSnapshot(augments(FantasyAugments.DREAMED_GOLDEN_AGE));
+            requirePay(economy, 100, () -> job.onRoundEnded(jobContext, 12), "A golden round must pay");
+
+            // 황금기로 싸우던 중 편성을 바꿔도 그 라운드는 황금기로 셉니다.
+            lane.towers().forEach(tower -> tower.onWaveStarted(lane, 13));
+            require(ProductionTowerService.upgradeTower(game, owner, spring,
+                    FantasyTowers.RADIANT_SPRING_FAIRY.id()) == TowerUpgradeResult.SUCCESS, "Upgrade must succeed.");
+            requirePay(economy, 100, () -> job.onRoundEnded(jobContext, 13), "The fought period must decide the pay");
+            lane.towers().forEach(tower -> tower.onWaveStarted(lane, 14));
+            requirePay(economy, 0, () -> job.onRoundEnded(jobContext, 14), "A dawn round must not pay");
+
+            long cap = game.economyConfig().emeraldCapForRound(1);
+            economy.addEmerald(cap);
+            long full = economy.emerald();
+            FantasyStates.setPrevious(owner, FantasyPeriod.GOLDEN);
+            FantasyAugments.settleRound(jobContext, lane, 1);
+            require(economy.emerald() <= Math.max(full, cap), "The emerald cap must still hold.");
+            context.succeed();
+        } finally {
+            if (game != null) {
+                game.close();
+            }
+            FantasyStates.clear(owner);
+        }
+    }
+
+    @GameTest(maxTicks = 120)
+    public void hibernationRaisesTheDarkThresholdAndGrowsWithEveryEscape(GameTestHelper context) {
+        withLane(context, "fantasy-augment-prismatic", (lane, owner, spawned) -> {
+            add(context, lane, FantasyTowers.SPRING_FAIRY, owner, new BlockPos(2, 2, 2));
+            requireClose(3000, FantasyStates.darkThreshold(owner, lane), "The default threshold must stay");
+            FantasyStates.set(owner, new FantasyStates.State(FantasyPeriod.DAWN, 4000));
+            FantasyStates.refresh(owner, lane);
+            requireState(owner, FantasyPeriod.DARK, 4000, "4000 must be dark without the card");
+
+            lane.assignAugmentSnapshot(augments(FantasyAugments.HIBERNATION));
+            requireState(owner, FantasyPeriod.DAWN, 4000, "Taking the card must lift the darkness at once");
+            requireClose(6500, FantasyStates.darkThreshold(owner, lane), "3000 + 3000 and one escape");
+            lane.assignAugmentSnapshot(lane.augmentSnapshot());
+            requireClose(6500, FantasyStates.darkThreshold(owner, lane), "Syncing again must not count again");
+
+            FantasyStates.set(owner, new FantasyStates.State(FantasyPeriod.DARK, 6504));
+            FantasyStates.settleRound(owner, lane);
+            requireState(owner, FantasyPeriod.DAWN, 6499, "Draining below the raised threshold must end the darkness");
+            requireClose(7000, FantasyStates.darkThreshold(owner, lane), "Every escape must add 500");
+            FantasyStates.settleRound(owner, lane);
+            requireClose(7000, FantasyStates.darkThreshold(owner, lane), "Rounds outside darkness must not add");
+
+            FantasyStates.set(owner, new FantasyStates.State(FantasyPeriod.DARK, 9000));
+            FantasyStates.settleRound(owner, lane);
+            requireClose(7000, FantasyStates.darkThreshold(owner, lane), "Staying dark must not add");
+            FantasyStates.clear(owner);
+            requireClose(6000, FantasyStates.darkThreshold(owner, lane), "A new match must forget the escapes");
+        });
+    }
+
+    private static AugmentSnapshot augments(String... cards) {
+        return new AugmentSnapshot(AugmentConfig.defaults(), Arrays.stream(cards).map(id ->
+                new PlayerAugmentState.Selection(5, AugmentCatalog.find(id).orElseThrow().rarity(), "semiontd:" + id,
+                        PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none())).toList());
+    }
+
+    private static void second(PlayerLane lane, FantasyTower... towers) {
+        for (int tick = 0; tick < 20; tick++) {
+            for (FantasyTower tower : towers) {
+                tower.tick(lane);
+            }
+        }
+    }
+
+    private static void requirePay(kim.biryeong.semiontd.game.PlayerEconomy economy, long expected, Runnable settle,
+            String message) {
+        long emerald = economy.emerald();
+        long diamond = economy.diamond();
+        settle.run();
+        require(economy.emerald() - emerald == expected && economy.diamond() - diamond == expected,
+                message + ", got " + (economy.emerald() - emerald) + " / " + (economy.diamond() - diamond));
     }
 
     private static void fightRound(PlayerLane lane, UUID owner, FantasyPeriod period) {

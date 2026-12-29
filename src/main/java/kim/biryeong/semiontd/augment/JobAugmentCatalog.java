@@ -400,7 +400,16 @@ final class JobAugmentCatalog {
                     Map.of("radius", 4.0, "maxModuleLevel", 2.0)),
             card("J32-P", "blueprint", "p", "압축 설계", PRISMATIC,
                     "내 설계 타워가 차지하는 슬롯이 {slotReduction} 감소합니다. 최소 1슬롯은 사용합니다.",
-                    Map.of("slotReduction", 1.0))
+                    Map.of("slotReduction", 1.0)),
+            card("J33-S", "fantasy_towers", "s", "5분만 더", SILVER,
+                    "여명을 생산하는 내 타워들이 초당 {healPerSecond}의 체력을 회복하고, 초과하는 회복량은 최대 체력의 {shieldRatio:percent}까지 보호막으로 전환합니다.",
+                    Map.of("healPerSecond", 5.0, "shieldRatio", 0.1)),
+            card("J33-G1", "fantasy_towers", "g1", "꿈꾸던 시대가 되었나요", GOLD,
+                    "황금기인 채로 라운드를 마치면 에메랄드 {emeraldReward}과 다이아 {diamondReward}을 얻습니다.",
+                    Map.of("emeraldReward", 100.0, "diamondReward", 100.0)),
+            card("J33-P", "fantasy_towers", "p", "겨울잠", PRISMATIC,
+                    "암흑기가 오기까지의 상한이 {thresholdBonus} 증가합니다. 암흑기에서 벗어날 때마다 상한이 추가로 {thresholdPerEscape} 증가합니다.",
+                    Map.of("thresholdBonus", 3000.0, "thresholdPerEscape", 500.0))
     );
 
     private JobAugmentCatalog() {}
