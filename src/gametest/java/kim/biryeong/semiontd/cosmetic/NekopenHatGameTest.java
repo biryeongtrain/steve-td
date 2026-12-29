@@ -88,14 +88,15 @@ public final class NekopenHatGameTest {
                         .getOrCreateProfile(player.getUUID(), playerName);
                 assertTrue(persisted.ownsCosmetic("nekopen_hat"));
                 assertEquals(List.of("nekopen_hat"), persisted.selectedCosmeticIds());
-            }).whenComplete((ignored, error) -> {
+            }).whenComplete((ignored, error) -> context.runAfterDelay(1, () -> {
+                // 틱 사이에 끝내면 GameTest가 완료를 통지하지 않아 뒤의 묶음이 시작되지 않는다.
                 manager.shutdown();
                 if (error != null) {
                     context.fail(Component.literal("Async cosmetic operation failed: " + error));
                 } else {
                     context.succeed();
                 }
-            });
+            }));
         } catch (Throwable throwable) {
             context.fail(Component.literal("Nekopen shop purchase/equip failed: " + throwable.getMessage()));
         }
