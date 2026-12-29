@@ -37,6 +37,14 @@ public final class FantasyTowerCatalogs {
         register(FantasyTowers.DIMENSION_WING, 1);
         register(FantasyTowers.WAXSCALE, 1);
 
+        register(FantasyTowers.OWL, 1);
+        register(FantasyTowers.HOURGLASS_OWL, 2);
+        register(FantasyTowers.ARCHITECT, 3);
+
+        register(FantasyTowers.NATURE_DEER, 1);
+        register(FantasyTowers.LAKE_DEER, 2);
+        register(FantasyTowers.ARGOS, 3);
+
         link(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.SPRING_FAIRY);
         link(FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY);
         link(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY);
@@ -54,6 +62,10 @@ public final class FantasyTowerCatalogs {
         link(FantasyTowers.SCALE_GUARDIAN, FantasyTowers.MOONLIGHT_GATEKEEPER);
         link(FantasyTowers.MOONLIGHT_GATEKEEPER, FantasyTowers.FULL_MOON_GATEKEEPER);
         link(FantasyTowers.FULL_MOON_GATEKEEPER, FantasyTowers.ENFORCER);
+        link(FantasyTowers.OWL, FantasyTowers.HOURGLASS_OWL);
+        link(FantasyTowers.HOURGLASS_OWL, FantasyTowers.ARCHITECT);
+        link(FantasyTowers.NATURE_DEER, FantasyTowers.LAKE_DEER);
+        link(FantasyTowers.LAKE_DEER, FantasyTowers.ARGOS);
 
         if (JobRegistry.find(FantasyTowerJob.ID).isEmpty()) {
             JobRegistry.registerIfAbsent(new FantasyTowerJob());
@@ -69,7 +81,9 @@ public final class FantasyTowerCatalogs {
                 ? FantasySpringTower::new
                 : FantasyTowers.isGuardian(type) ? FantasyGuardianTower::new
                 : FantasyTowers.isDimensionWing(type) ? FantasyDimensionWingTower::new
-                : FantasyTowers.isWaxscale(type) ? FantasyWaxscaleTower::new : FantasyTower::new;
+                : FantasyTowers.isWaxscale(type) ? FantasyWaxscaleTower::new
+                : FantasyTowers.isOwl(type) ? FantasyOwlTower::new
+                : FantasyTowers.isDeer(type) ? FantasyDeerTower::new : FantasyTower::new;
         if (tier == 1) {
             ProductionTowerCatalog.registerStarter(resolved, factory);
         } else {

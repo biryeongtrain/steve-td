@@ -5310,6 +5310,8 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
 
     @GameTest(maxTicks = 80)
     public void defaultTowerTargetingSplitsEqualPriorityTargets(GameTestHelper context) {
+        // 옆에서 함께 도는 테스트의 1번 레인 몬스터를 고르지 않도록 전용 레인을 씁니다.
+        int testLaneId = 103;
         UUID playerId = stableUuid("red-target-jitter-owner");
         Vec3 origin = Vec3.atCenterOf(context.absolutePos(BlockPos.ZERO));
         TowerType towerType = new TowerType("target_jitter_test", "Target Jitter Test", TowerCategory.DIRECT, 0, 50.0, 8.0, 0.0, 100, 0);
@@ -5320,7 +5322,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
                     "jitter-monster-" + index,
                     Optional.empty(),
                     TeamId.RED,
-                    1,
+                    testLaneId,
                     origin.add(index * 1.5, 0.0, 4.0),
                     100.0,
                     List.of(SummonRole.RUSH)
@@ -5335,7 +5337,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         for (int index = 0; index < 3; index++) {
             Vec3 position = origin.add(index * 1.5, 0.0, 0.0);
             SemionTowerEntity tower = new SemionTowerEntity(SemionEntityTypes.TOWER, context.getLevel());
-            tower.configure(new TestTower(towerType, playerId, TeamId.RED, 1, GridPosition.from(BlockPos.containing(position))), null);
+            tower.configure(new TestTower(towerType, playerId, TeamId.RED, testLaneId, GridPosition.from(BlockPos.containing(position))), null);
             tower.setUUID(stableUuid("jitter-tower-" + index));
             tower.setPos(position);
             context.getLevel().addFreshEntity(tower);
@@ -10520,7 +10522,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertPresent(context, JobRegistry.find(FrostTowerJob.ID), "Built-in reload should register the frost tower job.")) {
             return;
         }
-        if (!assertEquals(context, 159L, ProductionTowerCatalog.all().stream()
+        if (!assertEquals(context, 161L, ProductionTowerCatalog.all().stream()
                 .filter(entry -> entry.availability() == ProductionTowerCatalog.Availability.JOB)
                 .filter(entry -> !kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.isBlueprintId(entry.type().id()))
                 .filter(ProductionTowerCatalog.CatalogEntry::starter).count(), "Built-in reload should preserve every fixed job starter family independently of augments and personal blueprints.")) {

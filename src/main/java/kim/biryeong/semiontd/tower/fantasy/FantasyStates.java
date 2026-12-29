@@ -12,6 +12,8 @@ import net.minecraft.server.level.ServerPlayer;
 /** 플레이어별 시기와 암흑기 수치. 시기는 타워가 바뀔 때마다, 암흑기 수치는 라운드가 끝날 때만 바뀝니다. */
 public final class FantasyStates {
     private static final Map<UUID, State> STATES = new ConcurrentHashMap<>();
+    /** 직전 전투의 시기. 라운드 정산 때 바뀝니다. */
+    private static final Map<UUID, FantasyPeriod> PREVIOUS = new ConcurrentHashMap<>();
 
     private FantasyStates() {
     }
@@ -33,6 +35,14 @@ public final class FantasyStates {
         return playerId == null ? State.INITIAL : STATES.getOrDefault(playerId, State.INITIAL);
     }
 
+    static FantasyPeriod previousPeriod(UUID playerId) {
+        return playerId == null ? FantasyPeriod.NONE : PREVIOUS.getOrDefault(playerId, FantasyPeriod.NONE);
+    }
+
+    static void setPrevious(UUID playerId, FantasyPeriod period) {
+        PREVIOUS.put(playerId, period);
+    }
+
     static void set(UUID playerId, State state) {
         STATES.put(playerId, state);
     }
@@ -40,6 +50,7 @@ public final class FantasyStates {
     public static void clear(UUID playerId) {
         if (playerId != null) {
             STATES.remove(playerId);
+            PREVIOUS.remove(playerId);
         }
     }
 
@@ -92,23 +103,47 @@ public final class FantasyStates {
         if (player != null) {
             State state = state(playerId);
             player.sendSystemMessage(SemionText.prefixedMini("<bold>" + state.period().markup()
-                    + "</bold> <gray>· 암흑기 수치 " + state.darkness() + " / "
-                    + FantasyBalance.darkThreshold() + "</gray>"));
+                    + "</bold> <gray>·</gray> " + FantasyText.paint("암흑기 수치 " + state.darkness() + " / "
+                    + FantasyBalance.darkThreshold())));
         }
     }
 
+    /** 암흑기 수치를 정산한 뒤 올빼미의 생산 시기를 바꾸고 사슴의 뿔을 키운 다음, 바뀐 생산량으로 다음 시기를 정합니다. */
     public static State settleRound(UUID playerId, PlayerLane lane) {
         Production production = production(playerId, lane);
         State current = state(playerId);
+        List<Tower> own = ownTowers(playerId, lane);
+        PREVIOUS.put(playerId, foughtPeriod(own, current.period()));
         if (current.period() == FantasyPeriod.DARK) {
-            long gauge = ownTowers(playerId, lane).stream()
+            long gauge = own.stream()
                     .mapToLong(tower -> FantasyBalance.darkGauge(tower.type().id())).sum();
             current = new State(current.period(), current.darkness() + gauge);
         }
         State next = settle(current, production.fullDawn(), production.fullDusk(),
                 production.baseDawn(), production.baseDusk(), FantasyBalance.darkThreshold());
+        long drain = own.stream().mapToLong(tower -> FantasyBalance.settleDarknessDrain(tower.type().id())).sum();
+        long darkness = Math.max(0, next.darkness() - drain);
+        for (Tower tower : own) {
+            if (tower instanceof FantasyOwlTower owl) {
+                owl.switchProduction();
+            } else if (tower instanceof FantasyDeerTower deer) {
+                deer.settleHorns(lane);
+            }
+        }
+        Production switched = production(playerId, lane);
+        next = new State(periodOf(switched.fullDawn(), switched.fullDusk(), darkness, FantasyBalance.darkThreshold()),
+                darkness);
         STATES.put(playerId, next);
         return next;
+    }
+
+    /** 전투 중에 타워를 바꿔도 달라지지 않도록, 타워가 웨이브 시작 때 고정한 시기를 봅니다. */
+    private static FantasyPeriod foughtPeriod(List<Tower> own, FantasyPeriod fallback) {
+        return own.stream()
+                .filter(FantasyTower.class::isInstance)
+                .map(tower -> ((FantasyTower) tower).wavePeriod())
+                .filter(period -> period != FantasyPeriod.NONE)
+                .findFirst().orElse(fallback);
     }
 
     /** 전투 중 쓰러진 타워도 설치된 타워이므로 포함합니다. 임시 복제본은 제외합니다. */
@@ -121,8 +156,10 @@ public final class FantasyStates {
         long duskBonus = 0;
         FantasyPeriod period = state(playerId).period();
         for (Tower tower : ownTowers(playerId, lane)) {
-            int dawnOutput = FantasyBalance.dawnProduction(tower.type().id());
-            int duskOutput = FantasyBalance.duskProduction(tower.type().id());
+            int dawnOutput = tower instanceof FantasyTower fantasy ? fantasy.dawnProduction()
+                    : FantasyBalance.dawnProduction(tower.type().id());
+            int duskOutput = tower instanceof FantasyTower fantasy ? fantasy.duskProduction()
+                    : FantasyBalance.duskProduction(tower.type().id());
             dawn += dawnOutput;
             dusk += duskOutput;
             dawnBonus += FantasyBalance.dawnAllyProduction(tower.type().id());

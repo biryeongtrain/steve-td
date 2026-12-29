@@ -106,9 +106,9 @@ class FantasyTowerTest {
                 .map(ProductionTowerCatalog.CatalogEntry::type).toList();
         assertEquals(Set.of(FantasyTowers.COLORLESS_FAIRY.id(), FantasyTowers.LIFE_SPRING.id(),
                         FantasyTowers.SCALE_GUARDIAN.id(), FantasyTowers.DIMENSION_WING.id(),
-                        FantasyTowers.WAXSCALE.id()),
+                        FantasyTowers.WAXSCALE.id(), FantasyTowers.OWL.id(), FantasyTowers.NATURE_DEER.id()),
                 starters.stream().map(TowerType::id).collect(Collectors.toSet()));
-        assertEquals(5, starters.size());
+        assertEquals(7, starters.size());
         for (TowerType type : FantasyTowers.all()) {
             assertEquals(List.of(job), JobRegistry.all().stream()
                     .filter(candidate -> candidate.includesTowerInCatalog(type)).toList(), type.id());
@@ -119,8 +119,14 @@ class FantasyTowerTest {
             assertEquals(FantasyTowers.isGuardian(type), created instanceof FantasyGuardianTower, type.id());
             assertEquals(FantasyTowers.isDimensionWing(type), created instanceof FantasyDimensionWingTower, type.id());
             assertEquals(FantasyTowers.isWaxscale(type), created instanceof FantasyWaxscaleTower, type.id());
+            assertEquals(FantasyTowers.isOwl(type), created instanceof FantasyOwlTower, type.id());
+            assertEquals(FantasyTowers.isDeer(type), created instanceof FantasyDeerTower, type.id());
             assertEquals(!FantasyTowers.isSpring(type), created.canChaseTargets(), type.id());
         }
+        assertUpgrade(FantasyTowers.OWL, FantasyTowers.HOURGLASS_OWL, 260);
+        assertUpgrade(FantasyTowers.HOURGLASS_OWL, FantasyTowers.ARCHITECT, 330);
+        assertUpgrade(FantasyTowers.NATURE_DEER, FantasyTowers.LAKE_DEER, 260);
+        assertUpgrade(FantasyTowers.LAKE_DEER, FantasyTowers.ARGOS, 330);
         assertUpgrade(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.SPRING_FAIRY, 60);
         assertUpgrade(FantasyTowers.SPRING_FAIRY, FantasyTowers.RADIANT_SPRING_FAIRY, 110);
         assertUpgrade(FantasyTowers.COLORLESS_FAIRY, FantasyTowers.STAR_FAIRY, 60);
@@ -166,6 +172,9 @@ class FantasyTowerTest {
         for (TowerType type : FantasyTowers.all()) {
             String text = String.join("\n", TowerDescriptionRegistry.describe(type).orElseThrow());
             assertFalse(text.contains("{"), type.id() + ": " + text);
+            String unpainted = text.replaceAll("<yellow>\\[?여명[^<]*</yellow>|<light_purple>\\[?황혼[^<]*</light_purple>"
+                    + "|<gold>\\[?황금기[^<]*</gold>|<red>\\[?암흑기[^<]*</red>", "");
+            assertFalse(unpainted.matches("(?s).*(여명|황혼|황금기|암흑기|중첩 가능|블록).*"), type.id() + ": " + unpainted);
         }
     }
 
@@ -211,6 +220,10 @@ class FantasyTowerTest {
         assertInvalid(FantasyTowers.DIMENSION_WING.id(), "duskBlinkHealthRatio", 1.5);
         assertInvalid(FantasyTowers.WAXSCALE.id(), "duskSlow", 1.5);
         assertInvalid(FantasyTowers.WAXSCALE.id(), "duskSlowTicks", 0.0);
+        assertInvalid(FantasyTowers.ARCHITECT.id(), "duskSwitchAttackSpeed", 1.5);
+        assertInvalid(FantasyTowers.ARCHITECT.id(), "settleDarknessDrain", 0.5);
+        assertInvalid(FantasyTowers.ARGOS.id(), "hornMaxStacks", 0.0);
+        assertInvalid(FantasyTowers.ARGOS.id(), "hornSplash", 1.5);
     }
 
     private static void assertInvalid(String id, String key, double value) {

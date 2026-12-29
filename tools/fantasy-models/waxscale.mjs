@@ -110,7 +110,7 @@ const melt = length => Object.fromEntries(DRIPS.map(([, y], i) => {
     return [`drip_${i}`, { position: samples.map(([time, down]) => [time, 0, down, 0]), scale: samples.map(([time, , size]) => [time, size, size, size]) }];
 }));
 
-m.write(.86, sway => {
+m.write(1.204, sway => {
     const sides = (name, build) => Object.fromEntries(SIDES.map(([side, s]) => [`${name}_${side}`, build(s)]));
     return {
         idle: ['loop', 5, {
