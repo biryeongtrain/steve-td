@@ -24,7 +24,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** 하나만 놓을 수 있는 차원날개. 공격을 여러 번으로 나누고, 여명에는 보호막을 쌓고, 황혼에는 뒤로 순간이동합니다. */
+/** 하나만 놓을 수 있는 차원날개. 공격을 서로 다른 적들에게 나누고, 여명에는 보호막을 쌓고, 황혼에는 뒤로 순간이동합니다. */
 public final class FantasyDimensionWingTower extends FantasyTower {
     /** 이 안에서 차원날개를 노리던 적은 순간이동 때 대상을 다시 고릅니다. */
     private static final double RETARGET_RANGE = 32.0;
@@ -72,26 +72,42 @@ public final class FantasyDimensionWingTower extends FantasyTower {
         return super.modifyAttackDamage(towerEntity, target, damageAmount) * attackRatio();
     }
 
-    /** 공격 한 번의 피해를 똑같이 나누어 여러 번 때립니다. 도중에 쓰러지면 남은 타격은 사라집니다. */
+    /** 서로 다른 적을 한 번씩, 저마다 피해 전부로 때립니다. 적이 모자라면 처음 적부터 다시 때려 횟수를 채웁니다. */
     @Override
     protected DamageResult damageResolvedBasicAttackTargetResult(
             SemionTowerEntity source, SemionMonsterEntity target, double outgoingDamage) {
         int hits = Math.max(1, (int) ability("attackHits"));
+        List<SemionMonsterEntity> targets = attackTargets(source, target, hits);
         double dealt = 0.0;
+        double outgoing = 0.0;
         double attempted = 0.0;
         double healthBefore = 0.0;
         boolean killed = false;
-        for (int i = 0; i < hits && !killed; i++) {
-            DamageResult hit = super.damageResolvedBasicAttackTargetResult(source, target, outgoingDamage / hits);
-            if (i == 0) {
+        int next = 0;
+        for (int i = 0; i < hits; i++) {
+            SemionMonsterEntity victim = null;
+            for (int tried = 0; tried < targets.size() && victim == null; tried++) {
+                SemionMonsterEntity candidate = targets.get(next++ % targets.size());
+                victim = candidate.isAlive() ? candidate : null;
+            }
+            if (victim == null) {
+                break;
+            }
+            if (victim != target) {
+                gainWard(source, hitOther(source, victim));
+                continue;
+            }
+            DamageResult hit = super.damageResolvedBasicAttackTargetResult(source, target, outgoingDamage);
+            if (outgoing == 0.0) {
                 healthBefore = hit.healthBeforeHit();
             }
+            outgoing += outgoingDamage;
             dealt += hit.dealtDamage();
             attempted += hit.healthDamageAttempted();
-            killed = hit.killed();
+            killed |= hit.killed();
             gainWard(source, hit.dealtDamage());
         }
-        return new DamageResult(killed, dealt, outgoingDamage, attempted, healthBefore);
+        return new DamageResult(killed, dealt, outgoing, attempted, healthBefore);
     }
 
     /** 피해를 줄 때마다 보호막을 하나 얻고, 가득 차 있으면 다른 내 타워 하나에게 넘깁니다. */

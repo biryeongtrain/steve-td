@@ -11,6 +11,7 @@ import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
+import kim.biryeong.semiontd.entity.tower.vfx.TowerVfxService;
 import kim.biryeong.semiontd.entity.visual.CandleDisplay;
 import kim.biryeong.semiontd.entity.visual.WardDisplay;
 import kim.biryeong.semiontd.game.GridPosition;
@@ -36,8 +37,6 @@ public class FantasyTower extends ProductionTower {
     private double auraMaxHealth;
     private double allyDamage;
     private double allyAttackSpeed;
-    private double damagePenalty;
-    private double healthPenalty;
     private double finalRange;
     private double finalDodge;
     private double finalMaxHealth;
@@ -82,10 +81,11 @@ public class FantasyTower extends ProductionTower {
         clearWard();
         double legacy = isTemporaryCopy() ? 0.0 : healthLegacy();
         Vec3 candle = candleOrigin(lane);
+        Vec3 fallen = currentPlace(lane);
         inheritedHealth = 0.0;
         clearLegacyCandle();
         if (legacy > 0.0) {
-            passHealthLegacy(lane, legacy, candle);
+            passHealthLegacy(lane, legacy, fallen, candle);
         }
         super.onDeath(lane);
     }
@@ -95,14 +95,14 @@ public class FantasyTower extends ProductionTower {
         return inheritedHealth;
     }
 
-    /** 체력 비율이 가장 낮은 내 타워 하나의 최대 체력과 현재 체력을 함께 늘립니다. */
-    private void passHealthLegacy(PlayerLane lane, double amount, Vec3 candle) {
+    /** 쓰러진 자리에서 가장 가까운 내 타워 하나의 최대 체력과 현재 체력을 함께 늘립니다. */
+    private void passHealthLegacy(PlayerLane lane, double amount, Vec3 fallen, Vec3 candle) {
         FantasyStates.ownTowers(ownerPlayer(), lane).stream()
                 .filter(tower -> tower != this && tower.health() > 0.0)
                 .filter(FantasyTower.class::isInstance)
                 .map(FantasyTower.class::cast)
                 .filter(tower -> tower.runtimeEntity(lane).filter(SemionTowerEntity::isAlive).isPresent())
-                .min(Comparator.comparingDouble(tower -> tower.health() / Math.max(1.0, tower.currentMaxHealth())))
+                .min(Comparator.comparingDouble(tower -> tower.currentPlace(lane).distanceToSqr(fallen)))
                 .ifPresent(heir -> {
                     heir.inheritHealth(lane, amount);
                     heir.showHealthLegacy(lane, candle);
@@ -124,8 +124,13 @@ public class FantasyTower extends ProductionTower {
         if (legacyCandle != null) {
             return legacyCandle.position();
         }
+        return currentPlace(lane).add(0.0, 1.0, 0.0);
+    }
+
+    /** 배치한 칸이 아니라 전투 중에 움직인 지금 위치. */
+    private Vec3 currentPlace(PlayerLane lane) {
         return runtimeEntity(lane).map(SemionTowerEntity::position)
-                .orElseGet(() -> new Vec3(anchorX(), anchorY(), anchorZ())).add(0.0, 1.0, 0.0);
+                .orElseGet(() -> new Vec3(anchorX(), anchorY(), anchorZ()));
     }
 
     private void showHealthLegacy(PlayerLane lane, Vec3 from) {
@@ -209,9 +214,9 @@ public class FantasyTower extends ProductionTower {
         FantasyStates.Production production = FantasyStates.production(ownerPlayer(), lane);
         // 자기가 생산하는 쪽의 타워 수로 성장합니다. 무색 요정은 생산하지 않아 고정 수치만 받습니다.
         int producers = 0;
-        if (FantasyBalance.dawnProduction(type().id()) > 0) {
+        if (dawnProduction() > 0) {
             producers = production.dawnTowers();
-        } else if (FantasyBalance.duskProduction(type().id()) > 0) {
+        } else if (duskProduction() > 0) {
             producers = production.duskTowers();
         }
         waveDawn = production.dawn();
@@ -225,17 +230,10 @@ public class FantasyTower extends ProductionTower {
     private void collectAllyEffects(PlayerLane lane, FantasyPeriod period, FantasyStates.Production production) {
         clearAllyEffects();
         List<Tower> own = FantasyStates.ownTowers(ownerPlayer(), lane);
-        boolean makesDawn = FantasyBalance.dawnProduction(type().id()) > 0;
-        boolean makesDusk = FantasyBalance.duskProduction(type().id()) > 0;
-        // 감소와 최종 단계 효과는 겹치지 않고 가장 강한 하나만 받습니다.
+        boolean makesDusk = duskProduction() > 0;
+        // 최종 단계 효과는 겹치지 않고 가장 강한 하나만 받습니다.
         for (Tower tower : own) {
             String id = tower.type().id();
-            if (period.dawnActive() && makesDusk) {
-                damagePenalty = Math.max(damagePenalty, FantasyBalance.value(id, "dawnDuskTowerDamagePenalty"));
-            }
-            if (period.duskActive() && makesDawn) {
-                healthPenalty = Math.max(healthPenalty, FantasyBalance.value(id, "duskDawnTowerHealthPenalty"));
-            }
             if (reaches(production.dawn(), id, "finalDawnProduction")) {
                 finalRange = Math.max(finalRange, FantasyBalance.value(id, "finalRange"));
                 finalDodge = Math.max(finalDodge, FantasyBalance.value(id, "finalDodge"));
@@ -264,7 +262,7 @@ public class FantasyTower extends ProductionTower {
             }
             auraDamageReduction = Math.min(1.0, auraDamageReduction);
         }
-        if (period.duskActive() && FantasyBalance.duskProduction(type().id()) > 0) {
+        if (period.duskActive() && makesDusk) {
             for (Tower tower : own) {
                 allyDamage += FantasyBalance.value(tower.type().id(), "duskAllyDamage");
                 allyAttackSpeed += FantasyBalance.value(tower.type().id(), "duskAllyAttackSpeed");
@@ -290,8 +288,6 @@ public class FantasyTower extends ProductionTower {
         auraMaxHealth = 0.0;
         allyDamage = 0.0;
         allyAttackSpeed = 0.0;
-        damagePenalty = 0.0;
-        healthPenalty = 0.0;
         finalRange = 0.0;
         finalDodge = 0.0;
         finalMaxHealth = 0.0;
@@ -301,6 +297,14 @@ public class FantasyTower extends ProductionTower {
         intervalCut = 0;
         inheritedHealth = 0.0;
         clearLegacyCandle();
+    }
+
+    int dawnProduction() {
+        return FantasyBalance.dawnProduction(type().id());
+    }
+
+    int duskProduction() {
+        return FantasyBalance.duskProduction(type().id());
     }
 
     protected final FantasyPeriod wavePeriod() {
@@ -358,7 +362,7 @@ public class FantasyTower extends ProductionTower {
     @Override
     protected double builderCurrentMaxHealth() {
         return super.builderCurrentMaxHealth() * (1.0 + auraMaxHealth) * (1.0 + finalMaxHealth)
-                * (1.0 - healthPenalty) * wavePeriod.maxHealthMultiplier() + inheritedHealth;
+                * wavePeriod.maxHealthMultiplier() + inheritedHealth;
     }
 
     @Override
@@ -385,7 +389,7 @@ public class FantasyTower extends ProductionTower {
         if (wavePeriod.duskActive()) {
             self *= 1.0 - FantasyBalance.value(type().id(), "duskSelfDamagePenalty");
         }
-        return self * (1.0 + allyDamage) * (1.0 - damagePenalty) * wavePeriod.damageMultiplier();
+        return self * (1.0 + allyDamage) * wavePeriod.damageMultiplier();
     }
 
     @Override
@@ -449,6 +453,34 @@ public class FantasyTower extends ProductionTower {
                 (monster, damage, killed) -> {});
     }
 
+    /** 노리던 적과, 그 적에게 가까운 순서로 고른 사거리 안의 다른 적들. */
+    protected final List<SemionMonsterEntity> attackTargets(SemionTowerEntity source, SemionMonsterEntity target, int count) {
+        double range = source.attackRange();
+        List<SemionMonsterEntity> targets = new ArrayList<>();
+        targets.add(target);
+        source.level().getEntitiesOfClass(SemionMonsterEntity.class, source.targetSearchBox(),
+                        monster -> monster != target && source.isValidAttackTarget(monster) && !monster.isStealthed()
+                                && !monster.isDominated() && canAttackTarget(source, monster)
+                                && source.distanceToSqr(monster) <= range * range).stream()
+                .sorted(Comparator.comparingDouble(target::distanceToSqr))
+                .limit(count - 1L)
+                .forEach(targets::add);
+        return targets;
+    }
+
+    /** 노리던 적이 아닌 적에게 기본 공격 피해를 주고, 실제 피해를 돌려줍니다. */
+    protected final double hitOther(SemionTowerEntity source, SemionMonsterEntity victim) {
+        double base = source.attackDamageAmount(victim);
+        DamageResult hit = damageResolvedTargetResult(source, victim,
+                resolveBasicAttackOutgoingDamage(source, victim, base), primaryDamageType());
+        source.applyIgniteFromBasicAttack(victim, base, hit.killed());
+        TowerVfxService.showSecondaryAttack(source, victim);
+        if (hit.killed()) {
+            onKill(source, victim, base);
+        }
+        return hit.dealtDamage();
+    }
+
     protected double waveHealthBonus() {
         if (wavePeriod == FantasyPeriod.DARK) {
             return FantasyBalance.darkHealth(type().id());
@@ -456,14 +488,14 @@ public class FantasyTower extends ProductionTower {
         return wavePeriod.dawnActive() ? FantasyBalance.healthBonus(type().id(), waveProducers) : 0.0;
     }
 
-    private double waveDamageBonus() {
+    protected double waveDamageBonus() {
         if (wavePeriod == FantasyPeriod.DARK) {
             return FantasyBalance.darkDamage(type().id());
         }
         return wavePeriod.duskActive() ? FantasyBalance.damageBonus(type().id(), waveProducers) : 0.0;
     }
 
-    private double waveAttackSpeed() {
+    protected double waveAttackSpeed() {
         return allyAttackSpeed + (wavePeriod == FantasyPeriod.DARK ? FantasyBalance.darkAttackSpeed(type().id()) : 0.0);
     }
 
@@ -489,12 +521,12 @@ public class FantasyTower extends ProductionTower {
         }
         lines.add("생산 <yellow>여명 " + production.dawn() + "</yellow> / <light_purple>황혼 "
                 + production.dusk() + "</light_purple>");
-        lines.add("암흑기 수치 " + state.darkness() + " / " + FantasyBalance.darkThreshold());
+        lines.add(FantasyText.paint("암흑기 수치 " + state.darkness() + " / " + FantasyBalance.darkThreshold()));
         double reduction = 1.0 - (1.0 - waveDamageReduction()) * (1.0 - auraDamageReduction);
         if (reduction > 0.0) {
             lines.add("받는 피해 감소 " + percentInteger(reduction));
         }
-        addChange(lines, "최대 체력 ", (1.0 + auraMaxHealth) * (1.0 + finalMaxHealth) * (1.0 - healthPenalty) - 1.0);
+        addChange(lines, "최대 체력 ", (1.0 + auraMaxHealth) * (1.0 + finalMaxHealth) - 1.0);
         addChange(lines, "공격력 ", attackPowerMultiplier() / wavePeriod.damageMultiplier() - 1.0);
         if (finalRange > 0.0) {
             lines.add("사거리 +" + oneDecimal(finalRange) + " / 회피 " + percentInteger(finalDodge));
@@ -506,13 +538,13 @@ public class FantasyTower extends ProductionTower {
             lines.add("공격 속도 +" + percentInteger(waveAttackSpeed()));
         }
         if (inheritedHealth > 0.0) {
-            lines.add("물려받은 최대 체력 +" + Math.round(inheritedHealth));
+            lines.add("부여받은 최대 체력 +" + Math.round(inheritedHealth));
         }
         if (wardStacks > 0) {
             lines.add("보호막 " + wardStacks);
         }
         if (waveSplashRatio() > 0.0) {
-            lines.add("주변 피해 " + percentInteger(waveSplashRatio()));
+            lines.add("주위 피해 " + percentInteger(waveSplashRatio()));
         }
         return lines;
     }

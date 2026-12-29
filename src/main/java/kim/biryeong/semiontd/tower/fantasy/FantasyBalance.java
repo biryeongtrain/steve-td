@@ -72,6 +72,11 @@ public final class FantasyBalance {
         return TowerBalanceRuntime.abilityInt(towerId, "darkGauge", 0);
     }
 
+    /** 라운드가 끝날 때마다 타워 하나가 줄이는 암흑기 수치. */
+    public static int settleDarknessDrain(String towerId) {
+        return TowerBalanceRuntime.abilityInt(towerId, "settleDarknessDrain", 0);
+    }
+
     public static double damageReduction(String towerId, int producers) {
         return scaled(towerId, "dawnDamageReduction", producers);
     }

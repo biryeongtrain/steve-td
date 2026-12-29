@@ -25,7 +25,11 @@ public enum FantasyPeriod {
     }
 
     public String markup() {
-        return "<" + color + ">" + displayName + "</" + color + ">";
+        return paint(displayName);
+    }
+
+    String paint(String text) {
+        return "<" + color + ">" + text + "</" + color + ">";
     }
 
     public boolean dawnActive() {

@@ -37,6 +37,7 @@ import kim.biryeong.semiontd.job.JobContext;
 import kim.biryeong.semiontd.map.LaneRegionLayout;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalogs;
 import kim.biryeong.semiontd.tower.ProductionTowerService;
+import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.area.AreaEffectLaneIndex;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -422,7 +423,7 @@ public final class FantasyGameTest {
     }
 
     @GameTest(maxTicks = 120)
-    public void guardianPenaltiesDoNotStack(GameTestHelper context) {
+    public void guardiansWeakenOnlyThemselves(GameTestHelper context) {
         withLane(context, "fantasy-penalty", (lane, owner, spawned) -> {
             FantasyTower sun = add(context, lane, FantasyTowers.SUN_GATEKEEPER, owner, new BlockPos(1, 2, 1));
             add(context, lane, FantasyTowers.RADIANT_GATEKEEPER, owner, new BlockPos(3, 2, 1));
@@ -431,18 +432,16 @@ public final class FantasyGameTest {
             add(context, lane, FantasyTowers.ENFORCER, owner, new BlockPos(3, 2, 4));
 
             startWave(lane, owner, FantasyPeriod.DAWN);
-            requireClose(90, power(context, star), "Two sun towers must cut dusk damage only once");
-            requireClose(45, power(context, enforcer), "Dawn must also halve the enforcer itself");
+            requireClose(100, power(context, star), "Sun towers must not weaken dusk towers");
+            requireClose(50, power(context, enforcer), "Dawn must halve the enforcer itself");
             requireClose(100, power(context, sun), "Dawn towers must keep their damage");
             requireClose(320, sun.currentMaxHealth(), "Dawn must not cut dawn tower health");
 
             startWave(lane, owner, FantasyPeriod.DUSK);
-            requireClose(100, power(context, star), "Dusk must drop the dawn penalty");
+            requireClose(100, power(context, star), "Dusk must keep dusk tower damage");
             requireClose(100, power(context, enforcer), "Dusk enforcer damage");
             requireClose(80, power(context, sun), "Dusk must cut the sun gatekeeper itself");
-            requireClose(288, sun.currentMaxHealth(), "Two enforcers must cut dawn health only once");
-            sun.resetForRound(lane);
-            requireClose(320, sun.currentMaxHealth(), "Round reset must remove the penalty");
+            requireClose(320, sun.currentMaxHealth(), "Enforcers must not weaken dawn towers");
         });
     }
 
@@ -454,16 +453,16 @@ public final class FantasyGameTest {
             SemionMonsterEntity attacker = spawnAttacker(context, lane, fairy, spawned);
             var hit = attacker.damageSources().mobAttack(attacker);
             startWave(lane, owner, FantasyPeriod.DAWN);
-            requireClose(5, entity(context, fairy).attackRange(), "Eight judges make 1360 and must not reach 1500");
+            requireClose(7, entity(context, fairy).attackRange(), "Eight judges make 1360 and must not reach 1500");
             require(countDodges(context, fairy, hit) == 0, "Nothing may dodge below the threshold.");
 
             add(context, lane, FantasyTowers.JUDGE, owner, new BlockPos(1, 2, 6));
             startWave(lane, owner, FantasyPeriod.DAWN);
-            requireClose(6, entity(context, fairy).attackRange(), "Nine judges must add one range once");
+            requireClose(8, entity(context, fairy).attackRange(), "Nine judges must add one range once");
             int dodged = countDodges(context, fairy, hit);
             require(dodged > 80 && dodged < 250, "About 8% of 2000 hits must be dodged, got " + dodged);
             fairy.resetForRound(lane);
-            requireClose(5, entity(context, fairy).attackRange(), "Round reset must remove the range");
+            requireClose(7, entity(context, fairy).attackRange(), "Round reset must remove the range");
         });
     }
 
@@ -587,7 +586,7 @@ public final class FantasyGameTest {
                 enforcers.add(add(context, lane, FantasyTowers.ENFORCER, owner, new BlockPos(1 + i % 4 * 2, 2, 4 + i / 4)));
             }
             requireState(owner, FantasyPeriod.DAWN, 0, "The extra fairy must keep dawn ahead");
-            lane.towers().forEach(tower -> tower.onWaveStarted(lane, 1));
+            List.copyOf(lane.towers()).forEach(tower -> tower.onWaveStarted(lane, 1));
 
             lane.removeTower(fairy);
             requireState(owner, FantasyPeriod.GOLDEN, 0, "Extra dawn production must not lock the lineup in dawn");
@@ -607,7 +606,7 @@ public final class FantasyGameTest {
     }
 
     @GameTest(maxTicks = 120)
-    public void dimensionWingSplitsItsAttackAndSharesWards(GameTestHelper context) {
+    public void dimensionWingHitsThreeTimesAndSharesWards(GameTestHelper context) {
         withLane(context, "fantasy-wing-ward", (lane, owner, spawned) -> {
             FantasyTower wing = add(context, lane, FantasyTowers.DIMENSION_WING, owner, new BlockPos(3, 2, 3));
             FantasyTower ally = add(context, lane, FantasyTowers.SPRING_FAIRY, owner, new BlockPos(6, 2, 3));
@@ -617,19 +616,19 @@ public final class FantasyGameTest {
             var hit = context.getLevel().damageSources().mobAttack(enemy);
 
             startWave(lane, owner, FantasyPeriod.DUSK);
-            requireClose(56, source.attackDamageAmount(enemy), "200 dusk must scale the attack to 80%");
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
-            requireClose(940, target.health(), "Three hits must add up to the whole attack");
+            requireClose(64, source.attackDamageAmount(enemy), "200 dusk must scale the attack to 80%");
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
+            requireClose(940, target.health(), "A lone enemy must take all three full hits");
             require(wing.wardStacks() == 0, "Wards need dawn.");
 
             startWave(lane, owner, FantasyPeriod.DAWN);
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
             require(wing.wardStacks() == 3 && ally.wardStacks() == 0, "Each of the three hits must grant one ward.");
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
             require(wing.wardStacks() == 6 && ally.wardStacks() == 0, "Two attacks must fill the wards.");
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
-            wing.damagePrimaryAttackTargetResult(source, enemy, 60);
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
+            wing.damagePrimaryAttackTargetResult(source, enemy, 20);
             require(wing.wardStacks() == 6 && ally.wardStacks() == 6, "Extra wards must move to an ally up to six.");
 
             double before = ally.health();
@@ -640,6 +639,34 @@ public final class FantasyGameTest {
             wing.resetForRound(lane);
             ally.resetForRound(lane);
             require(wing.wardStacks() == 0 && ally.wardStacks() == 0, "Wards must end with the round.");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void dimensionWingHitsDifferentEnemies(GameTestHelper context) {
+        withLane(context, "fantasy-wing-spread", (lane, owner, spawned) -> {
+            FantasyTower wing = add(context, lane, FantasyTowers.DIMENSION_WING, owner, new BlockPos(3, 2, 3));
+            SemionTowerEntity source = entity(context, wing);
+            Vec3 center = source.position();
+            Monster first = spawn(context, lane, center.add(1, 0, 0), "fantasy-spread-first", spawned);
+            Monster second = spawn(context, lane, center.add(2, 0, 0), "fantasy-spread-second", spawned);
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            SemionMonsterEntity target = spawned.getFirst();
+            double each = source.attackDamageAmount(target);
+
+            wing.damagePrimaryAttackTargetResult(source, target, each);
+            requireClose(1000 - each * 2, first.health(), "With two enemies the target must take the spare hit");
+            requireClose(1000 - each, second.health(), "The other enemy must take one hit");
+            require(wing.wardStacks() == 3, "Every hit must grant a ward.");
+
+            Monster third = spawn(context, lane, center.add(3, 0, 0), "fantasy-spread-third", spawned);
+            Monster fourth = spawn(context, lane, center.add(4, 0, 0), "fantasy-spread-fourth", spawned);
+            wing.damagePrimaryAttackTargetResult(source, target, each);
+            requireClose(1000 - each * 3, first.health(), "With enough enemies the target must take one hit");
+            requireClose(1000 - each * 2, second.health(), "The second enemy must take one hit");
+            requireClose(1000 - each, third.health(), "The third enemy must take one hit");
+            requireClose(1000, fourth.health(), "Only three enemies may be hit");
+            require(wing.wardStacks() == 6, "Three different enemies must also grant three wards.");
         });
     }
 
@@ -668,7 +695,7 @@ public final class FantasyGameTest {
             source.hurtServer(context.getLevel(), hit, 110);
             require(source.position().distanceTo(origin) > 3, "The wing must retreat, moved "
                     + source.position().distanceTo(origin));
-            requireClose(860, near.health(), "Enemies at the old place must take 200% attack power");
+            requireClose(840, near.health(), "Enemies at the old place must take 200% attack power");
             requireClose(1000, far.health(), "The blast must stop at three blocks");
             require(wing.aggroPriority() == 0 && attacker.getTarget() == null, "The wing must drop its aggro.");
 
@@ -748,13 +775,15 @@ public final class FantasyGameTest {
             double legacy = wax.currentMaxHealth();
             double healthyMax = healthy.currentMaxHealth();
             double hurtMax = hurt.currentMaxHealth();
-            // 남은 체력은 더 많아도 비율이 더 낮은 쪽이 받습니다.
+            // 배치한 칸이 더 멀고 체력 비율이 더 높아도, 지금 더 가까이 있는 쪽이 받습니다.
+            healthy.syncHealth(healthyMax * 0.2);
+            entity(context, healthy).setHealth((float) healthy.health());
             hurt.syncHealth(hurtMax * 0.5);
             SemionTowerEntity heir = entity(context, hurt);
             heir.setHealth((float) hurt.health());
-            Vec3 place = heir.position().add(0.5, 0, 0);
-            heir.setPos(place);
             Vec3 waxPlace = entity(context, wax).position();
+            Vec3 place = waxPlace.add(0, 0, 2);
+            heir.setPos(place);
             lane.killTower(wax);
             var candle = hurt.legacyCandle().orElseThrow();
             require(candle.position().distanceTo(waxPlace.add(0, 1, 0)) < 0.01, "The candle must leave from the fallen waxscale.");
@@ -763,7 +792,7 @@ public final class FantasyGameTest {
             }
             require(candle.offset().distanceTo(new Vec3(0, 2.4, 0)) < 0.1, "The candle must land above its heir, got " + candle.offset());
             Vec3 held = candle.position();
-            requireClose(hurtMax + legacy, hurt.currentMaxHealth(), "The lowest ratio must inherit the max health");
+            requireClose(hurtMax + legacy, hurt.currentMaxHealth(), "The nearest tower must inherit the max health");
             requireClose(hurtMax * 0.5 + legacy, hurt.health(), "Health must grow with the max health");
             require(Math.abs(heir.getHealth() - hurt.health()) < 0.01 && Math.abs(heir.getMaxHealth() - hurt.currentMaxHealth()) < 0.01,
                     "The entity must match, got " + heir.getHealth() + " / " + heir.getMaxHealth());
@@ -783,6 +812,241 @@ public final class FantasyGameTest {
             requireClose(800, hurt.currentMaxHealth(), "The round end must restore the first heir");
             requireClose(160, healthy.currentMaxHealth(), "The round end must restore the second heir");
         });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void owlsSwitchTheirProductionAfterTheSettlement(GameTestHelper context) {
+        withLane(context, "fantasy-owl-switch", (lane, owner, spawned) -> {
+            FantasyTower owl = add(context, lane, FantasyTowers.OWL, owner, new BlockPos(1, 2, 1));
+            requireState(owner, FantasyPeriod.DUSK, 0, "A new owl must make dusk");
+            startWave(lane, owner, FantasyPeriod.DUSK);
+            require(owl.runtimeDetailLines().stream().noneMatch(line -> line.startsWith("공격 속도")),
+                    "The first round has no previous period.");
+
+            FantasyStates.set(owner, new FantasyStates.State(FantasyPeriod.DUSK, 100));
+            FantasyStates.settleRound(owner, lane);
+            requireState(owner, FantasyPeriod.DAWN, 90, "The settlement must use the old side, then switch");
+            FantasyTower upgraded = new FantasyOwlTower(TowerBalanceRuntime.resolve(FantasyTowers.HOURGLASS_OWL),
+                    owner, TeamId.RED, 1, owl.position());
+            upgraded.copyFrom(owl, 260);
+            require(upgraded.dawnProduction() == 25 && upgraded.duskProduction() == 0, "An upgrade must keep the side.");
+
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            require(owl.runtimeDetailLines().contains("공격 속도 +20%"), "Dawn after dusk must speed the owl up, got "
+                    + owl.runtimeDetailLines());
+            FantasyStates.settleRound(owner, lane);
+            require(FantasyStates.state(owner).period() == FantasyPeriod.DUSK, "The owl must switch back.");
+
+            FantasyStates.setPrevious(owner, FantasyPeriod.DARK);
+            startWave(lane, owner, FantasyPeriod.DUSK);
+            require(owl.runtimeDetailLines().stream().noneMatch(line -> line.startsWith("공격 속도")),
+                    "Leaving the dark must not count as a switch.");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void architectAlternatesPeriodsAndDrainsDarkness(GameTestHelper context) {
+        withLane(context, "fantasy-architect-build", (lane, owner, spawned) -> {
+            addMany(context, lane, FantasyTowers.SUN_SPRING, owner, 4);
+            addMany(context, lane, FantasyTowers.RAGNAROK_SPRING, owner, 3);
+            add(context, lane, FantasyTowers.GUARDIAN_SPRING, owner, new BlockPos(1, 2, 5));
+            add(context, lane, FantasyTowers.ARCHITECT, owner, new BlockPos(3, 2, 5));
+            requireState(owner, FantasyPeriod.GOLDEN, 0, "115 to 115 must open golden");
+            FantasyStates.settleRound(owner, lane);
+            requireState(owner, FantasyPeriod.DAWN, 200, "230 minus one drain, then dawn");
+            FantasyStates.settleRound(owner, lane);
+            requireState(owner, FantasyPeriod.GOLDEN, 90, "80 and one drain off, then golden again");
+
+            add(context, lane, FantasyTowers.ARCHITECT, owner, new BlockPos(5, 2, 5));
+            FantasyStates.set(owner, new FantasyStates.State(FantasyPeriod.DUSK, 1000));
+            FantasyStates.settleRound(owner, lane);
+            require(FantasyStates.state(owner).darkness() == 1000 - 40 - 60, "Drains must stack, got "
+                    + FantasyStates.state(owner));
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void architectSummonsSpreadsAndGrows(GameTestHelper context) {
+        withLane(context, "fantasy-architect", (lane, owner, spawned) -> {
+            FantasyTower architect = add(context, lane, FantasyTowers.ARCHITECT, owner, new BlockPos(3, 2, 3));
+            SemionTowerEntity source = entity(context, architect);
+            Vec3 center = source.position();
+            Monster first = spawn(context, lane, center.add(1, 0, 0), "fantasy-owl-first", spawned);
+            Monster second = spawn(context, lane, center.add(2, 0, 0), "fantasy-owl-second", spawned);
+            Monster third = spawn(context, lane, center.add(3, 0, 0), "fantasy-owl-third", spawned);
+            Monster fourth = spawn(context, lane, center.add(4, 0, 0), "fantasy-owl-fourth", spawned);
+            SemionMonsterEntity target = spawned.getFirst();
+
+            FantasyStates.setPrevious(owner, FantasyPeriod.GOLDEN);
+            startWave(lane, owner, FantasyPeriod.GOLDEN);
+            require(lane.towers().size() == 2 && lane.towers().getLast().isTemporaryCopy()
+                    && lane.towers().getLast().type().id().equals(FantasyTowers.RADIANT_SPRING_FAIRY.id())
+                    && lane.towers().getLast().slotWeight() == 0, "One radiant fairy must be summoned without a slot.");
+            FantasyStates.Production production = FantasyStates.production(owner, lane);
+            require(production.dawn() == 0 && production.dusk() == 40 && production.dawnTowers() == 0,
+                    "The summoned fairy must not produce, got " + production);
+            require(architect.runtimeDetailLines().contains("공격 속도 +40%"), "Golden must not add both speeds, got "
+                    + architect.runtimeDetailLines());
+
+            architect.onAttackResolved(source, target, 11, 11, 11, false);
+            requireClose(1000, first.health(), "The extra hits must skip the main target");
+            requireClose(981.5, second.health(), "The nearest other enemy must take one hit");
+            requireClose(980.5, third.health(), "The next enemy must take one hit after growth");
+            requireClose(1000, fourth.health(), "Only two extra enemies may be hit");
+            requireClose(20.5, source.attackDamageAmount(null), "Three hits must add three damage");
+            requireClose(346.5, architect.currentMaxHealth(), "Three hits must add fifteen health before the golden bonus");
+            requireClose(346.5, architect.health(), "Grown health must be filled");
+
+            lane.towers().stream().filter(Tower::isTemporaryCopy).toList().forEach(lane::removeTower);
+            FantasyStates.setPrevious(owner, FantasyPeriod.DAWN);
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            require(lane.towers().size() == 1, "An unchanged period must not summon.");
+            architect.onAttackResolved(source, target, 17.5, 17.5, 17.5, false);
+            requireClose(963, second.health(), "One extra enemy must be hit in every period");
+            requireClose(980.5, third.health(), "The second extra hit needs a switch to dusk");
+            spawned.subList(1, 4).forEach(SemionMonsterEntity::discard);
+            for (int i = 0; i < 120; i++) {
+                architect.onAttackResolved(source, target, 11, 11, 11, false);
+            }
+            requireClose(800, architect.currentMaxHealth(), "Health growth must stop at 500");
+            requireClose(32.5, source.attackDamageAmount(null), "Outside dusk damage growth must stop at 15");
+
+            FantasyStates.setPrevious(owner, FantasyPeriod.DUSK);
+            startWave(lane, owner, FantasyPeriod.DUSK);
+            requireClose(300, architect.currentMaxHealth(), "Growth must last one round");
+            for (int i = 0; i < 50; i++) {
+                architect.onAttackResolved(source, target, 11, 11, 11, false);
+            }
+            requireClose(57.5, source.attackDamageAmount(null), "Damage growth must stop at 40");
+            architect.resetForRound(lane);
+            requireClose(17.5, source.attackDamageAmount(null), "Damage growth must last one round");
+
+            FantasyStates.setPrevious(owner, FantasyPeriod.DUSK);
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            require(lane.towers().size() == 2, "Dawn after dusk must summon.");
+            lane.removeTower(architect);
+            require(lane.towers().isEmpty(), "The fairy must leave with its owl.");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void hourglassOwlHitsOneMoreEnemyInEveryPeriod(GameTestHelper context) {
+        withLane(context, "fantasy-hourglass-owl", (lane, owner, spawned) -> {
+            FantasyTower owl = add(context, lane, FantasyTowers.HOURGLASS_OWL, owner, new BlockPos(3, 2, 3));
+            SemionTowerEntity source = entity(context, owl);
+            Vec3 center = source.position();
+            spawn(context, lane, center.add(1, 0, 0), "fantasy-hourglass-first", spawned);
+            Monster second = spawn(context, lane, center.add(2, 0, 0), "fantasy-hourglass-second", spawned);
+            Monster third = spawn(context, lane, center.add(3, 0, 0), "fantasy-hourglass-third", spawned);
+            SemionMonsterEntity target = spawned.getFirst();
+
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            owl.onAttackResolved(source, target, 9, 9, 9, false);
+            requireClose(991, second.health(), "Dawn must hit one more enemy");
+            requireClose(1000, third.health(), "Dawn must hit only one more enemy");
+            requireClose(9, source.attackDamageAmount(null), "Only the architect may grow");
+
+            FantasyStates.setPrevious(owner, FantasyPeriod.DAWN);
+            startWave(lane, owner, FantasyPeriod.DUSK);
+            owl.onAttackResolved(source, target, 9, 9, 9, false);
+            requireClose(982, second.health(), "Dusk must keep the basic extra hit");
+            requireClose(991, third.health(), "A switch to dusk must add the second extra hit");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void deerHornsTakeTurns(GameTestHelper context) {
+        withLane(context, "fantasy-deer-horns", (lane, owner, spawned) -> {
+            FantasyTower deer = add(context, lane, FantasyTowers.NATURE_DEER, owner, new BlockPos(3, 2, 3));
+            SemionTowerEntity source = entity(context, deer);
+            Vec3 center = source.position();
+            Monster first = spawn(context, lane, center.add(1, 0, 0), "fantasy-deer-first", spawned);
+            Monster second = spawn(context, lane, center.add(2, 0, 0), "fantasy-deer-second", spawned);
+            SemionMonsterEntity target = spawned.getFirst();
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            deer.syncHealth(50);
+            source.setHealth(50.0F);
+
+            strike(deer, source, target);
+            requireClose(51.3, deer.health(), "The dawn horn must heal one percent first");
+            requireClose(1000, second.health(), "The dawn horn must not splash");
+            strike(deer, source, target);
+            requireClose(998.2, second.health(), "The dusk horn must splash twenty percent");
+            requireClose(1000, first.health(), "The splash must skip the main target");
+            requireClose(10.8, source.attackDamageAmount(target), "The golden horn must raise the third hit");
+            requireClose(9, source.attackDamageAmount(null), "Shown damage must not include a horn");
+            strike(deer, source, target);
+            requireClose(9, source.attackDamageAmount(target), "The golden horn must last one hit");
+            requireClose(0, vulnerability(target), "Only the dark horn may weaken");
+            strike(deer, source, target);
+            requireClose(0.05, vulnerability(target), "The dark horn must raise damage taken");
+            requireClose(51.3, deer.health(), "Only the dawn horn may heal");
+            requireClose(998.2, second.health(), "Only the dusk horn may splash");
+            strike(deer, source, target);
+            requireClose(52.6, deer.health(), "The horns must start over");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void deerGrowsWithEveryPeriodAndArgosAwakens(GameTestHelper context) {
+        withLane(context, "fantasy-deer-growth", (lane, owner, spawned) -> {
+            FantasyDeerTower deer = (FantasyDeerTower) add(context, lane, FantasyTowers.LAKE_DEER, owner, new BlockPos(1, 2, 1));
+            FantasyDeerTower argos = (FantasyDeerTower) add(context, lane, FantasyTowers.ARGOS, owner, new BlockPos(3, 2, 3));
+            FantasyStates.settleRound(owner, lane);
+            require(argos.horns().equals(new FantasyDeerTower.Horns(0, 0, 0, 0)), "A round without a fight must not count.");
+            for (FantasyPeriod period : List.of(FantasyPeriod.DAWN, FantasyPeriod.DUSK, FantasyPeriod.GOLDEN)) {
+                fightRound(lane, owner, period);
+            }
+            require(argos.horns().equals(new FantasyDeerTower.Horns(1, 1, 1, 0)) && !argos.awakened(),
+                    "Three periods must not awaken, got " + argos.horns());
+            requireClose(450, argos.currentMaxHealth(), "Nothing may grow before the awakening");
+
+            fightRound(lane, owner, FantasyPeriod.DARK);
+            require(argos.awakened() && !deer.awakened(), "Only argos may awaken after four periods.");
+            requireClose(460, argos.currentMaxHealth(), "The awakening must add ten health a round");
+            requireClose(260, deer.currentMaxHealth(), "Earlier stages must not gain health");
+            SemionTowerEntity source = entity(context, argos);
+            requireClose(31, source.attackDamageAmount(null), "The awakening must add three damage a round");
+
+            Vec3 center = source.position();
+            spawn(context, lane, center.add(1, 0, 0), "fantasy-argos-first", spawned);
+            Monster second = spawn(context, lane, center.add(2, 0, 0), "fantasy-argos-second", spawned);
+            SemionMonsterEntity target = spawned.getFirst();
+            startWave(lane, owner, FantasyPeriod.DAWN);
+            argos.syncHealth(100);
+            source.setHealth(100.0F);
+            requireClose(46.5, source.attackDamageAmount(target), "The golden horn must join every hit");
+            strike(argos, source, target);
+            requireClose(111.5, argos.health(), "The dawn horn must join every hit");
+            requireClose(983.88, second.health(), "The dusk horn must use damage without the golden bonus");
+            requireClose(0.13, vulnerability(target), "The dark horn must join every hit");
+
+            for (int i = 0; i < 6; i++) {
+                fightRound(lane, owner, FantasyPeriod.GOLDEN);
+            }
+            require(argos.horns().equals(new FantasyDeerTower.Horns(1, 1, 5, 1)), "Horns must stop at five, got " + argos.horns());
+            requireClose(520, argos.currentMaxHealth(), "Awakened growth must go on every round");
+
+            FantasyDeerTower upgraded = new FantasyDeerTower(TowerBalanceRuntime.resolve(FantasyTowers.ARGOS),
+                    owner, TeamId.RED, 1, deer.position());
+            upgraded.copyFrom(deer, 330);
+            require(upgraded.awakened(), "An upgrade must keep the horns.");
+        });
+    }
+
+    private static void fightRound(PlayerLane lane, UUID owner, FantasyPeriod period) {
+        startWave(lane, owner, period);
+        FantasyStates.settleRound(owner, lane);
+        List.copyOf(lane.towers()).forEach(tower -> tower.resetForRound(lane));
+    }
+
+    private static void strike(FantasyTower tower, SemionTowerEntity source, SemionMonsterEntity target) {
+        double damage = source.attackDamageAmount(target);
+        tower.onAttackResolved(source, target, damage, damage, damage, false);
+    }
+
+    private static double vulnerability(SemionMonsterEntity target) {
+        return target.activeTimedEffectMagnitude(TimedEffectType.MONSTER_TOWER_DAMAGE_TAKEN_BONUS);
     }
 
     private static void requireState(UUID owner, FantasyPeriod period, long darkness, String message) {
@@ -871,7 +1135,7 @@ public final class FantasyGameTest {
 
     private static void startWave(PlayerLane lane, UUID owner, FantasyPeriod period) {
         FantasyStates.set(owner, new FantasyStates.State(period, 0));
-        lane.towers().forEach(tower -> tower.onWaveStarted(lane, 1));
+        List.copyOf(lane.towers()).forEach(tower -> tower.onWaveStarted(lane, 1));
     }
 
     private static FantasyTower add(GameTestHelper context, PlayerLane lane, TowerType type, UUID owner, BlockPos position) {
@@ -882,6 +1146,8 @@ public final class FantasyGameTest {
                 : FantasyTowers.isGuardian(type) ? new FantasyGuardianTower(resolved, owner, TeamId.RED, 1, grid)
                 : FantasyTowers.isDimensionWing(type) ? new FantasyDimensionWingTower(resolved, owner, TeamId.RED, 1, grid)
                 : FantasyTowers.isWaxscale(type) ? new FantasyWaxscaleTower(resolved, owner, TeamId.RED, 1, grid)
+                : FantasyTowers.isOwl(type) ? new FantasyOwlTower(resolved, owner, TeamId.RED, 1, grid)
+                : FantasyTowers.isDeer(type) ? new FantasyDeerTower(resolved, owner, TeamId.RED, 1, grid)
                 : new FantasyTower(resolved, owner, TeamId.RED, 1, grid);
         lane.addTower(tower);
         return tower;

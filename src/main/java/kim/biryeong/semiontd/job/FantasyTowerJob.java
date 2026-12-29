@@ -5,6 +5,7 @@ import java.util.UUID;
 import kim.biryeong.semiontd.SemionTd;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.fantasy.FantasyStates;
+import kim.biryeong.semiontd.tower.fantasy.FantasyText;
 import kim.biryeong.semiontd.tower.fantasy.FantasyTowers;
 import kim.biryeong.semiontd.ui.SemionText;
 import net.minecraft.network.chat.Component;
@@ -18,9 +19,9 @@ public final class FantasyTowerJob extends SemionJob {
                 ID,
                 Component.literal("판타지 빌더"),
                 List.of(
-                        SemionText.mini("<green><bold>시작</bold></green> <gray>무색 요정, 생명의 샘, 비늘 수호자를 여명이나 황혼을 만드는 쪽으로 키우고, 차원날개와 밀랍비늘은 하나씩만 놓을 수 있습니다.</gray>"),
-                        SemionText.mini("<aqua><bold>운영</bold></aqua> <gray>많이 생산한 쪽의 시기가 바로 열리고, 둘이 같으면 황금기가 됩니다. 전투에는 라운드 시작 때의 시기가 적용됩니다.</gray>"),
-                        SemionText.mini("<yellow><bold>주의</bold></yellow> <gray>황금기를 오래 끌면 암흑기가 찾아와 효과가 꺼지고 타워가 약해집니다.</gray>")
+                        SemionText.mini("<green><bold>시작</bold></green> <gray>" + FantasyText.paint("수비적인 여명, 공격적인 황혼을 오가며 방어 스타일을 정합니다. 여명과 황혼 중 더 많이 생산하는 쪽으로 시기가 정해집니다.") + "</gray>"),
+                        SemionText.mini("<aqua><bold>운영</bold></aqua> <gray>" + FantasyText.paint("각 타워가 생산하는 여명과 황혼의 균형을 맞추어 황금기를 이끌어내세요. 전투에는 라운드 시작 시의 시기가 적용됩니다.") + "</gray>"),
+                        SemionText.mini("<yellow><bold>주의</bold></yellow> <gray>" + FantasyText.paint("너무 오래 황금기를 유지하면 암흑기가 찾아와 효과가 비활성화되고 타워들이 약해집니다.") + "</gray>")
                 )
         );
     }
