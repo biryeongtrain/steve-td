@@ -25,6 +25,7 @@ import kim.biryeong.semiontd.game.TeamLaneGroup;
 import kim.biryeong.semiontd.map.LaneRegionLayout;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.Tower;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -40,6 +41,63 @@ import net.minecraft.world.phys.Vec3;
 import xyz.nucleoid.map_templates.BlockBounds;
 
 public final class QueenGameTest {
+    @GameTest
+    public void advMirrorPaperAndBiteShareOneHandAndLeaveDeathShrinkUnchanged(GameTestHelper context) {
+        UUID owner = UUID.randomUUID();
+        PlayerLane lane = augmentLane(context, owner);
+        TeamLaneGroup group = new TeamLaneGroup(TeamId.RED, BossMonster.defaultBoss(TeamId.RED));
+        group.addLane(lane);
+        QueenStates.begin(owner, group, QueenBalance.Rules.ADV);
+        prepareFloor(context, 7);
+        try {
+            GridPosition queen = GridPosition.from(context.absolutePos(new BlockPos(3, 2, 3)));
+            lane.addTower(new QueenTower(AdvTowers.QUEEN.type(), owner, TeamId.RED, 1, queen, queen));
+            List<QueenCardTower> row = new ArrayList<>();
+            for (int rank : List.of(1, 2, 3, 4, 6)) {
+                GridPosition position = GridPosition.from(context.absolutePos(new BlockPos(4, 2, 2 + row.size())));
+                var card = new QueenCardTower(AdvTowers.RANDOM_CARD_SOLDIER.type(), owner, TeamId.RED, 1, position, position);
+                card.assignCard(new QueenCard(rank == 1 ? QueenCard.Suit.CLUB : QueenCard.Suit.DIAMOND, rank));
+                row.add(card);
+                lane.addTower(card);
+            }
+            QueenCardTower diamond = row.getLast();
+            var silver = new PlayerAugmentState.Selection(5, AugmentRarity.SILVER, "job_queen_adv_towers_s",
+                    PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none());
+            var gold = new PlayerAugmentState.Selection(15, AugmentRarity.GOLD, "job_queen_adv_towers_g2",
+                    PlayerAugmentState.Outcome.SELECTED, null, AugmentChoice.none());
+            var mirror = new PlayerAugmentState.Selection(25, AugmentRarity.PRISMATIC, "job_queen_adv_towers_p",
+                    PlayerAugmentState.Outcome.SELECTED, null, new AugmentChoice(diamond.logicalId(), null, ""));
+            lane.assignAugmentSnapshot(new AugmentSnapshot(AugmentConfig.defaults(), List.of(silver, gold, mirror)));
+            var source = towerEntity(context, diamond);
+            require(source.getName().getString().contains("6 → 8♦"), "The mirror must be visible before combat.");
+            lane.markWaveStarted(25);
+            requireClose(.4, QueenStates.state(owner).pokerHealthBonus(), "Paper cannot amplify the Queen's permanent health.");
+            requireClose(120, diamond.currentMaxHealth(), "Paper halves only the flat 100 health.");
+            requireClose(120, source.getMaxHealth(), "The entity and logical card must agree.");
+            require(diamond.adjustAttackInterval(10) == 6, "Paper doubles only the attack-speed bonus.");
+            requireClose(60, diamond.modifyIncomingDamage(source, source.damageSources().generic(), 100),
+                    "Paper must leave damage reduction intact.");
+            Vec3 center = source.position().add(1, 0, 0);
+            var primary = spawnTarget(context, lane, center, "adv-queen-bite").entity();
+            var nearby = spawnTarget(context, lane, center.add(0, 0, .5), "adv-queen-splash").entity();
+            diamond.onAttackResolved(source, primary, 0, 0, 0, false);
+            requireClose(1.26, QueenShrink.points(primary), "Bite multiplies shrink after the hand bonus.");
+            requireClose(1.26, QueenShrink.points(nearby), "The splash must receive the same shrink.");
+            diamond.onDeath(lane);
+            requireClose(1.26 + 2.1, QueenShrink.points(primary), "Bite must not multiply death shrink.");
+            lane.resetForRound();
+            lane.assignAugmentSnapshot(new AugmentSnapshot(AugmentConfig.defaults(), List.of(silver, gold)));
+            require(diamond.card().orElseThrow().rank() == 6, "Removing the mirror must restore the original rank.");
+            lane.markWaveStarted(26);
+            requireClose(225, diamond.currentMaxHealth(), "The new hand must be scored from the original 6.");
+            requireClose(1.4, QueenStates.state(owner).pokerHealthBonus(), "Only the best hand contributes each wave.");
+            context.succeed();
+        } finally {
+            group.closeRuntime();
+            QueenStates.clear(owner);
+        }
+    }
+
     @GameTest
     public void damageBonusesBecomeAttackSpeedForQueenCardsAndJokers(GameTestHelper context) {
         var previousBalance = kim.biryeong.semiontd.config.TowerBalanceRuntime.current();

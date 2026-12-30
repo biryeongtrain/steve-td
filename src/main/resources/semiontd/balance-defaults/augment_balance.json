@@ -464,6 +464,47 @@
       "thresholdBonus": 3000,
       "thresholdPerEscape": 500
     },
+    "semiontd:job_animal_adv_towers_s": {
+      "damagePerStack": 0.05,
+      "damageCap": 0.2
+    },
+    "semiontd:job_animal_adv_towers_g1": {
+      "firstDeathStacks": 2,
+      "survivorMultiplier": 1.6
+    },
+    "semiontd:job_animal_adv_towers_p": {
+      "survivors": 2
+    },
+    "semiontd:job_queen_adv_towers_s": {
+      "shrinkBonus": 0.2
+    },
+    "semiontd:job_queen_adv_towers_g1": {
+      "tickets": 3
+    },
+    "semiontd:job_queen_adv_towers_g2": {
+      "speedMultiplier": 2,
+      "flatHealthMultiplier": 0.5
+    },
+    "semiontd:job_queen_adv_towers_p": {},
+    "semiontd:job_undead_adv_towers_s": {
+      "damageReduction": 0.12
+    },
+    "semiontd:job_undead_adv_towers_g1": {
+      "legacyMultiplier": 2
+    },
+    "semiontd:job_undead_adv_towers_p": {
+      "shareRatio": 0.75
+    },
+    "semiontd:job_insect_adv_towers_s": {
+      "healthPerRevival": 0.4
+    },
+    "semiontd:job_insect_adv_towers_g1": {
+      "explosionBonus": 0.5,
+      "extraWaitTicks": 40
+    },
+    "semiontd:job_insect_adv_towers_p": {
+      "extraRevivals": 2
+    },
     "semiontd:job_frost_s": {
       "radius": 2,
       "durationTicks": 80,

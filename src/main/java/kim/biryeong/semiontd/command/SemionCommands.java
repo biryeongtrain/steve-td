@@ -2,6 +2,7 @@ package kim.biryeong.semiontd.command;
 
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.gamble.PokerTableTower;
 import kim.biryeong.semiontd.ui.PokerTableDialog;
 import static net.minecraft.commands.Commands.argument;
@@ -261,9 +262,11 @@ public final class SemionCommands {
                                 .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .executes(context -> manageJobs(context.getSource(), gameManager, null))
                                 .then(literal("official")
-                                        .executes(context -> manageJobs(context.getSource(), gameManager, true)))
+                                        .executes(context -> manageJobs(context.getSource(), gameManager, JobRegistry.Category.OFFICIAL)))
                                 .then(literal("creative")
-                                        .executes(context -> manageJobs(context.getSource(), gameManager, false))))
+                                        .executes(context -> manageJobs(context.getSource(), gameManager, JobRegistry.Category.CREATIVE)))
+                                .then(literal("experimental")
+                                        .executes(context -> manageJobs(context.getSource(), gameManager, JobRegistry.Category.EXPERIMENTAL))))
                         .then(literal("enable")
                                 .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                                 .then(argument("id", StringArgumentType.string())
@@ -271,7 +274,7 @@ public final class SemionCommands {
                                                 JobRegistry.all().stream()
                                                         .filter(job -> job != JobRegistry.defaultJob())
                                                         .filter(job -> !JobRegistry.isEnabled(job))
-                                                        .map(job -> job.id().toString()),
+                                                        .map(job -> job.id().getPath()),
                                                 builder
                                         ))
                                         .executes(context -> setJobEnabled(
@@ -287,7 +290,7 @@ public final class SemionCommands {
                                                 JobRegistry.all().stream()
                                                         .filter(job -> job != JobRegistry.defaultJob())
                                                         .filter(JobRegistry::isEnabled)
-                                                        .map(job -> job.id().toString()),
+                                                        .map(job -> job.id().getPath()),
                                                 builder
                                         ))
                                         .executes(context -> setJobEnabled(
@@ -299,17 +302,11 @@ public final class SemionCommands {
                         .then(literal("stats")
                                 .executes(context -> jobStatisticsDialog(context.getSource(), gameManager))
                                 .then(literal("official")
-                                        .executes(context -> jobStatisticsDialog(
-                                                context.getSource(),
-                                                gameManager,
-                                                true
-                                        )))
+                                        .executes(context -> jobStatisticsDialog(context.getSource(), gameManager, JobRegistry.Category.OFFICIAL)))
                                 .then(literal("creative")
-                                        .executes(context -> jobStatisticsDialog(
-                                                context.getSource(),
-                                                gameManager,
-                                                false
-                                        )))
+                                        .executes(context -> jobStatisticsDialog(context.getSource(), gameManager, JobRegistry.Category.CREATIVE)))
+                                .then(literal("experimental")
+                                        .executes(context -> jobStatisticsDialog(context.getSource(), gameManager, JobRegistry.Category.EXPERIMENTAL)))
                                 .then(argument("id", IdentifierArgument.id())
                                         .executes(context -> jobStatisticsDetailDialog(
                                                 context.getSource(),
@@ -319,9 +316,11 @@ public final class SemionCommands {
                         .then(literal("ui")
                                 .executes(context -> jobDialog(context.getSource(), gameManager))
                                 .then(literal("official")
-                                        .executes(context -> jobDialog(context.getSource(), gameManager, true)))
+                                        .executes(context -> jobDialog(context.getSource(), gameManager, JobRegistry.Category.OFFICIAL)))
                                 .then(literal("creative")
-                                        .executes(context -> jobDialog(context.getSource(), gameManager, false))))
+                                        .executes(context -> jobDialog(context.getSource(), gameManager, JobRegistry.Category.CREATIVE)))
+                                .then(literal("experimental")
+                                        .executes(context -> jobDialog(context.getSource(), gameManager, JobRegistry.Category.EXPERIMENTAL))))
                         .then(literal("current")
                                 .executes(context -> currentJob(context.getSource(), gameManager)))
                         .then(literal("select")
@@ -1080,7 +1079,7 @@ public final class SemionCommands {
         PlayerLane lane = game == null ? null : game.playerLane(player.getUUID()).orElse(null);
         if (lane != null) {
             for (Tower tower : lane.towers()) {
-                if (!tower.type().id().equals(QueenTowers.QUEEN.id()) || !(tower instanceof EntityBackedTower backed)
+                if (!AdvTowers.roleOf(tower.type()).id().equals(QueenTowers.QUEEN.id()) || !(tower instanceof EntityBackedTower backed)
                         || backed.entityId().isEmpty()) continue;
                 var entity = lane.arenaWorld().getEntity(backed.entityId().getAsInt());
                 if (!(entity instanceof kim.biryeong.semiontd.entity.tower.SemionTowerEntity towerEntity)
@@ -1090,7 +1089,7 @@ public final class SemionCommands {
                         AreaEffectIds.tower(tower, giant ? "queen_giant_debug" : "queen_shrink_debug"),
                         giant ? AreaVfxStyles.PULSE : AreaVfxStyles.DEBUFF,
                         towerEntity.position().add(0.0, 0.08, 0.0),
-                        giant ? QueenBalance.giantContactRadius() : 3.0,
+                        giant ? QueenBalance.rules(tower.type()).giantContactRadius() : 3.0,
                         List.of(), 1, 1, 0
                 );
                 success(source, "붉은 여왕 " + (giant ? "giant" : "shrink") + " VFX를 재생했습니다.");
@@ -2943,10 +2942,11 @@ public final class SemionCommands {
     private static int listJobs(CommandSourceStack source) {
         success(source, "기본값:");
         printJob(source, JobRegistry.defaultJob());
-        success(source, jobListCategoryLabel("공식 빌더", JobRegistry.officialBuilders()) + ":");
-        JobRegistry.officialBuilders().forEach(job -> printJob(source, job));
-        success(source, jobListCategoryLabel("창작 빌더", JobRegistry.creativeBuilders()) + ":");
-        JobRegistry.creativeBuilders().forEach(job -> printJob(source, job));
+        for (JobRegistry.Category category : JobRegistry.Category.values()) {
+            List<SemionJob> jobs = category.builders();
+            success(source, jobListCategoryLabel(category.label(), jobs) + ":");
+            jobs.forEach(job -> printJob(source, job));
+        }
         return JobRegistry.all().size();
     }
 
@@ -2989,7 +2989,7 @@ public final class SemionCommands {
     private static int jobDialog(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            Boolean official
+            JobRegistry.Category group
     ) throws CommandSyntaxException {
         SemionGame game = gameManager.activeGame().orElse(null);
         if (game == null) {
@@ -2997,10 +2997,10 @@ public final class SemionCommands {
             return 0;
         }
         ServerPlayer player = source.getPlayerOrException();
-        if (official == null) {
+        if (group == null) {
             gameManager.dialogService().showJobSelection(player, game);
         } else {
-            gameManager.dialogService().showJobSelection(player, game, official);
+            gameManager.dialogService().showJobSelection(player, game, group);
         }
         success(source, "직업 선택 창을 열었습니다.");
         return 1;
@@ -3009,13 +3009,13 @@ public final class SemionCommands {
     private static int manageJobs(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            Boolean official
+            JobRegistry.Category group
     ) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        if (official == null) {
+        if (group == null) {
             gameManager.dialogService().showJobManagement(player);
         } else {
-            gameManager.dialogService().showJobManagement(player, official);
+            gameManager.dialogService().showJobManagement(player, group);
         }
         return 1;
     }
@@ -3051,7 +3051,7 @@ public final class SemionCommands {
             source.getServer().getPlayerList().broadcastSystemMessage(announcement, false);
             if (source.getEntity() instanceof ServerPlayer player) {
                 if (!player.isRemoved()) {
-                    gameManager.dialogService().showJobManagement(player, JobRegistry.officialBuilders().contains(job.get()));
+                    gameManager.dialogService().showJobManagement(player, JobRegistry.categoryOf(job.get()));
                 }
             } else {
                 source.sendSuccess(() -> announcement, false);
@@ -3081,13 +3081,13 @@ public final class SemionCommands {
     private static int jobStatisticsDialog(
             CommandSourceStack source,
             SemionGameManager gameManager,
-            boolean official
+            JobRegistry.Category group
     ) throws CommandSyntaxException {
         gameManager.dialogService().showJobStatistics(
                 source.getPlayerOrException(),
                 gameManager.jobStatisticsSnapshot(),
                 gameManager.jobStatisticsState(),
-                official
+                group
         );
         return 1;
     }

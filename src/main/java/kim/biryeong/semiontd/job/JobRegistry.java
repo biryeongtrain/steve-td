@@ -28,6 +28,9 @@ public final class JobRegistry {
             HeroPartyTowerJob.ID,
             SuccubusTowerJob.ID
     );
+    private static final Set<Identifier> EXPERIMENTAL_BUILDER_IDS = Set.of(
+            AnimalAdvTowerJob.ID, UndeadAdvTowerJob.ID, QueenAdvTowerJob.ID, InsectAdvTowerJob.ID
+    );
     private static final SemionJob DEFAULT_JOB = register(new DefaultJob());
     private static JobAvailabilityConfig availability = JobAvailabilityConfig.defaultConfig();
 
@@ -91,6 +94,10 @@ public final class JobRegistry {
         registerIfAbsent(new PirateTowerJob());
         registerIfAbsent(new BlueprintTowerJob());
         registerIfAbsent(new FantasyTowerJob());
+        registerIfAbsent(new AnimalAdvTowerJob());
+        registerIfAbsent(new UndeadAdvTowerJob());
+        registerIfAbsent(new QueenAdvTowerJob());
+        registerIfAbsent(new InsectAdvTowerJob());
     }
 
     public static synchronized Optional<SemionJob> find(Identifier id) {
@@ -113,15 +120,41 @@ public final class JobRegistry {
         return List.copyOf(JOBS.values());
     }
 
-    public static synchronized List<SemionJob> officialBuilders() {
-        return JOBS.values().stream()
-                .filter(job -> OFFICIAL_BUILDER_IDS.contains(job.id()))
-                .toList();
+    public enum Category {
+        OFFICIAL("공식 빌더"),
+        CREATIVE("창작 빌더"),
+        EXPERIMENTAL("실험 빌더");
+
+        private final String label;
+
+        Category(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public List<SemionJob> builders() {
+            return all().stream().filter(job -> job != DEFAULT_JOB && categoryOf(job) == this).toList();
+        }
     }
 
-    public static synchronized List<SemionJob> creativeBuilders() {
-        return JOBS.values().stream()
-                .filter(job -> job != DEFAULT_JOB && !OFFICIAL_BUILDER_IDS.contains(job.id()))
-                .toList();
+    public static Category categoryOf(SemionJob job) {
+        if (OFFICIAL_BUILDER_IDS.contains(job.id())) return Category.OFFICIAL;
+        if (EXPERIMENTAL_BUILDER_IDS.contains(job.id())) return Category.EXPERIMENTAL;
+        return Category.CREATIVE;
+    }
+
+    public static List<SemionJob> officialBuilders() {
+        return Category.OFFICIAL.builders();
+    }
+
+    public static List<SemionJob> creativeBuilders() {
+        return Category.CREATIVE.builders();
+    }
+
+    public static List<SemionJob> experimentalBuilders() {
+        return Category.EXPERIMENTAL.builders();
     }
 }

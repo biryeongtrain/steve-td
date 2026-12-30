@@ -32,7 +32,7 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double amount = damageAmount + currentStacks() * value("damagePerStack");
+        double amount = damageAmount + powerStacks() * value("damagePerStack");
         if (isT3OrLeader() && atMaxStacks()) {
             amount += value("maxStackDamageBonus");
         }
@@ -51,7 +51,7 @@ public class WolfTower extends AnimalStackTower {
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
-        lines.add("무리 효과 공격력 +" + oneDecimal(currentStacks() * value("damagePerStack"))
+        lines.add("무리 효과 공격력 +" + oneDecimal(powerStacks() * value("damagePerStack"))
                 + ", 공격 간격 -" + Math.round(currentStacks() * value("intervalReductionPerStack")) + "틱");
         if (!is(AnimalTowers.T1_WOLF_TOWER) && atMaxStacks()) {
             lines.add("최대 무리 효과 공격 간격 추가 -" + ticks("maxStackExtraIntervalReduction") + "틱");
@@ -75,12 +75,7 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_WOLF_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_WOLF_DPS_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_WOLF_DPS_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_WOLF_LEADER_TOWER.id())
-        );
+        return tower instanceof WolfTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -90,12 +85,12 @@ public class WolfTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_WOLF_DPS_TOWER;
+        return variant(AnimalTowers.T3_WOLF_DPS_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_WOLF_LEADER_TOWER;
+        return variant(AnimalTowers.T4_WOLF_LEADER_TOWER);
     }
 
     private void splash(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
@@ -113,7 +108,7 @@ public class WolfTower extends AnimalStackTower {
     }
 
     private boolean is(TowerType towerType) {
-        return type().id().equals(towerType.id());
+        return type().id().equals(variant(towerType).id());
     }
 
     private boolean isT3OrLeader() {

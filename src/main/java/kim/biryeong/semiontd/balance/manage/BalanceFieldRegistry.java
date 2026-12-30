@@ -243,6 +243,7 @@ public final class BalanceFieldRegistry {
 
     private static String augmentUnit(String entity, String key) {
         if (key.endsWith("Ticks")) return "ticks";
+        if (key.equals("damageCap") && entity.equals("semiontd:job_animal_adv_towers_s")) return "ratio";
         return switch (key) {
             case "amount" -> entity.contains("reserve_production_") ? "emerald/second" : "diamond";
             case "advanceCap", "incomeBonus", "matchIncomeCap", "roundBonusCap", "ticketValue", "diamondReward", "secondCoreCost" -> "diamond";
@@ -257,12 +258,14 @@ public final class BalanceFieldRegistry {
                     "minimumRange", "distance", "length", "width", "linkRange", "yardRadius" -> "blocks";
             case "chargeDamage", "hatchedDamage", "mineDamage", "shellDamage", "damagePerHitCap" -> "damage";
             case "hatchedHealth", "healCap", "healPerSecond" -> "health";
-            case "advanceMultiplier", "artilleryIncomingMultiplier", "attackMultiplier", "auraMultiplier", "bodyMultiplier",
+            case "survivorMultiplier", "legacyMultiplier", "speedMultiplier",
+                    "advanceMultiplier", "artilleryIncomingMultiplier", "attackMultiplier", "auraMultiplier", "bodyMultiplier",
                     "capMultiplier", "chillMultiplier", "costMultiplier", "damageCap", "debtMultiplier", "diamondMultiplier",
                     "durationMultiplier", "effectMultiplier", "failureScoreMultiplier", "healthMultiplier", "oppositeMultiplier",
                     "payoutMultiplier", "productionMultiplier", "scoreMultiplier", "selectedMultiplier", "statMultiplier",
                     "supplyMultiplier", "supportMultiplier", "tierExperienceMultiplier" -> "multiplier";
-            case "areaPerTier", "artilleryDamageBonus", "attackSpeedBonus", "bonusPerStack", "bonusRatio", "bossMaxHealthDamageRatio",
+            case "damagePerStack", "shareRatio", "healthPerRevival", "explosionBonus", "shrinkBonus", "flatHealthMultiplier",
+                    "areaPerTier", "artilleryDamageBonus", "attackSpeedBonus", "bonusPerStack", "bonusRatio", "bossMaxHealthDamageRatio",
                     "chargedDamageRatio", "childRatio", "chill", "copyRatio", "damageBonus", "damageCapRatio", "damageRatio",
                     "damageReduction", "damageThreshold", "decayReduction", "dreamBonus", "echoRatio", "experienceRatio", "followupRatio",
                     "growthBonus", "healRatio", "healthBonus", "healthCapRatio", "healthDamageRatio", "healthLossRatio", "healthPerTier",
@@ -279,6 +282,20 @@ public final class BalanceFieldRegistry {
 
     private static String parameterLabel(String key) {
         return switch (key) {
+            case "damagePerStack" -> "무리 스택당 추가 피해율";
+            case "damageCap" -> "피해 상한";
+            case "firstDeathStacks" -> "첫 사망 시 무리 스택";
+            case "survivorMultiplier" -> "최종 생존자 능력치 배율";
+            case "survivors" -> "마지막 한 마리 효과를 받는 생존 수";
+            case "legacyMultiplier" -> "유산 지급 배율";
+            case "shareRatio" -> "유산 공유율";
+            case "healthPerRevival" -> "탈피당 체력 증가율";
+            case "explosionBonus" -> "사망 폭발 추가 피해율";
+            case "extraWaitTicks" -> "추가 부활 대기 시간";
+            case "extraRevivals" -> "함께 부활할 벌레 수";
+            case "shrinkBonus" -> "축소량 증가율";
+            case "speedMultiplier" -> "공격 속도 보너스 배율";
+            case "flatHealthMultiplier" -> "고정 추가 체력 적용 비율";
             case "damageBonus" -> "추가 피해 비율";
             case "damageReduction" -> "받는 피해 감소율";
             case "incomingDamageBonus" -> "받는 피해 증가율";

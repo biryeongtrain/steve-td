@@ -175,7 +175,7 @@ public final class InsectGameTest {
         } finally {if (target != null) target.discard(); lane.clearTowers(); InsectAugments.clear(owner); AreaEffectLaneIndex.unregister(lane);}
     }
 
-    private static kim.biryeong.semiontd.augment.AugmentSnapshot augmentSnapshot(String... cards) {
+    static kim.biryeong.semiontd.augment.AugmentSnapshot augmentSnapshot(String... cards) {
         return new kim.biryeong.semiontd.augment.AugmentSnapshot(kim.biryeong.semiontd.augment.AugmentConfig.defaults(),
                 java.util.Arrays.stream(cards).map(card -> new kim.biryeong.semiontd.augment.PlayerAugmentState.Selection(
                         5, kim.biryeong.semiontd.augment.AugmentRarity.GOLD, "semiontd:" + card,
@@ -544,7 +544,7 @@ public final class InsectGameTest {
         context.succeed();
     }
 
-    private static SemionMonsterEntity spawnTarget(
+    static SemionMonsterEntity spawnTarget(
             GameTestHelper context, PlayerLane lane, Vec3 position, double health, double resistance, int laneId
     ) {
         Monster runtime = new Monster("insect-target", TeamId.RED, laneId, Optional.empty(), Optional.empty(),
@@ -561,11 +561,11 @@ public final class InsectGameTest {
         return entity;
     }
 
-    private static SemionTowerEntity towerEntity(GameTestHelper context, kim.biryeong.semiontd.tower.EntityBackedTower tower) {
+    static SemionTowerEntity towerEntity(GameTestHelper context, kim.biryeong.semiontd.tower.EntityBackedTower tower) {
         return (SemionTowerEntity) context.getLevel().getEntity(tower.entityId().orElseThrow());
     }
 
-    private static PlayerLane testLane(GameTestHelper context, UUID owner) {
+    static PlayerLane testLane(GameTestHelper context, UUID owner) {
         BlockPos min = context.absolutePos(new BlockPos(0, 1, 0));
         BlockPos max = context.absolutePos(new BlockPos(14, 6, 14));
         LaneRegionLayout layout = new LaneRegionLayout(
@@ -579,11 +579,11 @@ public final class InsectGameTest {
         return new PlayerLane(TeamId.RED, 1, owner, context.getLevel(), layout);
     }
 
-    private static GridPosition floor(GameTestHelper context, int x, int y, int z) {
+    static GridPosition floor(GameTestHelper context, int x, int y, int z) {
         return GridPosition.from(context.absolutePos(new BlockPos(x, y, z)));
     }
 
-    private static void prepareFloor(GameTestHelper context, GridPosition... positions) {
+    static void prepareFloor(GameTestHelper context, GridPosition... positions) {
         for (GridPosition position : positions) {
             context.getLevel().setBlock(
                     new BlockPos(position.x(), position.y(), position.z()),
@@ -604,7 +604,7 @@ public final class InsectGameTest {
         return Math.abs(first - second) < 0.0001;
     }
 
-    private static void require(boolean condition, String message) {
+    static void require(boolean condition, String message) {
         if (!condition) {
             throw new AssertionError(message);
         }

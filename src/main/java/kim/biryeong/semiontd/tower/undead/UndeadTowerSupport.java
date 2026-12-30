@@ -6,10 +6,9 @@ import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.TeamId;
-import kim.biryeong.semiontd.tower.EntityBackedTower;
 import kim.biryeong.semiontd.tower.TowerType;
 
-abstract class UndeadTowerSupport extends EntityBackedTower {
+abstract class UndeadTowerSupport extends LegacyRecipientTower {
     private long damageBoostExpiresAt;
     private double flatDamageBoost;
 
@@ -30,6 +29,7 @@ abstract class UndeadTowerSupport extends EntityBackedTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
+        damageAmount = super.modifyAttackDamage(towerEntity, target, damageAmount);
         if (towerEntity == null || damageBoostExpiresAt <= towerEntity.level().getGameTime()) {
             return damageAmount;
         }

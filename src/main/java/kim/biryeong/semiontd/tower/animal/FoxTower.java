@@ -57,7 +57,7 @@ public class FoxTower extends AnimalStackTower {
         if (target == null || target.getMaxHealth() <= 0.0F || target.getHealth() / target.getMaxHealth() > effectiveExecuteThreshold()) {
             return super.modifyAttackDamage(towerEntity, target, adjustedDamage);
         }
-        double bonusRatio = value("executeDamageBonusRatio") + currentStacks() * value("executeDamageBonusPerStack");
+        double bonusRatio = value("executeDamageBonusRatio") + powerStacks() * value("executeDamageBonusPerStack");
         bonusRatio += auraValue(AnimalTowers.T4_FOX_LEADER_TOWER, "leaderExecuteDamageBonus");
         return super.modifyAttackDamage(towerEntity, target, adjustedDamage * (1.0 + Math.max(0.0, bonusRatio)));
     }
@@ -73,6 +73,10 @@ public class FoxTower extends AnimalStackTower {
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
+        if (advanced()) {
+            lines.add("무리 효과 · 약한 적에게 주는 피해 +" + percent(powerStacks() * value("executeDamageBonusPerStack"))
+                    + " · 현재 발동 기준 " + percent(effectiveExecuteThreshold()));
+        }
         double step = killBonusDamageStep();
         int stacks = step <= 0.0 ? 0 : (int) Math.round(killBonusDamage / step);
         int maxStacks = step <= 0.0 ? 0 : (int) Math.round(killBonusDamageCap() / step);
@@ -93,12 +97,7 @@ public class FoxTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_FOX_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_FOX_LEADER_TOWER.id())
-        );
+        return tower instanceof FoxTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -108,12 +107,12 @@ public class FoxTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_FOX_TOWER;
+        return variant(AnimalTowers.T3_FOX_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_FOX_LEADER_TOWER;
+        return variant(AnimalTowers.T4_FOX_LEADER_TOWER);
     }
 
     private double effectiveExecuteThreshold() {

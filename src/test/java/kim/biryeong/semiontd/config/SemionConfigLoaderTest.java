@@ -430,6 +430,28 @@ final class SemionConfigLoaderTest {
     }
 
     @Test
+    void backfillsAdvTowersAlongsideExistingFantasyAndCustomAdvValues() throws Exception {
+        Path path = tempDir.resolve("tower_balance.json");
+        Files.writeString(path, """
+                {
+                  "towers": {"fantasy_colorless_fairy": {"mineralCost": 29}},
+                  "abilities": {"adv_undead_global": {"horseAttackCap": 72.0}}
+                }
+                """);
+        var merged = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
+        assertEquals(29, merged.towers().get("fantasy_colorless_fairy").mineralCost());
+        assertEquals(72, merged.ability("adv_undead_global", "horseAttackCap", -1));
+        assertEquals(400, merged.ability("adv_undead_global", "drownedHealthCap", -1));
+        assertEquals(95, merged.upgradeCost("adv_t1_pig_tower", "adv_t2_pig_tower", -1));
+        assertEquals(39, merged.towers().keySet().stream().filter(id -> id.startsWith("adv_")).count());
+        assertEquals(.3, merged.ability("adv_insect_global", "healthPerRevival", -1));
+        assertEquals(.4, merged.ability("adv_queen_global", "low8", -1));
+        var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        assertTrue(saved.getAsJsonObject("towers").has("adv_t1_pig_tower"));
+        assertEquals(merged, SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance());
+    }
+
+    @Test
     void migratesOldEnemyDispatchDefaultOnceAndKeepsExplicitSettings() throws Exception {
         Path path = tempDir.resolve("tower_balance.json");
         String global = DemonLordTowers.GLOBAL_CONFIG_ID;

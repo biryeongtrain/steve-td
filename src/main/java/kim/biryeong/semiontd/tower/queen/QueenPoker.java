@@ -6,17 +6,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.game.GridPosition;
 import kim.biryeong.semiontd.game.PlayerLane;
 import net.minecraft.world.phys.Vec3;
 
-final class QueenPoker {
+public final class QueenPoker {
     private QueenPoker() {}
 
     static void snapshot(PlayerLane lane, UUID ownerPlayer) {
         List<QueenCardTower> cards = lane.towers().stream()
                 .filter(QueenCardTower.class::isInstance).map(QueenCardTower.class::cast)
                 .filter(card -> card.ownerPlayer().equals(ownerPlayer) && card.card().isPresent())
+                .filter(card -> QueenTowers.isQueenTower(card.type()))
                 .toList();
         Map<QueenCardTower, PokerHand> best = new HashMap<>();
         Map<QueenCardTower, QueenCard> jokerCards = new HashMap<>();
@@ -39,6 +41,68 @@ final class QueenPoker {
         }
         jokerCards.forEach(QueenCardTower::assignCard);
         best.forEach(QueenCardTower::applyPokerSnapshot);
+    }
+
+    static void snapshotLow(PlayerLane lane, UUID owner, int round) {
+        var best = lowScores(lane, owner, null);
+        for (var tower : lane.towers()) {
+            if (tower instanceof QueenCardTower card && isAdvCard(card, owner)) {
+                card.applyLowSnapshot(best.getOrDefault(card.originalPosition(), QueenLowHand.INCOMPLETE));
+            }
+        }
+        double maximum = best.values().stream().mapToDouble(QueenLowHand::bonus).max().orElse(0);
+        QueenStates.state(owner).addLowHandBonus(round, maximum);
+    }
+
+    /** Preview uses the combat calculation without placing a tower, drawing a card or changing the queen. */
+    public static String previewLow(PlayerLane lane, GridPosition position, QueenCard next) {
+        QueenLowHand hand = lowScores(lane, lane.ownerPlayer(), new LowSlot(position, next, false))
+                .getOrDefault(position, QueenLowHand.INCOMPLETE);
+        return "이 자리에 놓으면 · " + hand.label() + " · +" + Math.round(hand.bonus() * 100) + "%";
+    }
+
+    static QueenLowHand previewLow(PlayerLane lane, QueenCardTower card) {
+        return lowScores(lane, card.ownerPlayer(), null).getOrDefault(card.originalPosition(), QueenLowHand.INCOMPLETE);
+    }
+
+    private static boolean isAdvCard(QueenCardTower card, UUID owner) {
+        return !card.isTemporaryCopy() && owner.equals(card.ownerPlayer())
+                && AdvTowers.belongsTo(card.type(), AdvTowers.Family.QUEEN);
+    }
+
+    private static Map<GridPosition, QueenLowHand> lowScores(PlayerLane lane, UUID owner, LowSlot preview) {
+        boolean pathX = pathMostlyX(lane);
+        Map<RowKey, List<LowSlot>> rows = new HashMap<>();
+        Map<GridPosition, QueenLowHand> best = new HashMap<>();
+        if (preview != null) rows.computeIfAbsent(preview.row(pathX), ignored -> new ArrayList<>()).add(preview);
+        for (var tower : lane.towers()) {
+            if (!(tower instanceof QueenCardTower card) || !isAdvCard(card, owner)) continue;
+            QueenCard value = card.card().orElse(null);
+            if (value == null) continue;
+            LowSlot slot = new LowSlot(card.originalPosition(), value, card.isJoker());
+            if (preview != null && !preview.row(pathX).equals(slot.row(pathX))) continue;
+            rows.computeIfAbsent(slot.row(pathX), ignored -> new ArrayList<>()).add(slot);
+        }
+        for (var row : rows.values()) {
+            row.sort(Comparator.comparingInt(slot -> perpendicular(slot.position(), pathX)));
+            for (int start = 0; start + 5 <= row.size(); start++) {
+                var window = row.subList(start, start + 5);
+                int first = perpendicular(window.getFirst().position(), pathX);
+                if (perpendicular(window.getLast().position(), pathX) - first != 4) continue;
+                QueenLowHand hand = QueenLowHand.evaluate(window.stream().map(LowSlot::card).toList(),
+                        window.stream().map(LowSlot::joker).toList());
+                for (var slot : window) {
+                    best.merge(slot.position(), hand, (left, right) -> left.bonus() >= right.bonus() ? left : right);
+                }
+            }
+        }
+        return best;
+    }
+
+    private record LowSlot(GridPosition position, QueenCard card, boolean joker) {
+        RowKey row(boolean pathX) {
+            return new RowKey(pathX ? position.x() : position.z(), position.y());
+        }
     }
 
     private static double evaluateRow(List<QueenCardTower> row, boolean pathMostlyX,

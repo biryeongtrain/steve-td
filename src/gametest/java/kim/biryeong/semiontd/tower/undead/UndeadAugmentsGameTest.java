@@ -176,7 +176,7 @@ public final class UndeadAugmentsGameTest {
         }
     }
 
-    private static PlayerLane lane(GameTestHelper context) {
+    static PlayerLane lane(GameTestHelper context) {
         ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
         var layout = new LaneRegionLayout(1, Vec3.atCenterOf(context.absolutePos(new BlockPos(1, 2, 1))),
                 List.of(Vec3.atCenterOf(context.absolutePos(new BlockPos(7, 2, 7)))),
@@ -209,7 +209,7 @@ public final class UndeadAugmentsGameTest {
         return entity;
     }
 
-    private static EntityBackedTower tower(PlayerLane lane, TowerType type, GameTestHelper context, int x) {
+    static EntityBackedTower tower(PlayerLane lane, TowerType type, GameTestHelper context, int x) {
         var tower = (EntityBackedTower) ProductionTowerCatalog.find(type.id()).orElseThrow().create(lane.ownerPlayer(),
                 TeamId.RED, 1, GridPosition.from(context.absolutePos(new BlockPos(x, 2, 4))));
         lane.addTower(tower);

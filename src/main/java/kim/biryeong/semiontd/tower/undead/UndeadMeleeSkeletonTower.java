@@ -33,16 +33,37 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     protected double builderCurrentMaxHealth() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.sharedHealth(this, super.builderCurrentMaxHealth());
         return UndeadAugments.copyHealth(this, applyTraitMaxHealth(maxHealth() + killStacks * healthPerStack()));
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.sharedDamage(this, damageAmount);
         return UndeadAugments.copyDamage(this, damageAmount + killStacks * damagePerStack());
     }
 
     @Override
+    public void onWaveStarted(PlayerLane lane, int round) {
+        super.onWaveStarted(lane, round);
+        LegacyRecipientTower.armGift(this, lane);
+    }
+
+    @Override
+    public void onDeath(PlayerLane lane) {
+        super.onDeath(lane);
+        LegacyRecipientTower.give(this, lane, false);
+    }
+
+    @Override
+    public void resetForRound(PlayerLane lane) {
+        LegacyRecipientTower.resetGift(this);
+        super.resetForRound(lane);
+    }
+
+    @Override
     public java.util.List<String> runtimeDetailLines() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.donorDetails(this);
         return java.util.List.of("사망 스택 " + killStacks + "/" + stackCap()
                 + " (공격력 +" + oneDecimal(killStacks * damagePerStack())
                 + ", 체력 +" + oneDecimal(killStacks * healthPerStack()) + ")");
@@ -78,7 +99,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     public void onNearbyMonsterDeath(PlayerLane lane, Monster monster, Vec3 deathPosition) {
-        if (!isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
             UndeadAugments.onMonsterDeath(this, lane, monster, killStacks >= stackCap());
             incrementDeathStack(lane);
         }
@@ -86,7 +107,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     public void onNearbyTowerDeath(PlayerLane lane, Tower destroyedTower) {
-        if (!isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
                 && isWithinDeathStackRange(destroyedTower.position())) {
             incrementDeathStack(lane);
         }
@@ -118,6 +139,7 @@ public class UndeadMeleeSkeletonTower extends SplashTower {
 
     @Override
     protected void copyRuntimeStateFrom(Tower previousTower) {
+        if (LegacyRecipientTower.advanced(this)) return;
         if (previousTower instanceof UndeadMeleeSkeletonTower skeletonTower) {
             killStacks = Math.min(stackCap(), skeletonTower.killStacks);
         }

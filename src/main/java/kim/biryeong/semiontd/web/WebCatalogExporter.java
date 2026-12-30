@@ -150,7 +150,7 @@ public final class WebCatalogExporter {
                                 .filter(entry -> entry.getValue().equals(job.id().toString()))
                                 .map(Map.Entry::getKey)
                                 .toList(),
-                        JobRegistry.officialBuilders().contains(job) ? "OFFICIAL" : "CREATIVE",
+                        JobRegistry.categoryOf(job).name(),
                         JobRegistry.isEnabled(job)
                     );
                 })

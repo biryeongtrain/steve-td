@@ -164,6 +164,7 @@ import kim.biryeong.semiontd.summon.SummonTier;
 import kim.biryeong.semiontd.tower.EntityBackedTower;
 import kim.biryeong.semiontd.tower.ProductionTower;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.ProductionTowerCatalogs;
 import kim.biryeong.semiontd.tower.ProductionTowerService;
 import kim.biryeong.semiontd.tower.Tower;
@@ -2819,9 +2820,11 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
             dialogService.showJobSelection(player, game);
             dialogService.showJobSelection(player, game, true);
             dialogService.showJobSelection(player, game, false);
+            dialogService.showJobSelection(player, game, JobRegistry.Category.EXPERIMENTAL);
             dialogService.showJobManagement(player);
             dialogService.showJobManagement(player, true);
             dialogService.showJobManagement(player, false);
+            dialogService.showJobManagement(player, JobRegistry.Category.EXPERIMENTAL);
         } finally {
             JobRegistry.configureAvailability(JobAvailabilityConfig.defaultConfig());
         }
@@ -2916,6 +2919,7 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         }
         SemionDialogService dialogService = new SemionDialogService();
         dialogService.showJobStatistics(player, snapshot, JobStatisticsState.READY);
+        dialogService.showJobStatistics(player, snapshot, JobStatisticsState.READY, JobRegistry.Category.EXPERIMENTAL);
         dialogService.showJobStatisticsDetail(
                 player,
                 snapshot,
@@ -10523,7 +10527,12 @@ public final class SemionParticipantGameTest implements CustomTestMethodInvoker 
         if (!assertPresent(context, JobRegistry.find(FrostTowerJob.ID), "Built-in reload should register the frost tower job.")) {
             return;
         }
-        if (!assertEquals(context, 161L, ProductionTowerCatalog.all().stream()
+        if (!assertEquals(context, 14L, ProductionTowerCatalog.all().stream()
+                .filter(entry -> AdvTowers.find(entry.type()) != null)
+                .filter(ProductionTowerCatalog.CatalogEntry::starter).count(), "Reload must register all 14 ADV starters.")) {
+            return;
+        }
+        if (!assertEquals(context, 175L, ProductionTowerCatalog.all().stream()
                 .filter(entry -> entry.availability() == ProductionTowerCatalog.Availability.JOB)
                 .filter(entry -> !kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.isBlueprintId(entry.type().id()))
                 .filter(ProductionTowerCatalog.CatalogEntry::starter).count(), "Built-in reload should preserve every fixed job starter family independently of augments and personal blueprints.")) {

@@ -21,16 +21,16 @@ class AugmentCatalogStateTest {
     private static final Predicate<AugmentDefinition> ALL = card -> true;
 
     @Test
-    void approvedCatalogHas175NormalNineReserveAndNineTowerCards() {
-        assertEquals(184, AugmentCatalog.definitions().size());
-        assertEquals(175, AugmentCatalog.normalDefinitions().size());
+    void approvedCatalogHas188NormalNineReserveAndNineTowerCards() {
+        assertEquals(197, AugmentCatalog.definitions().size());
+        assertEquals(188, AugmentCatalog.normalDefinitions().size());
         assertEquals(9, AugmentCatalog.reserveDefinitions().size());
         assertEquals(9, AugmentCatalog.normalDefinitions().stream().filter(AugmentDefinition::towerAugment).count());
-        assertEquals(184, AugmentCatalog.definitions().stream().map(AugmentDefinition::id).distinct().count());
+        assertEquals(197, AugmentCatalog.definitions().stream().map(AugmentDefinition::id).distinct().count());
         assertTrue(AugmentCatalog.find("honorable_retirement").isEmpty());
         assertTrue(AugmentCatalog.find("overcapacity_permit").isEmpty());
         assertTrue(AugmentCatalog.find("decisive_delivery").isEmpty());
-        assertEquals(List.of(47L, 83L, 45L), List.of(SILVER, GOLD, PRISMATIC).stream()
+        assertEquals(List.of(51L, 88L, 49L), List.of(SILVER, GOLD, PRISMATIC).stream()
                 .map(rarity -> AugmentCatalog.normalDefinitions().stream().filter(card -> card.rarity() == rarity).count()).toList());
         for (AugmentDefinition card : AugmentCatalog.definitions()) {
             for (String conflict : card.conflicts()) {
@@ -99,8 +99,8 @@ class AugmentCatalogStateTest {
     @Test
     void allJobCardsKeepStableOwnershipAndMergeValidatedDefaults() {
         var jobs = AugmentCatalog.definitions().stream().filter(card -> card.requiredJobId() != null).toList();
-        assertEquals(133, jobs.size());
-        assertEquals(33, jobs.stream().map(AugmentDefinition::requiredJobId).distinct().count());
+        assertEquals(146, jobs.size());
+        assertEquals(37, jobs.stream().map(AugmentDefinition::requiredJobId).distinct().count());
         for (String job : jobs.stream().map(AugmentDefinition::requiredJobId).distinct().toList()) {
             List<AugmentDefinition> owned = jobs.stream().filter(card -> job.equals(card.requiredJobId())).toList();
             String key = switch (job) {
@@ -111,12 +111,12 @@ class AugmentCatalogStateTest {
             };
             String prefix = "semiontd:job_" + key + "_";
             boolean insect = key.equals("insect_towers");
-            boolean fantasy = key.equals("fantasy_towers");
+            boolean oneGold = Set.of("fantasy_towers", "animal_adv_towers", "undead_adv_towers", "insect_adv_towers").contains(key);
             assertEquals(insect ? Set.of(prefix + "s", prefix + "g1", prefix + "g2", prefix + "p", prefix + "s2", prefix + "g3")
-                            : fantasy ? Set.of(prefix + "s", prefix + "g1", prefix + "p")
+                            : oneGold ? Set.of(prefix + "s", prefix + "g1", prefix + "p")
                             : Set.of(prefix + "s", prefix + "g1", prefix + "g2", prefix + "p"),
                     owned.stream().map(AugmentDefinition::id).collect(java.util.stream.Collectors.toSet()), job);
-            assertEquals(insect ? List.of(2L, 3L, 1L) : fantasy ? List.of(1L, 1L, 1L) : List.of(1L, 2L, 1L), List.of(SILVER, GOLD, PRISMATIC).stream()
+            assertEquals(insect ? List.of(2L, 3L, 1L) : oneGold ? List.of(1L, 1L, 1L) : List.of(1L, 2L, 1L), List.of(SILVER, GOLD, PRISMATIC).stream()
                     .map(rarity -> owned.stream().filter(card -> card.rarity() == rarity).count()).toList(), job);
         }
         for (var card : jobs) {

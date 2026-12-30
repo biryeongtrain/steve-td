@@ -17,23 +17,27 @@ public final class QueenShrink {
     private QueenShrink() {}
 
     public static boolean apply(SemionMonsterEntity target, double points) {
+        return apply(target, points, QueenBalance.Rules.NORMAL);
+    }
+
+    static boolean apply(SemionMonsterEntity target, double points, QueenBalance.Rules rules) {
         if (target == null || target.runtimeMonster() == null || !target.isAlive()
                 || !Double.isFinite(points) || points <= 0.0) return false;
         double currentScale = target.runtimeMonster().permanentStatScale();
-        double minimumScale = QueenBalance.minimumStatScale();
-        double requestedFactor = Math.pow(QueenBalance.shrinkFactorPerPoint(), points);
+        double minimumScale = rules.minimumStatScale();
+        double requestedFactor = Math.pow(rules.shrinkFactorPerPoint(), points);
         double factor = Math.min(1.0, Math.max(minimumScale, currentScale * requestedFactor) / currentScale);
         double health = Math.min(target.getHealth(), target.runtimeMonster().health());
-        double healthFactor = Math.max(Math.min(1.0, QueenBalance.giantInitialExecutionHealth()
-                / Math.max(0.000001, health)), requestedFactor);
+        double floor = rules.giantInitialExecutionHealth();
+        double healthFactor = Math.max(Math.min(1.0, floor / Math.max(0.000001, health)), requestedFactor);
         if (factor >= 1.0 && healthFactor >= 1.0) {
             syncDebuffs(target);
             return false;
         }
-        target.applyPermanentStatScale(factor, healthFactor, QueenBalance.minimumVisualScale());
+        target.applyPermanentStatScale(factor, healthFactor, rules.minimumVisualScale());
         syncDebuffs(target);
         double appliedPoints = Math.min(points, Math.log(Math.min(factor, healthFactor))
-                / Math.log(QueenBalance.shrinkFactorPerPoint()));
+                / Math.log(rules.shrinkFactorPerPoint()));
         target.runtimeMonster().setData(POINTS, points(target) + appliedPoints);
         return true;
     }

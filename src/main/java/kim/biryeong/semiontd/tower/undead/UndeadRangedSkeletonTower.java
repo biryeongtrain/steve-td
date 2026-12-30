@@ -36,16 +36,37 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.sharedDamage(this, damageAmount);
         return UndeadAugments.copyDamage(this, damageAmount + killStackDamage);
     }
 
     @Override
     protected double builderCurrentMaxHealth() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.sharedHealth(this, super.builderCurrentMaxHealth());
         return UndeadAugments.copyHealth(this, super.builderCurrentMaxHealth());
     }
 
     @Override
+    public void onWaveStarted(PlayerLane lane, int round) {
+        super.onWaveStarted(lane, round);
+        LegacyRecipientTower.armGift(this, lane);
+    }
+
+    @Override
+    public void onDeath(PlayerLane lane) {
+        super.onDeath(lane);
+        LegacyRecipientTower.give(this, lane, true);
+    }
+
+    @Override
+    public void resetForRound(PlayerLane lane) {
+        LegacyRecipientTower.resetGift(this);
+        super.resetForRound(lane);
+    }
+
+    @Override
     public java.util.List<String> runtimeDetailLines() {
+        if (LegacyRecipientTower.advanced(this)) return LegacyRecipientTower.donorDetails(this);
         double step = stackDamageStep();
         int stacks = step <= 0.0 ? 0 : (int) Math.round(killStackDamage / step);
         int maxStacks = step <= 0.0 ? 0 : (int) Math.round(stackDamageCap() / step);
@@ -78,7 +99,7 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
 
     @Override
     public void onNearbyMonsterDeath(PlayerLane lane, Monster monster, Vec3 deathPosition) {
-        if (!isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && isWithinDeathStackRange(deathPosition)) {
             UndeadAugments.onMonsterDeath(this, lane, monster, killStackDamage >= stackDamageCap());
             incrementDeathStack();
         }
@@ -86,7 +107,7 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
 
     @Override
     public void onNearbyTowerDeath(PlayerLane lane, Tower destroyedTower) {
-        if (!isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
+        if (!LegacyRecipientTower.advanced(this) && !isTemporaryCopy() && destroyedTower != null && destroyedTower.triggersNearbyDeathEffects()
                 && isWithinDeathStackRange(destroyedTower.position())) {
             incrementDeathStack();
         }
@@ -98,6 +119,7 @@ public class UndeadRangedSkeletonTower extends EntityBackedTower {
 
     @Override
     protected void copyRuntimeStateFrom(Tower previousTower) {
+        if (LegacyRecipientTower.advanced(this)) return;
         if (previousTower instanceof UndeadRangedSkeletonTower skeletonTower) {
             killStackDamage = Math.min(stackDamageCap(), skeletonTower.killStackDamage);
         }

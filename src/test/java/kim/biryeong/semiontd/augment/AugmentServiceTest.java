@@ -7,6 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import kim.biryeong.semiontd.config.EconomyConfig;
+import kim.biryeong.semiontd.game.PlayerEconomy;
+import kim.biryeong.semiontd.game.SemionPlayer;
+import kim.biryeong.semiontd.game.TeamId;
 import kim.biryeong.semiontd.ui.SemionText;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Style;
@@ -15,6 +20,26 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class AugmentServiceTest {
+    @Test
+    void announcementUsesTheCardJustConfirmedEvenWhenTestOffersArriveOutOfOrder() {
+        var player = new SemionPlayer(UUID.randomUUID(), "Queen", TeamId.BLUE, 1, new PlayerEconomy(EconomyConfig.defaultConfig()));
+        var state = player.augments();
+        var config = AugmentConfig.defaults();
+        state.initialize(42L, config, List.of(AugmentRarity.SILVER, AugmentRarity.PRISMATIC, AugmentRarity.GOLD));
+        for (int milestone : List.of(25, 15)) {
+            var cards = milestone == 25
+                    ? List.of("job_queen_adv_towers_g2", "beneficial_effect_2", "battlefield_mastery")
+                    : List.of("job_queen_adv_towers_p", "beneficial_effect_3", "one_man_show");
+            var offer = state.forceOffer(milestone, 1, AugmentService.PREPARE_TICKS, cards);
+            assertTrue(state.draft(milestone, 0, offer.revision(), offer.draftRevision(), AugmentChoice.none(),
+                    UUID.randomUUID(), offer.inputAllowedTick(), ignored -> true).successful());
+            assertTrue(state.confirm(milestone, offer.revision(), state.currentOffer().orElseThrow().draftRevision(),
+                    UUID.randomUUID(), offer.inputAllowedTick(), ignored -> true, (card, choice) -> true).successful());
+            String announcement = AugmentService.selectionAnnouncement(player, config).getString();
+            assertTrue(announcement.contains(milestone == 25 ? "종이 병정" : "거울 나라"), announcement);
+        }
+    }
+
     @Test
     void historyOnlyRevealsRarityOnceThatMilestoneHasBeenOffered() {
         var state = new PlayerAugmentState(java.util.UUID.randomUUID());

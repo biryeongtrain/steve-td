@@ -28,7 +28,7 @@ public class RabbitTower extends AnimalStackTower {
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        double amount = damageAmount + currentStacks() * value("damagePerStack");
+        double amount = damageAmount + powerStacks() * value("damagePerStack");
         return super.modifyAttackDamage(towerEntity, target, amount);
     }
 
@@ -48,7 +48,7 @@ public class RabbitTower extends AnimalStackTower {
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
-        lines.add("무리 효과 공격력 +" + oneDecimal(currentStacks() * value("damagePerStack")));
+        lines.add("무리 효과 공격력 +" + oneDecimal(powerStacks() * value("damagePerStack")));
         if ((is(AnimalTowers.T2_RABBIT_TOWER) || isT3OrLeader()) && atMaxStacks()) {
             lines.add("최대 무리 효과 공격 간격 -" + ticks("maxStackExtraIntervalReduction") + "틱");
         }
@@ -78,12 +78,7 @@ public class RabbitTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_RABBIT_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_RABBIT_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_RABBIT_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_RABBIT_LEADER_TOWER.id())
-        );
+        return tower instanceof RabbitTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -93,16 +88,16 @@ public class RabbitTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_RABBIT_TOWER;
+        return variant(AnimalTowers.T3_RABBIT_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_RABBIT_LEADER_TOWER;
+        return variant(AnimalTowers.T4_RABBIT_LEADER_TOWER);
     }
 
     private boolean is(TowerType towerType) {
-        return type().id().equals(towerType.id());
+        return type().id().equals(variant(towerType).id());
     }
 
     private boolean isT3OrLeader() {

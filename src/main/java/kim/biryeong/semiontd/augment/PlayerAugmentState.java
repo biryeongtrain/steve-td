@@ -121,6 +121,10 @@ public final class PlayerAugmentState {
             AugmentChoice old = selection.choice();
             UUID primary = old.primaryTargetId() != null && present.contains(old.primaryTargetId()) ? old.primaryTargetId() : null;
             UUID secondary = old.secondaryTargetId() != null && present.contains(old.secondaryTargetId()) ? old.secondaryTargetId() : null;
+            if (primary == null && secondary != null && AugmentService.shortId(selection.augmentId()).equals(AugmentService.MIRROR)) {
+                primary = secondary;
+                secondary = null;
+            }
             AugmentChoice next = new AugmentChoice(primary, secondary, old.mode());
             if (!old.equals(next)) {
                 selections.put(selection.milestoneRound(), new Selection(selection.milestoneRound(), selection.rarity(),
@@ -178,7 +182,8 @@ public final class PlayerAugmentState {
         preparedRound = round;
         configurationDraft = null;
         configurationRevision++;
-        selections.replaceAll((milestone, selection) -> "semiontd:overheat_core".equals(selection.augmentId())
+        selections.replaceAll((milestone, selection) -> ("semiontd:overheat_core".equals(selection.augmentId())
+                || ("semiontd:" + AugmentService.MIRROR).equals(selection.augmentId()))
                 ? new Selection(milestone, selection.rarity(), selection.augmentId(), selection.outcome(), null, AugmentChoice.none())
                 : selection);
     }

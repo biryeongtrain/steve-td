@@ -14,6 +14,10 @@ import net.minecraft.resources.Identifier;
 public final class QueenTowerJob extends SemionJob {
     public static final Identifier ID = Identifier.fromNamespaceAndPath(SemionTd.MOD_ID, "queen_towers");
 
+    public static boolean isQueenBuilder(Identifier jobId) {
+        return ID.equals(jobId) || QueenAdvTowerJob.ID.equals(jobId);
+    }
+
     public QueenTowerJob() {
         super(ID, Component.literal("붉은 여왕 빌더"), List.of(
                 SemionText.mini("<green><bold>시작</bold></green> <gray>붉은 여왕을 먼저 놓은 뒤 카드병정을 뽑으세요.</gray>"),

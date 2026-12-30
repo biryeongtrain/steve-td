@@ -30,16 +30,20 @@ public class UndeadDrownedTower extends UndeadHuskTower {
 
     @Override
     public double modifyIncomingDamage(SemionTowerEntity towerEntity, DamageSource damageSource, double damageAmount) {
-        return applyLastStand(towerEntity, damageAmount);
+        if (!advanced(this)) return applyLastStand(towerEntity, damageAmount);
+        if (towerEntity != null && lastStandEndsAt > towerEntity.level().getGameTime()) return 0;
+        return super.modifyIncomingDamage(towerEntity, damageSource, damageAmount);
     }
 
     @Override
-    public double modifyIncomingDamageIgnoringReductions(
-            SemionTowerEntity towerEntity,
-            DamageSource damageSource,
-            double damageAmount
-    ) {
-        return applyLastStand(towerEntity, damageAmount);
+    public double modifyIncomingDamageIgnoringReductions(SemionTowerEntity towerEntity, DamageSource source, double damage) {
+        return advanced(this) ? damage : applyLastStand(towerEntity, damage);
+    }
+
+    @Override
+    public double limitHealthDamage(SemionTowerEntity towerEntity, double damageAmount) {
+        // ADV last stand consumes only a lethal hit after Bone Shield and barrier redirection.
+        return advanced(this) ? applyLastStand(towerEntity, damageAmount) : damageAmount;
     }
 
     private double applyLastStand(SemionTowerEntity towerEntity, double damageAmount) {

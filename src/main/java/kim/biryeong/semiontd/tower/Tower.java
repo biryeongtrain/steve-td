@@ -675,6 +675,11 @@ public abstract class Tower {
         return false;
     }
 
+    /** Apply per-hit health limits after reductions and barrier redirection, including fixed hits. */
+    public double limitHealthDamage(SemionTowerEntity source, double damage) {
+        return damage;
+    }
+
     /** Called after all damage reductions, immediately before health is lost. */
     public boolean preventLethalDamage(SemionTowerEntity source, DamageSource damageSource, double finalHealthDamage) {
         return false;

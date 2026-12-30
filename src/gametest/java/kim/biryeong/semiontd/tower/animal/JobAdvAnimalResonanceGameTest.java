@@ -298,7 +298,7 @@ public final class JobAdvAnimalResonanceGameTest {
         return entity;
     }
 
-    private static PlayerLane lane(GameTestHelper context, String... cards) {
+    static PlayerLane lane(GameTestHelper context, String... cards) {
         ProductionTowerCatalogs.reloadBuiltIns(TowerBalanceConfig.defaultConfig());
         Vec3 spawn = Vec3.atCenterOf(context.absolutePos(new BlockPos(2, 2, 2)));
         Vec3 goal = Vec3.atCenterOf(context.absolutePos(new BlockPos(6, 2, 6)));
@@ -314,7 +314,7 @@ public final class JobAdvAnimalResonanceGameTest {
         return lane;
     }
 
-    private static void cleanup(PlayerLane lane) {
+    static void cleanup(PlayerLane lane) {
         for (Monster monster : lane.activeMonsters()) {
             if (monster.hasMinecraftEntity() && lane.arenaWorld().getEntity(monster.minecraftEntityId()) != null) {
                 lane.arenaWorld().getEntity(monster.minecraftEntityId()).discard();

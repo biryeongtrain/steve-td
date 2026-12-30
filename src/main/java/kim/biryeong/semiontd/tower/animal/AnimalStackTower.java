@@ -1,7 +1,9 @@
 package kim.biryeong.semiontd.tower.animal;
 
-import java.util.UUID;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import kim.biryeong.semiontd.augment.AugmentCombat;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.AreaVfxStyles;
@@ -17,8 +19,10 @@ import kim.biryeong.semiontd.tower.Tower;
 import kim.biryeong.semiontd.tower.TowerType;
 import kim.biryeong.semiontd.tower.TowerUpgradeOption;
 import kim.biryeong.semiontd.tower.TowerDataKey;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.area.AreaEffectIds;
 import kim.biryeong.semiontd.tower.area.TowerAreaDamage;
+import kim.biryeong.semiontd.tower.description.TowerDescriptionTemplate;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.phys.Vec3;
@@ -28,10 +32,15 @@ abstract class AnimalStackTower extends EntityBackedTower {
     static final String LEADER = "job_animal_towers_g1";
     static final String PACK = "job_animal_towers_g2";
     static final String UNION = "job_animal_towers_p";
+    static final String REVENGE = "job_animal_adv_towers_s";
+    static final String EARLY_INDEPENDENCE = "job_animal_adv_towers_g1";
+    static final String LAST_PAIR = "job_animal_adv_towers_p";
     private static final TowerDataKey<Integer> PACK_HITS = TowerDataKey.of(
             Identifier.fromNamespaceAndPath("semiontd", "animal_pack_hits"), Integer.class);
     private int currentStacks;
     private int realStacks;
+    private final AdvTowers advType = AdvTowers.find(type());
+    private AnimalAdvPack advPack;
     private boolean leaderAuraActive;
     private boolean livingLeaderExists;
     private List<String> unionLeaders = List.of();
@@ -65,7 +74,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
 
     @Override
     public void tick(PlayerLane lane) {
-        refreshAnimalStacks(lane);
+        if (!advanced()) refreshAnimalStacks(lane);
         super.tick(lane);
     }
 
@@ -73,8 +82,41 @@ abstract class AnimalStackTower extends EntityBackedTower {
         return currentStacks;
     }
 
+    protected final boolean advanced() {
+        return advType != null && advType.family() == AdvTowers.Family.ANIMAL;
+    }
+
+    protected final TowerType variant(TowerType role) {
+        return advanced() ? AdvTowers.forRole(role) : role;
+    }
+
+    private boolean lastSurvivor() {
+        return advPack != null && advPack.lastSurvivor();
+    }
+
+    private boolean fullStackSurvivor() {
+        return lastSurvivor() && advType.tier() >= 3 && atMaxStacks();
+    }
+
+    private double survivorStatMultiplier() {
+        return fullStackSurvivor() ? advPack.survivorMultiplier() : 1.0;
+    }
+
+    private double revengeBonus() {
+        return advPack == null ? 0 : advPack.revengeBonus(currentStacks);
+    }
+
+    // The final stat multiplier replaces the stack bonus. Never apply both to the same stacks.
+    protected final int powerStacks() {
+        return lastSurvivor() && !fullStackSurvivor() ? currentStacks * 2 : currentStacks;
+    }
+
+    private int stackLimit() {
+        return advanced() ? Math.min(advType.tier(), maxStacks()) : maxStacks();
+    }
+
     protected final boolean atMaxStacks() {
-        return currentStacks >= maxStacks();
+        return currentStacks >= stackLimit();
     }
 
     protected final boolean hasLeaderAura() {
@@ -90,6 +132,9 @@ abstract class AnimalStackTower extends EntityBackedTower {
     }
 
     protected final double auraValue(TowerType leader, String key) {
+        if (advanced()) {
+            return leaderAuraActive && type().id().equals(variant(leader).id()) ? leaderValue(key) : 0.0;
+        }
         if (unionLeaders.contains(leader.id())) {
             return TowerBalanceRuntime.ability(leader.id(), key)
                     * augmentSnapshot().parameter(UNION, "auraMultiplier", 2.0);
@@ -100,10 +145,10 @@ abstract class AnimalStackTower extends EntityBackedTower {
 
     protected final double animalHealthMultiplier() {
         double bonus = auraValue(AnimalTowers.T4_PIG_LEADER_TOWER, "leaderMaxHealthBonus");
-        if (isLeader() && augmentSnapshot().has(LEADER)) {
+        if (!advanced() && isLeader() && augmentSnapshot().has(LEADER)) {
             bonus += augmentSnapshot().parameter(LEADER, "maxHealthBonus", 1.0);
         }
-        return 1.0 + bonus;
+        return (1.0 + bonus) * survivorStatMultiplier();
     }
 
     @Override
@@ -114,7 +159,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
     @Override
     public double modifyAttackDamage(SemionTowerEntity entity, SemionMonsterEntity target, double damage) {
         double bonus = auraValue(AnimalTowers.T4_RABBIT_LEADER_TOWER, "leaderDamageBonus");
-        if (isLeader() && augmentSnapshot().has(LEADER)) {
+        if (!advanced() && isLeader() && augmentSnapshot().has(LEADER)) {
             bonus += augmentSnapshot().parameter(LEADER, "damageBonus", .60);
         }
         if (!(this instanceof FoxTower) && target != null && target.getMaxHealth() > 0
@@ -122,7 +167,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
                 <= auraValue(AnimalTowers.T4_FOX_LEADER_TOWER, "leaderExecuteThresholdBonus")) {
             bonus += auraValue(AnimalTowers.T4_FOX_LEADER_TOWER, "leaderExecuteDamageBonus");
         }
-        return damage * (1.0 + bonus);
+        return damage * (1.0 + bonus) * survivorStatMultiplier() * (1.0 + revengeBonus());
     }
 
     @Override
@@ -146,11 +191,40 @@ abstract class AnimalStackTower extends EntityBackedTower {
     public void onWaveStarted(PlayerLane lane, int round) {
         super.onWaveStarted(lane, round);
         setData(PACK_HITS, 0);
+        if (!advanced() || isTemporaryCopy() || advPack != null) return;
+        Set<UUID> allies = new HashSet<>();
+        for (Tower other : lane.towers()) {
+            if (isOriginalAlly(other)) allies.add(other.logicalId());
+        }
+        advPack = new AnimalAdvPack(logicalId(), allies, augmentSnapshot());
+    }
+
+    private boolean isOriginalAlly(Tower other) {
+        return other != this && !other.isTemporaryCopy() && laneId() == other.laneId()
+                && ownerPlayer().equals(other.ownerPlayer()) && isStackFamily(other);
+    }
+
+    @Override
+    public void onNearbyTowerDeath(PlayerLane lane, Tower other) {
+        if (advPack == null || other == null || other.isTemporaryCopy() || !advPack.contains(other.logicalId())
+                || health() <= 0 || isDestroyed(lane)) return;
+        double previousMax = currentMaxHealth();
+        currentStacks = advPack.lose(other.logicalId(), stackLimit());
+        leaderAuraActive = isLeader() && lastSurvivor() && atMaxStacks();
+        // The final death may raise max health even if the stack count did not change.
+        double gainedHealth = Math.max(0, currentMaxHealth() - previousMax);
+        syncHealth(health() + gainedHealth);
+        runtimeEntity(lane).ifPresent(entity -> entity.syncTowerState(this));
     }
 
     @Override
     public void resetForRound(PlayerLane lane) {
         setData(PACK_HITS, 0);
+        if (advanced()) {
+            advPack = null;
+            leaderAuraActive = false;
+            currentStacks = 0;
+        }
         super.resetForRound(lane);
     }
 
@@ -158,7 +232,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
     public void onAttackResolved(SemionTowerEntity entity, SemionMonsterEntity target, double attempted,
                                  double outgoing, double dealt, boolean killed) {
         super.onAttackResolved(entity, target, attempted, outgoing, dealt, killed);
-        if (!AugmentCombat.allowsTriggers() || dealt <= 0.0 || entity == null || target == null) return;
+        if (advanced() || !AugmentCombat.allowsTriggers() || dealt <= 0.0 || entity == null || target == null) return;
         if (isLeader() && augmentSnapshot().has(LEADER)) {
             var request = new MonsterAreaEffectRequest(AreaEffectIds.tower(this, "augment_leader_splash"),
                     entity, target.position(), augmentSnapshot().parameter(LEADER, "radius", 2.5),
@@ -201,8 +275,20 @@ abstract class AnimalStackTower extends EntityBackedTower {
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>();
-        lines.add("무리 스택 " + currentStacks + "/" + maxStacks());
-        if (realStacks < currentStacks) lines.add("종을 뛰어넘는 우정 +1 (승급 조건 제외)");
+        lines.add("무리 스택 " + currentStacks + "/" + stackLimit());
+        if (advPack != null) {
+            lines.add("같은 종류의 동물 " + (advPack.remainingAllies() + (health() > 0 ? 1 : 0)) + "/" + advPack.initialSize() + "마리 생존");
+            if (revengeBonus() > 0) {
+                lines.add("무리의 복수 · 주는 피해 +" + TowerDescriptionTemplate.formatNumber(revengeBonus() * 100) + "%");
+            }
+            if (lastSurvivor()) {
+                String label = advPack.remainingAllies() == 0 ? "마지막 한 마리" : "마지막 한 쌍";
+                lines.add(fullStackSurvivor()
+                        ? label + " · 공격력·최대 체력 ×" + TowerDescriptionTemplate.formatNumber(survivorStatMultiplier())
+                        : label + " · 스택 보너스 ×2");
+            }
+        }
+        if (!advanced() && realStacks < currentStacks) lines.add("종을 뛰어넘는 우정 +1 (승급 조건 제외)");
         if (!unionLeaders.isEmpty()) lines.add("우두머리 연합: " + unionLeaders.size() + "종 오라 공유");
         if (augmentSnapshot().has(PACK) && attachedLane() != null) {
             Tower counter = attachedLane().towers().stream()
@@ -216,7 +302,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
                     + ", 계열 우두머리 " + (livingLeaderExists ? "존재" : "없음"));
         }
         if (isLeader()) {
-            lines.add("우두머리 오라 " + (health() > 0.0 && atMaxStacks() ? "활성" : "비활성"));
+            lines.add("우두머리 오라 " + (health() > 0.0 && atMaxStacks() && (!advanced() || lastSurvivor()) ? "활성" : "비활성"));
         } else if (leaderAuraActive) {
             lines.add("우두머리 오라 적용 중");
         }
@@ -224,6 +310,13 @@ abstract class AnimalStackTower extends EntityBackedTower {
     }
 
     protected final int refreshStacks(PlayerLane lane) {
+        if (advanced()) {
+            if (advPack == null && lane != null) {
+                realStacks = (int) lane.towers().stream().filter(this::isOriginalAlly).count();
+                livingLeaderExists = hasOtherLivingLeader(lane);
+            }
+            return currentStacks;
+        }
         int previousStacks = currentStacks;
         currentStacks = countMatchingTowers(lane);
         onStacksChanged(lane, previousStacks, currentStacks);
@@ -255,7 +348,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
                 .count();
         realStacks = Math.min(maxStacks(), (int) count);
         boolean friend = augmentSnapshot().has(FRIENDSHIP) && lane.towers().stream()
-                .anyMatch(other -> other instanceof AnimalStackTower && ownerPlayer().equals(other.ownerPlayer())
+                .anyMatch(other -> other instanceof AnimalStackTower animal && !animal.advanced() && ownerPlayer().equals(other.ownerPlayer())
                         && !isStackFamily(other));
         return Math.min(maxStacks(), realStacks + (friend ? 1 : 0));
     }
@@ -270,7 +363,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
             }
         }
         for (Tower tower : lane.towers()) {
-            if (tower instanceof AnimalStackTower animalTower) {
+            if (tower instanceof AnimalStackTower animalTower && !animalTower.advanced()) {
                 animalTower.refreshLeaderState(lane);
             }
         }
@@ -281,7 +374,7 @@ abstract class AnimalStackTower extends EntityBackedTower {
         List<String> previousUnion = unionLeaders;
         List<String> livingLeaders = lane.towers().stream()
                 .filter(AnimalStackTower.class::isInstance).map(AnimalStackTower.class::cast)
-                .filter(other -> ownerPlayer().equals(other.ownerPlayer()) && other.health() > 0 && other.isLeader())
+                .filter(other -> ownerPlayer().equals(other.ownerPlayer()) && !other.advanced() && other.health() > 0 && other.isLeader())
                 .map(other -> other.type().id()).distinct().sorted().toList();
         unionLeaders = augmentSnapshot().has(UNION)
                 && livingLeaders.size() >= (int) augmentSnapshot().parameter(UNION, "requiredLeaderKinds", 3)

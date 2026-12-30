@@ -79,7 +79,7 @@ final class QueenGiantRunner {
             if (state != null) state.runner(null);
             return;
         }
-        move();
+        move(state.rules());
         contact(queen, state);
         if (segment >= path.size()) {
             if (!returning && queen.augmentSnapshot().has("job_queen_towers_p") && AugmentCombat.allowsTriggers()) {
@@ -99,8 +99,8 @@ final class QueenGiantRunner {
         if (!entity.isRemoved()) entity.discard();
     }
 
-    private void move() {
-        double remaining = QueenBalance.giantSpeed();
+    private void move(QueenBalance.Rules rules) {
+        double remaining = rules.giantSpeed();
         Vec3 current = entity.position();
         while (remaining > 0.0 && segment < path.size()) {
             Vec3 target = path.get(segment);
@@ -122,14 +122,14 @@ final class QueenGiantRunner {
 
     private void contact(QueenTower queen, QueenStates.PlayerState state) {
         MonsterAreaEffectRequest request = new MonsterAreaEffectRequest(
-                EFFECT_ID, source, entity.position(), QueenBalance.giantContactRadius(), Set.of(),
+                EFFECT_ID, source, entity.position(), state.rules().giantContactRadius(), Set.of(),
                 target -> target.runtimeMonster() != null
                         && target.runtimeMonster().targetTeam() == queen.teamId()
                         && !contacted.contains(target.getUUID()), AreaVfxSpec.onChange(AreaVfxStyles.DEBUFF));
         SemionTdApi.areaEffects().applyToMonsters(request, target -> {
             contacted.add(target.getUUID());
             if (target.runtimeMonster() == null) return AreaEffectOutcome.UNCHANGED;
-            if (canExecute(target.runtimeMonster(), state.executionHealth())) {
+            if (canExecute(target.runtimeMonster(), state.executionHealth(), state.rules())) {
                 double shrinkPoints = QueenShrink.points(target);
                 double effectiveMaxHealth = target.runtimeMonster().maxHealth();
                 double lethalDamage = Math.max(1.0, effectiveMaxHealth * 1_000_000.0);
@@ -142,7 +142,7 @@ final class QueenGiantRunner {
                 }
             }
             target.refreshTimedEffect(TimedEffectType.MONSTER_ATTACK_SPEED_REDUCTION, QueenShrink.GIANT_DEBUFF_SOURCE,
-                    QueenBalance.giantSlow(), QueenBalance.giantSlowTicks());
+                    state.rules().giantSlow(), state.rules().giantSlowTicks());
             return AreaEffectOutcome.APPLIED;
         });
     }
@@ -156,21 +156,28 @@ final class QueenGiantRunner {
                 AreaVfxSpec.onChange(AreaVfxStyles.DEBUFF));
         SemionTdApi.areaEffects().applyToMonsters(request, target -> {
             if (transferred[0]) return AreaEffectOutcome.UNCHANGED;
-            if (!QueenShrink.apply(target, points * ratio)) return AreaEffectOutcome.UNCHANGED;
+            if (!QueenShrink.apply(target, points * ratio, QueenBalance.rules(queen.type()))) return AreaEffectOutcome.UNCHANGED;
             transferred[0] = true;
             return AreaEffectOutcome.APPLIED;
         });
     }
 
     static boolean canExecute(Monster target, double executionHealth) {
+        return canExecute(target, executionHealth, QueenBalance.Rules.NORMAL);
+    }
+
+    static boolean canExecute(Monster target, double executionHealth, QueenBalance.Rules rules) {
         return target != null
                 && target.health() <= executionHealth
-                && hasRequiredVisualShrink(target);
+                && hasRequiredVisualShrink(target, rules);
     }
 
     static boolean hasRequiredVisualShrink(Monster target) {
-        return target != null
-                && target.visualScale() <= 1.0 - QueenBalance.giantExecutionVisualShrink() + 1.0e-9;
+        return hasRequiredVisualShrink(target, QueenBalance.Rules.NORMAL);
+    }
+
+    static boolean hasRequiredVisualShrink(Monster target, QueenBalance.Rules rules) {
+        return target != null && target.visualScale() <= 1.0 - rules.giantExecutionVisualShrink() + 1.0e-9;
     }
 
     private static List<Vec3> finalDefensePath(PlayerLane lane) {

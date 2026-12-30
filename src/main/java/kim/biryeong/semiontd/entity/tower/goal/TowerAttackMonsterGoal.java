@@ -92,7 +92,7 @@ public final class TowerAttackMonsterGoal extends Goal {
         tower.getLookControl().setLookAt(target);
         tower.faceAttackTarget(target);
         if (tower.runtimeTower() instanceof InsectUnitTower insect && insect.usesContactDetonation()) {
-            double contactRange = InsectBalance.contactDetonationRange();
+            double contactRange = InsectBalance.contactDetonationRange(insect.type());
             if (tower.distanceToSqr(target) <= contactRange * contactRange) {
                 tower.getNavigation().stop();
                 insect.detonateOnContact(tower, target);

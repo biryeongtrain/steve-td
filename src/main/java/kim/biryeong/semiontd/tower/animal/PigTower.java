@@ -34,13 +34,13 @@ public class PigTower extends AnimalStackTower {
 
     @Override
     protected double builderCurrentMaxHealth() {
-        double value = applyTraitMaxHealth(maxHealth() + currentStacks() * value("healthPerStack"));
+        double value = applyTraitMaxHealth(maxHealth() + powerStacks() * value("healthPerStack"));
         return value * animalHealthMultiplier();
     }
 
     @Override
     public double modifyAttackDamage(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
-        return super.modifyAttackDamage(towerEntity, target, damageAmount + currentStacks() * value("damagePerStack"));
+        return super.modifyAttackDamage(towerEntity, target, damageAmount + powerStacks() * value("damagePerStack"));
     }
 
     @Override
@@ -55,8 +55,8 @@ public class PigTower extends AnimalStackTower {
     @Override
     public java.util.List<String> runtimeDetailLines() {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>(super.runtimeDetailLines());
-        lines.add("무리 효과 체력 +" + oneDecimal(currentStacks() * value("healthPerStack"))
-                + ", 공격력 +" + oneDecimal(currentStacks() * value("damagePerStack")));
+        lines.add("무리 효과 체력 +" + oneDecimal(powerStacks() * value("healthPerStack"))
+                + ", 공격력 +" + oneDecimal(powerStacks() * value("damagePerStack")));
         if (!is(AnimalTowers.T1_PIG_TOWER) && atMaxStacks()) {
             lines.add("최대 무리 효과 받는 피해 -" + percent(value("damageReduction")));
         }
@@ -92,7 +92,7 @@ public class PigTower extends AnimalStackTower {
 
     @Override
     protected void onLeaderAuraChanged(PlayerLane lane, boolean previousActive, boolean currentActive) {
-        double baseMaxHealth = applyTraitMaxHealth(maxHealth() + currentStacks() * value("healthPerStack"));
+        double baseMaxHealth = applyTraitMaxHealth(maxHealth() + powerStacks() * value("healthPerStack"));
         double previousMaxHealth = baseMaxHealth * (previousActive ? 1.0 + leaderValue("leaderMaxHealthBonus") : 1.0);
         double currentMaxHealth = baseMaxHealth * (currentActive ? 1.0 + leaderValue("leaderMaxHealthBonus") : 1.0);
         if (currentMaxHealth > previousMaxHealth) {
@@ -104,12 +104,7 @@ public class PigTower extends AnimalStackTower {
 
     @Override
     protected boolean isStackFamily(Tower tower) {
-        return tower != null && (
-                tower.type().id().equals(AnimalTowers.T1_PIG_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T2_PIG_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T3_PIG_TOWER.id())
-                        || tower.type().id().equals(AnimalTowers.T4_PIG_LEADER_TOWER.id())
-        );
+        return tower instanceof PigTower other && other.advanced() == advanced();
     }
 
     @Override
@@ -119,12 +114,12 @@ public class PigTower extends AnimalStackTower {
 
     @Override
     protected TowerType leaderBaseType() {
-        return AnimalTowers.T3_PIG_TOWER;
+        return variant(AnimalTowers.T3_PIG_TOWER);
     }
 
     @Override
     protected TowerType leaderType() {
-        return AnimalTowers.T4_PIG_LEADER_TOWER;
+        return variant(AnimalTowers.T4_PIG_LEADER_TOWER);
     }
 
     private void splash(SemionTowerEntity towerEntity, SemionMonsterEntity target, double damageAmount) {
@@ -142,7 +137,7 @@ public class PigTower extends AnimalStackTower {
     }
 
     private boolean is(TowerType towerType) {
-        return type().id().equals(towerType.id());
+        return type().id().equals(variant(towerType).id());
     }
 
     private boolean isT3OrLeader() {

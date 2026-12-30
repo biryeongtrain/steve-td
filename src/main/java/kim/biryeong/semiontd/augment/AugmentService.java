@@ -25,10 +25,13 @@ import kim.biryeong.semiontd.tower.ProductionTowerCatalog;
 import kim.biryeong.semiontd.tower.EntityBackedTower;
 import kim.biryeong.semiontd.tower.ProductionTowerService;
 import kim.biryeong.semiontd.tower.Tower;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.augment.AugmentTowerService;
 import kim.biryeong.semiontd.tower.augment.AugmentTowers;
 import kim.biryeong.semiontd.tower.TowerPlacementPositions;
 import kim.biryeong.semiontd.tower.TowerType;
+import kim.biryeong.semiontd.tower.queen.QueenCardTower;
+import kim.biryeong.semiontd.tower.undead.LegacyRecipientTower;
 import kim.biryeong.semiontd.ui.AugmentOfferDialog;
 import kim.biryeong.semiontd.ui.AugmentListDialog;
 import kim.biryeong.semiontd.ui.rp.AugmentCardPack.EmptySlot;
@@ -52,6 +55,7 @@ public final class AugmentService {
     public static final int PREPARE_TICKS = 60 * 20;
     public static final int REVEAL_TICKS = 20;
     private static final String COMMAND = "/semiontd augment ";
+    static final String MIRROR = "job_queen_adv_towers_p";
     private final String sessionToken = UUID.randomUUID().toString();
     private final SemionDialogService dialogs = new SemionDialogService();
     private final Map<UUID, Long> revealedOffers = new HashMap<>();
@@ -257,8 +261,9 @@ public final class AugmentService {
         return switch (shortId(id)) {
             case "tactical_designation_1", "tactical_designation_2", "tactical_designation_3",
                     "overheat_core", "battlefield_mastery", "one_man_show", "job_villager_towers_p",
-                    "job_undead_towers_p", "job_plant_towers_p", "job_pet_towers_g1" -> 1;
-            case "frontline_specialization" -> 2;
+                    "job_undead_towers_p", "job_plant_towers_p", "job_pet_towers_g1",
+                    "job_animal_adv_towers_p", "job_undead_adv_towers_p" -> 1;
+            case "frontline_specialization", MIRROR -> 2;
             default -> 0;
         };
     }
@@ -356,6 +361,10 @@ public final class AugmentService {
                 .filter(tower -> switch (id) {
                     case "job_villager_towers_p" -> kim.biryeong.semiontd.tower.villager.VillagerAugments.giantTarget(tower);
                     case "job_undead_towers_p" -> kim.biryeong.semiontd.tower.undead.UndeadAugments.skeletonTarget(tower);
+                    case "job_animal_adv_towers_p" -> AdvTowers.belongsTo(tower.type(), AdvTowers.Family.ANIMAL);
+                    case "job_undead_adv_towers_p" -> tower instanceof LegacyRecipientTower
+                            && AdvTowers.belongsTo(tower.type(), AdvTowers.Family.UNDEAD);
+                    case MIRROR -> AdvTowers.find(tower.type()) == AdvTowers.RANDOM_CARD_SOLDIER;
                     case "job_plant_towers_p" -> tower instanceof kim.biryeong.semiontd.tower.plant.PlantTerraformTower;
                     case "job_pet_towers_g1" -> tower instanceof kim.biryeong.semiontd.tower.pet.PetTower pet && pet.isCompanion();
                     case "overheat_core" -> AugmentCombat.isOverheatEligible(tower);
@@ -559,6 +568,9 @@ public final class AugmentService {
         List<Tower> targets = eligibleTargets(game, player, card.id());
         if (targetCount(card.id()) > 0) {
             body.append("\n선택 가능 ").append(targets.size()).append("기");
+            if (shortId(card.id()).equals(MIRROR)) {
+                body.append("\n").append(AugmentTargetTool.mirrorLabel(choice)).append(" · 지정 도구로 한 번 더 누르면 원래대로 돌아옵니다.");
+            }
         }
         for (UUID targetId : java.util.Arrays.asList(choice.primaryTargetId(), choice.secondaryTargetId())) {
             if (targetId == null) {
@@ -647,6 +659,9 @@ public final class AugmentService {
     }
 
     private static String towerLabel(Tower tower) {
+        if (tower instanceof QueenCardTower card && AdvTowers.find(tower.type()) == AdvTowers.RANDOM_CARD_SOLDIER) {
+            return card.cardLabel() + " 카드병정";
+        }
         return tower.type().displayName() + " T" + ProductionTowerCatalog.entry(tower.type()).map(ProductionTowerCatalog.CatalogEntry::tier).orElse(0);
     }
 
@@ -1175,6 +1190,9 @@ public final class AugmentService {
             throw new GuiRequestException("TARGET_UNAVAILABLE", "선택한 타워는 현재 대상이 될 수 없습니다. 새 대상을 고르세요.");
         }
         if (targetSlot == 1 && (previous.primaryTargetId() == null || target.equals(previous.primaryTargetId()))) {
+            if (shortId(card.id()).equals(MIRROR)) {
+                throw new GuiRequestException("ROLE_TARGET_COLLISION", "첫 번째와 다른 카드병정을 고르세요.");
+            }
             throw new GuiRequestException("ROLE_TARGET_COLLISION", "선봉과 포대는 서로 다른 타워여야 합니다.");
         }
         return targetSlot == 0 ? new AugmentChoice(target, null, previous.mode())
@@ -1267,14 +1285,22 @@ public final class AugmentService {
                     return true;
                 }
                 UUID id = target.logicalId();
-                boolean pair = targetCount(selection.augmentId()) == 2;
-                UUID primary = !pair || leftClick ? id : old.primaryTargetId();
-                UUID secondary = pair ? leftClick ? old.secondaryTargetId() : id : null;
-                if (primary != null && primary.equals(secondary)) {
-                    error(online, "선봉과 포대는 서로 다른 타워여야 합니다.");
-                    return true;
+                if (shortId(selection.augmentId()).equals(MIRROR)) {
+                    next = old.toggleMirror(id);
+                    if (next.equals(old)) {
+                        error(online, "이미 두 장을 뒤집었습니다. 뒤집은 병정을 한 번 더 눌러 되돌리세요.");
+                        return true;
+                    }
+                } else {
+                    boolean pair = targetCount(selection.augmentId()) == 2;
+                    UUID primary = !pair || leftClick ? id : old.primaryTargetId();
+                    UUID secondary = pair ? leftClick ? old.secondaryTargetId() : id : null;
+                    if (primary != null && primary.equals(secondary)) {
+                        error(online, "선봉과 포대는 서로 다른 타워여야 합니다.");
+                        return true;
+                    }
+                    next = new AugmentChoice(primary, secondary, old.mode());
                 }
-                next = new AugmentChoice(primary, secondary, old.mode());
             }
             var eligible = (java.util.function.Predicate<AugmentDefinition>) card -> isEligible(game, player, card.id());
             var result = state.draftConfiguration(selection.milestoneRound(), game.currentRound(), state.configurationRevision(),
@@ -1305,6 +1331,9 @@ public final class AugmentService {
             case "overheat_core" -> "열화 상한 미만의 내 타워를 지정하세요. 흑마법사·엔드도 가능합니다. 계급병·식물 지뢰·가격표 버그 타워는 제외됩니다.";
             case "job_villager_towers_p" -> "내 T3 철 골렘을 지정하세요.";
             case "job_undead_towers_p" -> "내 스켈레톤 계열 타워를 지정하세요.";
+            case "job_animal_adv_towers_p" -> "마지막 한 쌍 효과를 받을 종류의 동물 한 마리를 지정하세요.";
+            case "job_undead_adv_towers_p" -> "해골에게 유산을 빌려줄 내 좀비나 말을 지정하세요.";
+            case MIRROR -> "조커를 제외한 내 카드병정을 누르세요. 다시 누르면 원래대로 돌아옵니다.";
             case "job_plant_towers_p" -> "내 지형 생성 식물을 지정하세요.";
             case "job_pet_towers_g1" -> "집사가 아닌 내 반려동물 타워를 지정하세요.";
             case "frontline_specialization" -> "전술 지명이 없는 내 공격 타워를 지정하세요. 흑마법사·엔드도 가능합니다. 좌클릭은 선봉, 우클릭은 포대입니다.";
@@ -1331,6 +1360,10 @@ public final class AugmentService {
             AugmentChoice choice = selection.choice();
             if (selfTargeted(player, card.id())) {
                 settings.add(card.displayName() + ": 마왕 자신");
+                continue;
+            }
+            if (shortId(card.id()).equals(MIRROR)) {
+                settings.add(card.displayName() + " " + AugmentTargetTool.mirrorCount(choice));
                 continue;
             }
             boolean targetMissing = targetCount(card.id()) > 0 && (choice.primaryTargetId() == null
@@ -1529,7 +1562,8 @@ public final class AugmentService {
                 throw new IllegalArgumentException("이 카드에는 선택할 타워 대상이 없습니다.");
             }
             List<Tower> targets = eligibleTargets(game, player, cardId);
-            body += "\n" + (count == 2 ? targetSlot == 0 ? "선봉" : "포대" : "대상") + "을 고르세요.\n"
+            boolean mirror = shortId(cardId).equals(MIRROR);
+            body += "\n" + (mirror ? "뒤집을 카드병정" : count == 2 ? targetSlot == 0 ? "선봉" : "포대" : "대상") + "을 고르세요.\n"
                     + "위치 보기를 누르면 창이 닫히고 해당 타워가 3초 동안 발광합니다. /증강으로 돌아오세요.";
             for (int index = 0; index < targets.size(); index++) {
                 Tower tower = targets.get(index);
@@ -1542,7 +1576,7 @@ public final class AugmentService {
                         + " " + tower.logicalId() + " " + targetSlot));
             }
             if (targetSlot == 1) {
-                buttons.add(button("선봉 다시 고르기", "view " + context + " target"));
+                buttons.add(button(mirror ? "첫 번째 병정 다시 고르기" : "선봉 다시 고르기", "view " + context + " target"));
             }
         } else if (step.equals("mode")) {
             for (String mode : modes(cardId)) {
@@ -1626,16 +1660,17 @@ public final class AugmentService {
         };
     }
 
-    private static void announceSelection(SemionGame game, ServerPlayer online, SemionPlayer player) {
-        var selection = player.augments().selections().stream().filter(value -> value.outcome() == PlayerAugmentState.Outcome.SELECTED)
-                .max(Comparator.comparingInt(PlayerAugmentState.Selection::milestoneRound)).orElse(null);
-        if (selection == null) {
-            return;
-        }
+    static Component selectionAnnouncement(SemionPlayer player, AugmentConfig config) {
+        // Admin offers can arrive out of milestone order. Use the same commit as the target tool.
+        var selection = player.augments().selections().getLast();
         var card = AugmentCatalog.find(selection.augmentId()).orElseThrow();
-        Component message = SemionText.prefixed(Component.literal(player.name() + " · ")
-                .append(cardWithHover(card, game.augmentConfig(), player))
+        return SemionText.prefixed(Component.literal(player.name() + " · ")
+                .append(cardWithHover(card, config, player))
                 .append(Component.literal(" 확정")));
+    }
+
+    private static void announceSelection(SemionGame game, ServerPlayer online, SemionPlayer player) {
+        Component message = selectionAnnouncement(player, game.augmentConfig());
         for (ServerPlayer viewer : online.level().getServer().getPlayerList().getPlayers()) {
             if (game.isActiveParticipant(viewer.getUUID()) || game.isMatchSpectator(viewer.getUUID())) {
                 viewer.sendSystemMessage(message);

@@ -33,12 +33,13 @@ class JobAugmentSelectionTest {
     @Test
     void everyBuilderKeepsItsApprovedNumberOfCards() {
         List<AugmentDefinition> cards = jobCards();
-        assertEquals(133, cards.size());
+        assertEquals(146, cards.size());
         var counts = cards.stream().collect(Collectors.groupingBy(AugmentDefinition::requiredJobId, Collectors.counting()));
-        assertEquals(33, counts.size());
+        assertEquals(37, counts.size());
         counts.forEach((job, count) -> assertEquals(switch (job) {
             case "semion-td:insect_towers" -> 6L;
-            case "semion-td:fantasy_towers" -> 3L;
+            case "semion-td:fantasy_towers", "semion-td:animal_adv_towers",
+                    "semion-td:undead_adv_towers", "semion-td:insect_adv_towers" -> 3L;
             default -> 4L;
         }, count.longValue(), job));
     }

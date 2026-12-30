@@ -8,6 +8,7 @@ import kim.biryeong.semiontd.api.area.AreaVfxStyles;
 import kim.biryeong.semiontd.api.area.AreaVfxSpec;
 import kim.biryeong.semiontd.api.area.MonsterAreaEffectRequest;
 import kim.biryeong.semiontd.augment.AugmentCombat;
+import kim.biryeong.semiontd.config.TowerBalanceRuntime;
 import kim.biryeong.semiontd.entity.monster.DamageType;
 import kim.biryeong.semiontd.entity.monster.SemionMonsterEntity;
 import kim.biryeong.semiontd.entity.tower.SemionTowerEntity;
@@ -26,11 +27,13 @@ import kim.biryeong.semiontd.tower.area.TowerAreaDamage;
 import net.minecraft.world.damagesource.DamageSource;
 
 public final class InsectUnitTower extends ProductionTower {
+    public static final String FIRST_UPGRADE_HINT = "첫 전투를 치른 뒤 준비 단계에서 업그레이드할 수 있습니다.";
+
     private int deathsThisRound;
     private int revivalsThisRound;
     private int reviveTicksRemaining = -1;
     private GridPosition revivePosition;
-    private List<GridPosition> reviveSpawnerKeys = List.of();
+    private List<UUID> reviveSpawnerKeys = List.of();
     private boolean freshPowerActive;
     private boolean waveActive;
     private boolean permanentDeath;
@@ -51,10 +54,10 @@ public final class InsectUnitTower extends ProductionTower {
 
     @Override
     public void onWaveStarted(PlayerLane lane, int currentRound) {
-        if (!larva) InsectAugments.beginWave(ownerPlayer(), currentRound);
+        if (!larva && !advanced()) InsectAugments.beginWave(ownerPlayer(), currentRound);
         waveActive = true;
         permanentDeath = false;
-        freshPowerActive = !larva && InsectTowers.tier(type()) == 1 && placedRound() == currentRound;
+        freshPowerActive = !advanced() && !larva && InsectTowers.tier(type()) == 1 && placedRound() == currentRound;
         shellReady = false;
         syncMaxHealth(effectBaseMaxHealth(), true);
         syncHealth(currentMaxHealth());
@@ -64,6 +67,7 @@ public final class InsectUnitTower extends ProductionTower {
     @Override
     public EntityVisual visual() {
         EntityVisual visual = super.visual();
+        if (advanced()) return visual.withScale(visual.scale() * Math.cbrt(healthRetention()));
         return freshPowerActive ? visual.withScale(visual.scale() * InsectBalance.freshPowerScale()) : visual;
     }
 
@@ -79,7 +83,7 @@ public final class InsectUnitTower extends ProductionTower {
         markTemporaryCopy(source.logicalId());
     }
 
-    boolean isLarva() {return larva;}
+    public boolean isLarva() {return larva;}
 
     @Override
     protected double builderCurrentMaxHealth() {
@@ -92,7 +96,7 @@ public final class InsectUnitTower extends ProductionTower {
     }
 
     public void detonateOnContact(SemionTowerEntity source, SemionMonsterEntity target) {
-        double range = InsectBalance.contactDetonationRange();
+        double range = InsectBalance.contactDetonationRange(type());
         if (!usesContactDetonation() || !waveActive || !source.isAlive()
                 || !source.isValidAttackTarget(target) || source.distanceToSqr(target) > range * range) {
             return;
@@ -103,11 +107,17 @@ public final class InsectUnitTower extends ProductionTower {
         isDestroyed(lastLaneForDetails);
     }
 
+    private boolean advanced() {
+        return InsectBalance.advanced(type());
+    }
+
     private double healthRetention() {
+        if (advanced()) return InsectBalance.moltingMultiplier(type(), revivalsThisRound, augmentSnapshot());
         return Math.pow(1.0 - InsectBalance.reviveHealthLossRatio(), revivalsThisRound);
     }
 
     private double incomingDamageMultiplier() {
+        if (advanced()) return 1.0;
         return (freshPowerActive ? InsectBalance.freshDamageTakenMultiplier() : 1.0)
                 * (1.0 + revivalsThisRound * InsectBalance.deathDamageTakenPerStack())
                 * (1.0 + (larva ? larvaIncomingDamageBonus : InsectAugments.evolutionBonus(this, "incomingDamageBonus")));
@@ -125,7 +135,7 @@ public final class InsectUnitTower extends ProductionTower {
     ) {
         if (blockFirstRevivedHit(damageAmount)) return 0;
         double reduction = InsectTowers.line(type()) == InsectTowers.UnitLine.SPIDER
-                ? InsectBalance.spiderDamageReduction(InsectTowers.tier(type()))
+                ? TowerBalanceRuntime.ability(type().id(), "damageReduction")
                 : 0.0;
         return damageAmount * (1.0 - reduction)
                 * incomingDamageMultiplier();
@@ -163,24 +173,26 @@ public final class InsectUnitTower extends ProductionTower {
         }
         GridPosition deathPosition = position();
         SemionTowerEntity source = runtimeEntity(lane).orElse(null);
-        double explosionDamage = deathExplosionDamage();
         List<Tower> spawners = livingSpawnersNear(lane, deathPosition);
-        if (!waveActive || larva || spawners.isEmpty()) {
+        boolean powder = powderActive(!spawners.isEmpty());
+        double explosionDamage = deathExplosionDamage() * powderMultiplier(powder);
+        if (!waveActive || larva || (advanced() && isTemporaryCopy()) || spawners.isEmpty()) {
             permanentDeath = true;
         } else {
             revivePosition = deathPosition;
-            reviveSpawnerKeys = spawners.stream().map(Tower::originalPosition).distinct().toList();
+            reviveSpawnerKeys = spawners.stream().map(Tower::logicalId).toList();
             reviveTicksRemaining = (int) Math.min(Integer.MAX_VALUE,
                     (long) InsectBalance.reviveBaseTicks(type())
+                            + (powder ? (int) augmentSnapshot().parameter(InsectAugments.POWDER, "extraWaitTicks", 40) : 0)
                             + (long) revivalsThisRound * InsectBalance.reviveIncrementTicks(type()));
             if (fastHatch(revivalsThisRound)) {
                 reviveTicksRemaining = Math.max(1, (int) Math.ceil(reviveTicksRemaining
                         * (1 - augmentSnapshot().parameter(InsectAugments.HATCH, "waitReduction", .5))));
             }
         }
-        if (waveActive) {
+        if (waveActive && !(advanced() && isTemporaryCopy())) {
             deathsThisRound++;
-            InsectAugments.reserveLarvae(this, lane);
+            if (!advanced()) InsectAugments.reserveLarvae(this, lane);
             // Commit the dead/waiting state before damage callbacks can query isDestroyed again.
             if (source != null) {
                 MonsterAreaEffectRequest request = MonsterAreaEffectRequest.aroundTower(
@@ -194,10 +206,19 @@ public final class InsectUnitTower extends ProductionTower {
         return permanentDeath;
     }
 
+    private boolean powderActive(boolean linked) {
+        return linked && advanced() && !isTemporaryCopy() && augmentSnapshot().has(InsectAugments.POWDER);
+    }
+
+    private double powderMultiplier(boolean powder) {
+        return powder ? 1.0 + augmentSnapshot().parameter(InsectAugments.POWDER, "explosionBonus", .50) : 1.0;
+    }
+
     @Override
     public void tick(PlayerLane lane) {
         if (reviveTicksRemaining >= 0) {
-            if (livingLinkedSpawners(lane).isEmpty()) {
+            List<Tower> linked = livingLinkedSpawners(lane);
+            if (linked.isEmpty()) {
                 cancelRevival();
                 permanentDeath = true;
                 return;
@@ -208,7 +229,11 @@ public final class InsectUnitTower extends ProductionTower {
                     return;
                 }
             }
-            revive(lane);
+            revive(lane, linked.getFirst());
+            if (advanced() && !isTemporaryCopy() && AugmentCombat.allowsTriggers()
+                    && augmentSnapshot().has(InsectAugments.SYNCHRONIZED_HATCH)) {
+                hatchCompanions(lane, linked);
+            }
             return;
         }
         super.tick(lane);
@@ -256,27 +281,40 @@ public final class InsectUnitTower extends ProductionTower {
     @Override
     public List<String> runtimeDetailLines() {
         ArrayList<String> lines = new ArrayList<>();
+        int livingSpawners = reviveTicksRemaining >= 0
+                ? livingLinkedSpawners(lastLaneForDetails).size()
+                : livingSpawnersNear(lastLaneForDetails, position()).size();
+        double multiplier = powderMultiplier(powderActive(livingSpawners > 0));
         String freshStatus = freshPowerActive
                 ? "<green>활성</green>"
                 : freshPowerPending() ? "<yellow>첫 웨이브 대기</yellow>" : "<gray>종료</gray>";
-        lines.add("<gold>첫 배치 강화</gold> " + freshStatus);
+        if (advanced()) {
+            int limit = InsectTowers.tier(type());
+            lines.add("<gold>탈피</gold> " + Math.min(limit, revivalsThisRound) + "/" + limit);
+            if (reviveTicksRemaining >= 0) {
+                double next = currentMaxHealth() / healthRetention()
+                        * InsectBalance.moltingMultiplier(type(), revivalsThisRound + 1, augmentSnapshot());
+                lines.add("부활 후 최대 체력 " + oneDecimal(next) + " · 다음 폭발 "
+                        + oneDecimal(next * InsectBalance.deathExplosionHealthRatio(type()) * multiplier));
+            }
+        } else {
+            lines.add("<gold>첫 배치 강화</gold> " + freshStatus);
+        }
         lines.add("<red>이번 라운드 사망</red> <white>" + deathsThisRound + "회</white>");
         if (shellReady) lines.add("<aqua>알껍질 방패</aqua> <white>다음 피해 1회 차단</white>");
         if (augmentSnapshot().has(InsectAugments.MARCH)) {
             lines.add("<green>현재 유충 (생성 대기 포함)</green> <white>" + InsectAugments.activeLarvae(attachedLane())
                     + "/" + (int) augmentSnapshot().parameter(InsectAugments.MARCH, "activeCap", 8) + "</white>");
         }
-        lines.add("<light_purple>폭발 기본 마법 피해</light_purple> <white>" + oneDecimal(deathExplosionDamage())
+        lines.add("<light_purple>폭발 기본 마법 피해</light_purple> <white>" + oneDecimal(deathExplosionDamage() * multiplier)
                 + "</white> · 반경 " + oneDecimal(InsectBalance.deathExplosionRadius(type())) + "칸");
-        lines.add("<green>부활 후 체력 유지율</green> <white>" + percent(healthRetention()) + "</white>");
+        String label = advanced() ? "기본 체력 대비 최대 체력" : "부활 후 체력 유지율";
+        lines.add("<green>" + label + "</green> <white>" + percent(healthRetention()) + "</white>");
         lines.add("<red>현재 받는 피해</red> <white>"
                 + oneDecimal(modifyIncomingDamage(null, null, 1.0)) + "배</white>");
         if (reviveTicksRemaining >= 0) {
             lines.add("<green>부활 대기</green> <white>" + oneDecimal(reviveTicksRemaining / 20.0) + "초</white>");
         }
-        int livingSpawners = reviveTicksRemaining >= 0
-                ? livingLinkedSpawners(lastLaneForDetails).size()
-                : livingSpawnersNear(lastLaneForDetails, position()).size();
         lines.add("<light_purple>스포너 연결</light_purple> "
                 + (livingSpawners > 0
                 ? "<green>" + livingSpawners + "기 연결</green>" : "<red>없음</red>"));
@@ -288,7 +326,8 @@ public final class InsectUnitTower extends ProductionTower {
     @Override
     public void onPlaced(PlayerLane lane) {
         lastLaneForDetails = lane;
-        if (!larva && !waveActive && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement()) {
+        if (advanced() && !waveActive) syncHealth(currentMaxHealth());
+        if (!advanced() && !waveActive && awaitingFirstWave()) {
             freshPowerActive = true;
             syncMaxHealth(effectBaseMaxHealth(), true);
             syncHealth(currentMaxHealth());
@@ -312,12 +351,16 @@ public final class InsectUnitTower extends ProductionTower {
         return reviveTicksRemaining;
     }
 
-    boolean freshPowerActive() {
+    public boolean freshPowerActive() {
         return freshPowerActive;
     }
 
+    public boolean awaitingFirstWave() {
+        return !larva && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement();
+    }
+
     boolean freshPowerPending() {
-        return !freshPowerActive && InsectTowers.tier(type()) == 1 && !waveStartedAfterPlacement();
+        return !advanced() && !freshPowerActive && awaitingFirstWave();
     }
 
     public boolean showDebugRevivalVfx(PlayerLane lane) {
@@ -334,22 +377,56 @@ public final class InsectUnitTower extends ProductionTower {
         return true;
     }
 
-    private void revive(PlayerLane lane) {
+    // Only a natural expiry in tick() can trigger a group. A rescued unit never starts another group.
+    private void hatchCompanions(PlayerLane lane, List<Tower> linked) {
+        int limit = (int) augmentSnapshot().parameter(InsectAugments.SYNCHRONIZED_HATCH, "extraRevivals", 2);
+        if (limit <= 0) return;
+        List<InsectSpawnerTower> available = linked.stream()
+                .filter(InsectSpawnerTower.class::isInstance).map(InsectSpawnerTower.class::cast)
+                .filter(spawner -> !spawner.synchronizedHatchUsed())
+                .sorted(Comparator.comparingDouble(spawner -> distanceSquared(position(), spawner.position())))
+                .toList();
+        if (available.isEmpty()) return;
+        // PlayerLane ticks towers in placement order. Later units have not decremented their timers yet.
+        record Waiting(InsectUnitTower unit, int remaining) {}
+        List<Waiting> candidates = new ArrayList<>();
+        boolean later = false;
+        for (Tower tower : lane.towers()) {
+            if (tower == this) {
+                later = true;
+                continue;
+            }
+            if (!(tower instanceof InsectUnitTower other) || other.reviveTicksRemaining <= 0
+                    || !other.advanced() || other.isTemporaryCopy() || !ownerPlayer().equals(other.ownerPlayer())
+                    || laneId() != other.laneId()) continue;
+            int remaining = other.reviveTicksRemaining - (later ? 1 : 0);
+            if (remaining > 0) candidates.add(new Waiting(other, remaining));
+        }
+        candidates.sort(Comparator.comparingInt(Waiting::remaining).reversed());
+        for (InsectSpawnerTower spawner : available) {
+            List<InsectUnitTower> waiting = candidates.stream().map(Waiting::unit)
+                    .filter(other -> other.reviveSpawnerKeys.contains(spawner.logicalId()))
+                    .limit(limit).toList();
+            if (waiting.isEmpty()) continue;
+            spawner.consumeSynchronizedHatch();
+            for (InsectUnitTower other : waiting) other.revive(lane, spawner);
+            return;
+        }
+    }
+
+    private void revive(PlayerLane lane, Tower linkedSpawner) {
         GridPosition destination = revivePosition;
-        Tower linkedSpawner = livingLinkedSpawners(lane).stream().findFirst().orElse(null);
         onRemoved(lane);
         syncPosition(destination);
         revivalsThisRound++;
-        shellReady = !larva && AugmentCombat.allowsTriggers() && augmentSnapshot().has(InsectAugments.SHELL);
+        shellReady = !advanced() && !larva && AugmentCombat.allowsTriggers() && augmentSnapshot().has(InsectAugments.SHELL);
         // The new entity has no effects from the old corpse; auras refresh through the normal path.
         syncEffectMaxHealth(effectBaseMaxHealth(), 0.0, false);
         syncHealth(currentMaxHealth());
         reviveTicksRemaining = -1;
         revivePosition = null;
         onPlaced(lane);
-        if (linkedSpawner != null) {
-            showRevivalVfx(lane, linkedSpawner);
-        }
+        showRevivalVfx(lane, linkedSpawner);
         reviveSpawnerKeys = List.of();
         if (fastHatch(revivalsThisRound - 1) && AugmentCombat.allowsTriggers()) {
             double radius = augmentSnapshot().parameter(InsectAugments.HATCH, "radius", 6);
@@ -365,7 +442,7 @@ public final class InsectUnitTower extends ProductionTower {
     }
 
     private boolean fastHatch(int completedRevivals) {
-        return !larva && AugmentCombat.allowsTriggers() && augmentSnapshot().has(InsectAugments.HATCH)
+        return !advanced() && !larva && AugmentCombat.allowsTriggers() && augmentSnapshot().has(InsectAugments.HATCH)
                 && completedRevivals < (int) augmentSnapshot().parameter(InsectAugments.HATCH, "revivalCount", 3);
     }
 
@@ -379,11 +456,11 @@ public final class InsectUnitTower extends ProductionTower {
         if (lane == null || center == null) {
             return List.of();
         }
-        double radiusSquared = InsectBalance.spawnerRadius() * InsectBalance.spawnerRadius();
+        double radius = InsectBalance.spawnerRadius(type());
         return lane.towers().stream()
                 .filter(tower -> ownerPlayer().equals(tower.ownerPlayer()))
                 .filter(tower -> isLivingAnchor(lane, tower))
-                .filter(tower -> distanceSquared(center, tower.position()) <= radiusSquared)
+                .filter(tower -> distanceSquared(center, tower.position()) <= radius * radius)
                 .toList();
     }
 
@@ -395,14 +472,16 @@ public final class InsectUnitTower extends ProductionTower {
                 .filter(tower -> ownerPlayer().equals(tower.ownerPlayer()))
                 .filter(tower -> isLivingAnchor(lane, tower))
                 .filter(tower -> InsectTowers.isSpawner(tower.type())
-                        ? reviveSpawnerKeys.contains(tower.originalPosition())
-                        : distanceSquared(revivePosition, tower.position()) <= InsectBalance.spawnerRadius() * InsectBalance.spawnerRadius())
+                        ? reviveSpawnerKeys.contains(tower.logicalId())
+                        : distanceSquared(revivePosition, tower.position()) <= InsectBalance.spawnerRadius(type()) * InsectBalance.spawnerRadius(type()))
                 .toList();
     }
 
     private boolean isLivingAnchor(PlayerLane lane, Tower tower) {
+        if (advanced() != InsectBalance.advanced(tower.type())) return false;
+        if (advanced() && (tower.isTemporaryCopy() || laneId() != tower.laneId())) return false;
         if (InsectTowers.isSpawner(tower.type())) return !tower.isDestroyed(lane);
-        return !larva && tower != this && augmentSnapshot().has(InsectAugments.COLONY)
+        return !advanced() && !larva && tower != this && augmentSnapshot().has(InsectAugments.COLONY)
                 && tower instanceof InsectUnitTower unit && !unit.larva
                 && unit.health() > 0 && unit.reviveTicksRemaining < 0 && !unit.permanentDeath
                 && unit.runtimeEntity(lane).map(SemionTowerEntity::isAlive).orElse(lane.arenaWorld() == null);

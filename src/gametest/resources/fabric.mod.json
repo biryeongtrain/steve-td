@@ -72,7 +72,12 @@
       "kim.biryeong.semiontd.game.RatingProfileCacheGameTest",
       "kim.biryeong.semiontd.game.ServerIoGameTest",
       "kim.biryeong.semiontd.cosmetic.NekopenHatGameTest",
-      "kim.biryeong.semiontd.tower.fantasy.FantasyGameTest"
+      "kim.biryeong.semiontd.tower.fantasy.FantasyGameTest",
+      "kim.biryeong.semiontd.tower.adv.ExperimentalBuilderGameTest",
+      "kim.biryeong.semiontd.tower.animal.AnimalAdvAugmentGameTest",
+      "kim.biryeong.semiontd.tower.undead.UndeadAdvAugmentGameTest",
+      "kim.biryeong.semiontd.tower.insect.InsectAdvAugmentsGameTest",
+      "kim.biryeong.semiontd.augment.AdvAugmentTargetGameTest"
     ]
   }
 }

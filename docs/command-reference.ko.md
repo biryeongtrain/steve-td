@@ -25,9 +25,11 @@
 | `/semiontd rating top` | ELO 순위표를 봅니다. |
 | `/semiontd job list` | 선택 가능한 빌더 목록을 봅니다. |
 | `/semiontd job ui` | 빌더 선택 UI를 엽니다. |
+| `/semiontd job ui experimental` | 동물·언데드·붉은 여왕·벌레 ADV 선택 창을 엽니다. |
 | `/semiontd job current` | 현재 선택한 빌더를 봅니다. |
 | `/semiontd job select <id>` | 빌더를 선택합니다. |
 | `/semiontd job stats` | 빌더별 선택률, 승률, 평균 순위와 평균 라운드를 봅니다. |
+| `/semiontd job stats experimental` | 실험 빌더 네 종의 통계를 봅니다. |
 | `/semiontd job stats <id>` | 지정 빌더의 전투, 인컴, 라인 방어 상세 통계를 봅니다. |
 | `/semiontd trait` | 특성 UI를 엽니다. |
 | `/semiontd trait ui [slot]` | 특성 UI를 열거나 특정 slot을 엽니다. |
@@ -68,6 +70,7 @@
 | `/semiontd end` | 진행 중인 게임을 강제 종료하고 로비로 돌립니다. |
 | `/semiontd reset` | 게임을 리셋하고 로비로 돌립니다. |
 | `/semiontd reload` | 설정 파일과 타워 카탈로그를 다시 불러옵니다. |
+| `/semiontd job manage experimental` | 실험 빌더를 개별적으로 켜거나 끕니다. |
 | `/semiontd resourcepack reload` | 스카이박스와 음악을 다시 읽고 Polymer 생성팩을 재생성·재전송합니다. |
 | `/semiontd testmode <true or false>` | 테스트 모드를 켜거나 끕니다. |
 | `/semiontd autojoin` | 다음 시작을 위한 팀 배정을 실행합니다. |

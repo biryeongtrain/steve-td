@@ -98,8 +98,7 @@ public final class SemionPlayer {
 
     public void assignJob(SemionJob job) {
         this.job = Objects.requireNonNull(job, "job");
-        this.builderOrigin = JobRegistry.officialBuilders().contains(job) ? "OFFICIAL"
-                : JobRegistry.creativeBuilders().contains(job) ? "CREATIVE" : null;
+        this.builderOrigin = job == JobRegistry.defaultJob() ? null : JobRegistry.categoryOf(job).name();
         this.builderEnabled = JobRegistry.isEnabled(job);
     }
 }

@@ -17,6 +17,9 @@ public final class InsectAugments {
     static final String COLONY = "job_insect_towers_p";
     static final String EVOLUTION_I = "job_insect_towers_s2";
     static final String EVOLUTION_II = "job_insect_towers_g3";
+    static final String MOLT = "job_insect_adv_towers_s";
+    static final String POWDER = "job_insect_adv_towers_g1";
+    static final String SYNCHRONIZED_HATCH = "job_insect_adv_towers_p";
     private static final Map<UUID, Round> ROUNDS = new HashMap<>();
 
     private InsectAugments() {}

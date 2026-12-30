@@ -50,7 +50,7 @@ class JobRegistryTest {
         JobRegistry.configureAvailability(disabled);
 
         assertTrue(JobRegistry.find(NetherTowerJob.ID).isPresent());
-        assertEquals(34, JobRegistry.all().size());
+        assertEquals(38, JobRegistry.all().size());
         assertTrue(JobRegistry.officialBuilders().stream().anyMatch(job -> job.id().equals(NetherTowerJob.ID)));
         assertTrue(JobRegistry.isEnabled(JobRegistry.defaultJob()));
         assertFalse(JobRegistry.isEnabled(NetherTowerJob.ID));
@@ -95,24 +95,25 @@ class JobRegistryTest {
                 BlueprintTowerJob.ID,
                 FantasyTowerJob.ID
         ), JobRegistry.creativeBuilders().stream().map(SemionJob::id).toList());
-        assertEquals(34, JobRegistry.all().size());
+        assertEquals(38, JobRegistry.all().size());
         assertTrue(JobRegistry.officialBuilders().stream().noneMatch(JobRegistry.defaultJob()::equals));
         assertTrue(JobRegistry.creativeBuilders().stream().noneMatch(JobRegistry.defaultJob()::equals));
         var player = new SemionPlayer(UUID.randomUUID(), "pirate-origin-test", TeamId.RED, 0,
                 new PlayerEconomy(EconomyConfig.defaultConfig()));
         player.assignJob(JobRegistry.find(PirateTowerJob.ID).orElseThrow());
         assertEquals("CREATIVE", player.builderOrigin());
+        player.assignJob(JobRegistry.find(AnimalAdvTowerJob.ID).orElseThrow());
+        assertEquals("EXPERIMENTAL", player.builderOrigin());
     }
 
     @Test
     void builderDescriptionsLeadNewPlayersFromStartToOperation() {
-        List<SemionJob> builders = Stream.concat(
-                JobRegistry.officialBuilders().stream(),
-                JobRegistry.creativeBuilders().stream()
-        ).toList();
+        List<SemionJob> builders = Stream.of(JobRegistry.Category.values())
+                .flatMap(group -> group.builders().stream()).toList();
         Set<String> optionalLabels = Set.of("주의 ", "연계 ", "성장 ");
 
-        assertEquals(33, builders.size());
+        assertEquals(37, builders.size());
+        assertEquals(37, builders.stream().distinct().count());
         for (SemionJob builder : builders) {
             List<String> lines = builder.description().stream().map(line -> line.getString()).toList();
             int maximumLines = FrostTowerJob.ID.equals(builder.id()) ? 4 : 3;

@@ -272,6 +272,32 @@ final class JobAugmentSummaries {
                     "금빛 시기로 라운드를 마치면 에메랄드 +{emeraldReward}, 다이아 +{diamondReward}";
             case "job_fantasy_towers_p" ->
                     "검은 시기까지의 상한 +{thresholdBonus}. 검은 시기에서 벗어날 때마다 상한 +{thresholdPerEscape}";
+            case "job_animal_adv_towers_s" ->
+                    "무리 스택당 주는 피해 +{damagePerStack:percent}. 최대 +{damageCap:percent}.";
+            case "job_animal_adv_towers_g1" ->
+                    "같은 종 첫 사망 시 {firstDeathStacks}스택. 최대 스택 생존자의 공격력과 체력은 {survivorMultiplier}배로 감소.";
+            case "job_animal_adv_towers_p" ->
+                    "선택한 종은 동료를 잃고 {survivors}마리만 남아도 모두 마지막 한 마리 효과를 받습니다.";
+            case "job_queen_adv_towers_s" ->
+                    "작은 패를 완성한 카드병정의 공격당 축소량 +{shrinkBonus:percent}.";
+            case "job_queen_adv_towers_g1" ->
+                    "무료 조커 {tickets}기 배치권. 작은 패에 가장 유리한 수를 대신합니다.";
+            case "job_queen_adv_towers_g2" ->
+                    "작은 패의 공격 속도 보너스 {speedMultiplier}배. 고정 추가 체력은 {flatHealthMultiplier:percent}만 적용.";
+            case "job_queen_adv_towers_p" ->
+                    "준비 때 일반 병정 최대 2장을 뒤집습니다. A와 K, 2와 Q가 바뀝니다.";
+            case "job_undead_adv_towers_s" ->
+                    "유산을 받은 좀비와 말은 받는 피해 {damageReduction:percent} 감소.";
+            case "job_undead_adv_towers_g1" ->
+                    "승급 해골의 유산을 가장 가까운 1기에게만 {legacyMultiplier}배로 지급.";
+            case "job_undead_adv_towers_p" ->
+                    "지정한 좀비나 말의 유산 효과를 승급 해골 전체가 {shareRatio:percent}씩 얻습니다.";
+            case "job_insect_adv_towers_s" ->
+                    "탈피할 때마다 기본 체력의 {healthPerRevival:percent}만큼 최대 체력 증가.";
+            case "job_insect_adv_towers_g1" ->
+                    "스포너와 연결된 벌레의 사망 폭발 피해 +{explosionBonus:percent}. 부활 대기 +{extraWaitTicks:seconds}초.";
+            case "job_insect_adv_towers_p" ->
+                    "부활 시 같은 스포너에서 대기 중인 최대 {extraRevivals}마리도 부활. 스포너당 전투 중 1회.";
             default -> card.description();
         };
         return AugmentDescriptions.renderTemplate(template, config.parametersFor(card.id()));

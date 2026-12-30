@@ -22,7 +22,7 @@ class JobAugmentCatalogTest {
             "hero_party", "succubus", "adversary_towers", "engineer_towers", "queen_towers", "atlantis_towers",
             "plant_towers", "army", "thunder", "demon_lord_towers", "gamble", "body", "pet_towers",
             "developer_towers", "frost", "pirate", "mage_towers", "insect_towers", "future_agency_towers", "blueprint",
-            "fantasy_towers");
+            "fantasy_towers", "animal_adv_towers", "queen_adv_towers", "undead_adv_towers", "insect_adv_towers");
 
     @BeforeAll
     static void bootstrap() {
@@ -33,8 +33,8 @@ class JobAugmentCatalogTest {
     @Test
     void allReviewIdsKeepTheirRegisteredBuilderAndOriginalCards() {
         var entries = JobAugmentCatalog.entries();
-        assertEquals(133, entries.size());
-        assertEquals(133, entries.stream().map(JobAugmentCatalog.Entry::reviewId).distinct().count());
+        assertEquals(146, entries.size());
+        assertEquals(146, entries.stream().map(JobAugmentCatalog.Entry::reviewId).distinct().count());
         for (int index = 0; index < JOBS.size(); index++) {
             String job = JOBS.get(index);
             String owner = "semion-td:" + switch (job) {
@@ -45,7 +45,8 @@ class JobAugmentCatalogTest {
             };
             String reviewPrefix = String.format(java.util.Locale.ROOT, "J%02d-", index + 1);
             assertTrue(JobRegistry.find(Identifier.parse(owner)).isPresent(), owner);
-            for (String suffix : job.equals("fantasy_towers") ? List.of("s", "g1", "p") : List.of("s", "g1", "g2", "p")) {
+            boolean oneGold = Set.of("fantasy_towers", "animal_adv_towers", "undead_adv_towers", "insect_adv_towers").contains(job);
+            for (String suffix : oneGold ? List.of("s", "g1", "p") : List.of("s", "g1", "g2", "p")) {
                 String reviewId = reviewPrefix + suffix.toUpperCase(java.util.Locale.ROOT);
                 var entry = entries.stream().filter(candidate -> candidate.reviewId().equals(reviewId)).findFirst().orElseThrow();
                 AugmentDefinition card = entry.definition();
@@ -76,7 +77,27 @@ class JobAugmentCatalogTest {
         assertFalse(changed.isEnabled("job_mage_towers_p"));
         assertTrue(changed.isEnabled("job_mage_towers_s"));
         assertEquals(changed, AugmentConfig.fromJson(changed.toJson()));
-        assertEquals(133, changed.parameters().keySet().stream().filter(id -> id.startsWith("semiontd:job_")).count());
+        assertEquals(146, changed.parameters().keySet().stream().filter(id -> id.startsWith("semiontd:job_")).count());
+    }
+
+    @Test
+    void advOverridesReachBothDetailsAndOfferCardsWithoutReplacingTheJoker() {
+        Map<String, Map<String, Double>> overrides = Map.of(
+                "job_animal_adv_towers_g1", Map.of("survivorMultiplier", 1.75),
+                "job_queen_adv_towers_g2", Map.of("flatHealthMultiplier", .65),
+                "job_undead_adv_towers_p", Map.of("shareRatio", .85),
+                "job_insect_adv_towers_g1", Map.of("extraWaitTicks", 50.0));
+        AugmentConfig config = new AugmentConfig(true, true, null, overrides, Set.of());
+        Map.of("job_animal_adv_towers_g1", "1.75배", "job_queen_adv_towers_g2", "65%",
+                "job_undead_adv_towers_p", "85%", "job_insect_adv_towers_g1", "2.5초")
+                .forEach((id, value) -> {
+                    var card = AugmentCatalog.find(id).orElseThrow();
+                    assertTrue(AugmentDescriptions.describe(card, config).contains(value), id);
+                    assertTrue(AugmentService.offerSummary(card, config).contains(value), id);
+                });
+        assertEquals(3.0, config.parameter("job_queen_adv_towers_g1", "tickets", -1));
+        assertEquals(.5, config.parameter("job_insect_adv_towers_g1", "explosionBonus", -1));
+        assertEquals(config, AugmentConfig.fromJson(config.toJson()));
     }
 
     @Test
@@ -112,6 +133,16 @@ class JobAugmentCatalogTest {
                 Map.of("job_fantasy_towers_s", Map.of("shieldRatio", 1.1)),
                 Map.of("job_fantasy_towers_g1", Map.of("emeraldReward", 0.5)),
                 Map.of("job_fantasy_towers_p", Map.of("thresholdPerEscape", 0.5)),
+                Map.of("job_animal_adv_towers_g1", Map.of("firstDeathStacks", 1.5)),
+                Map.of("job_animal_adv_towers_g1", Map.of("survivorMultiplier", 0.0)),
+                Map.of("job_animal_adv_towers_p", Map.of("survivors", 1.5)),
+                Map.of("job_queen_adv_towers_g2", Map.of("flatHealthMultiplier", 1.1)),
+                Map.of("job_queen_adv_towers_g2", Map.of("speedMultiplier", 0.0)),
+                Map.of("job_undead_adv_towers_p", Map.of("shareRatio", 1.1)),
+                Map.of("job_undead_adv_towers_g1", Map.of("legacyMultiplier", 0.0)),
+                Map.of("job_insect_adv_towers_s", Map.of("healthPerRevival", 1.1)),
+                Map.of("job_insect_adv_towers_g1", Map.of("extraWaitTicks", 2.5)),
+                Map.of("job_insect_adv_towers_p", Map.of("extraRevivals", 0.0)),
                 Map.of("job_pet_towers_s", Map.of("missingParameter", 1.0)))) {
             assertThrows(IllegalArgumentException.class,
                     () -> new AugmentConfig(false, false, null, invalid, Set.of()), invalid.toString());

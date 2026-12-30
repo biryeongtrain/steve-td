@@ -315,7 +315,9 @@ public final class AugmentTowerGameTest {
         } finally { cleanup(lane); }
     }
 
-    @GameTest public void barricadeOnlyOverridesTheExistingChoiceAtEqualDistance(GameTestHelper context) {
+    // All three targets must stay inside the loaded fixture and away from other lanes.
+    @GameTest(structure = "semion-td-gametest:combat_arena", padding = 16)
+    public void barricadeOnlyOverridesTheExistingChoiceAtEqualDistance(GameTestHelper context) {
         PlayerLane lane = lane(context);
         try {
             TowerType high = TowerType.builder("augment_test_high_aggro", "우선 대상").mineralCost(1)

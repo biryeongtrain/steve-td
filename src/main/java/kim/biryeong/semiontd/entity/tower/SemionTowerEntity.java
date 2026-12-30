@@ -41,6 +41,7 @@ import kim.biryeong.semiontd.game.TeamId;
 import kim.biryeong.semiontd.map.LaneRegionLayout;
 import kim.biryeong.semiontd.entity.tower.goal.TowerAttackMonsterGoal;
 import kim.biryeong.semiontd.tower.Tower;
+import kim.biryeong.semiontd.tower.adv.AdvTowers;
 import kim.biryeong.semiontd.tower.TowerDataKey;
 import kim.biryeong.semiontd.tower.pet.PetTower;
 import kim.biryeong.semiontd.tower.end.EndTower;
@@ -555,7 +556,7 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
     }
 
     public boolean convertsDamageToAttackSpeed() {
-        return runtimeTower != null && kim.biryeong.semiontd.tower.queen.QueenTowers.isQueenTower(runtimeTower.type());
+        return runtimeTower != null && kim.biryeong.semiontd.tower.queen.QueenTowers.isQueenTower(AdvTowers.roleOf(runtimeTower.type()));
     }
 
     private double convertedQueenAttackSpeedBonus() {
@@ -1279,8 +1280,11 @@ public final class SemionTowerEntity extends PathfinderMob implements AnimatedEn
             damageAmount = Math.min(damageAmount, runtimeTower.augmentSnapshot().parameter(
                     AugmentTowers.augmentId(runtimeTower.type()), "damagePerHitCap", 15));
         }
+        if (runtimeTower != null) {
+            damageAmount = runtimeTower.limitHealthDamage(this, damageAmount);
+            if (damageAmount <= 0.0 || runtimeTower.preventLethalDamage(this, damageSource, damageAmount)) {return;}
+        }
         double previousHealth = getHealth();
-        if (runtimeTower != null && runtimeTower.preventLethalDamage(this, damageSource, damageAmount)) {return;}
         if (runtimeTower != null && kim.biryeong.semiontd.tower.legion.LegionAugments.preventLethal(runtimeTower, this, damageAmount)) {return;}
         // Each lane hit is independent, including consecutive hits in the same tick.
         super.actuallyHurt(serverLevel, damageSource, (float) damageAmount);
