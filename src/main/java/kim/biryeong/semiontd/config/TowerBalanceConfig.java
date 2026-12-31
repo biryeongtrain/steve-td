@@ -1886,18 +1886,20 @@ public record TowerBalanceConfig(
     }
 
     /**
-     * 빌더 빌더 설계도의 가격 계수와 한도. 가격 = priceScale × P^priceExponent, P = 초당 피해/dpsUnit × (사거리/rangePivot)^rangeExponent
-     * + 체력/healthUnit. 기본값은 기존 타워의 가격대별 중앙값에 맞췄습니다.
+     * 빌더 빌더 설계도의 가격 계수와 한도. 가격 = priceScale × P^priceExponent, P = (초당 피해/dpsUnit)^dpsExponent × (사거리/rangePivot)^rangeExponent
+     * + (체력/healthUnit)^healthExponent. 지수는 비율이 1을 넘을 때만 적용합니다. 저가 할인까지 적용하면 기존 타워의 가격대별 중앙값 위력을 그 가격의 절반 안팎에 삽니다.
      */
     private static void putBlueprintAbilities(LinkedHashMap<String, Map<String, Double>> abilities) {
         putAbilities(abilities, kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID, Map.ofEntries(
-                Map.entry("priceScale", 16.5),
-                Map.entry("priceExponent", 1.6),
+                Map.entry("priceScale", 12.0),
+                Map.entry("priceExponent", 1.5),
                 Map.entry("earlyDiscountRatio", 0.30),
                 Map.entry("earlyDiscountFullPrice", 150.0),
                 Map.entry("earlyDiscountEndPrice", 350.0),
                 Map.entry("dpsUnit", 8.0),
                 Map.entry("healthUnit", 88.0),
+                Map.entry("dpsExponent", 0.8),
+                Map.entry("healthExponent", 0.9),
                 Map.entry("rangePivot", 6.0),
                 Map.entry("rangeExponent", 0.8),
                 Map.entry("magicDamageMultiplier", 1.0),
@@ -2406,8 +2408,8 @@ public record TowerBalanceConfig(
         validatePetAbilities();
         validateFantasyAbilities();
         String blueprint = kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID;
-        validateRatios(blueprint, "earlyDiscountRatio");
-        validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice");
+        validateRatios(blueprint, "earlyDiscountRatio", "dpsExponent", "healthExponent");
+        validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice", "dpsExponent", "healthExponent");
         if (ability(blueprint, "earlyDiscountEndPrice", 350.0)
                 <= ability(blueprint, "earlyDiscountFullPrice", 150.0)) {
             throw new IllegalArgumentException("Blueprint discount end price must exceed its full discount price.");
@@ -5644,9 +5646,11 @@ public record TowerBalanceConfig(
         legionEcho.put("cost", 260.0);
         legionEcho.put("copies", 5.0);
         putAbilities(abilities, "demon_lord_passive_legion_echo", legionEcho);
-        LinkedHashMap<String, Double> boundless = new LinkedHashMap<>();
-        boundless.put("cost", 120.0);
-        putAbilities(abilities, "demon_lord_passive_boundless", boundless);
+        LinkedHashMap<String, Double> dread = new LinkedHashMap<>();
+        dread.put("cost", 120.0);
+        dread.put("damageBonus", 0.1);
+        dread.put("defenseBonus", 0.1);
+        putAbilities(abilities, "demon_lord_passive_dread", dread);
         LinkedHashMap<String, Double> bladeWave = new LinkedHashMap<>();
         bladeWave.put("cost", 200.0);
         bladeWave.put("damageRatio", 0.6);

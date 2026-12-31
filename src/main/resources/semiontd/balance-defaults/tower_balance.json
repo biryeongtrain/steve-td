@@ -8083,8 +8083,8 @@
       "statMoveSpeedPerPoint": 0.03,
       "statMoveSpeedCap": 0.5,
       "autoIncomeThreshold": 0.7,
-      "enemyDispatchStatRatio": 0.4,
-      "enemyDispatchRatioPerLevel": 0.05
+      "enemyDispatchStatRatio": 0.85,
+      "enemyDispatchRatioPerLevel": 0.2975
     },
     "t1_wave_of_malice_tower": {
       "towerSlotCost": 3.0,
@@ -8571,13 +8571,15 @@
       "damageIntervalTicks": 20.0
     },
     "builder_blueprint": {
-      "priceScale": 16.5,
-      "priceExponent": 1.6,
+      "priceScale": 12.0,
+      "priceExponent": 1.5,
       "earlyDiscountRatio": 0.3,
       "earlyDiscountFullPrice": 150.0,
       "earlyDiscountEndPrice": 350.0,
       "dpsUnit": 8.0,
       "healthUnit": 88.0,
+      "dpsExponent": 0.8,
+      "healthExponent": 0.9,
       "rangePivot": 6.0,
       "rangeExponent": 0.8,
       "magicDamageMultiplier": 1.0,
@@ -8763,8 +8765,10 @@
       "cost": 260.0,
       "copies": 5.0
     },
-    "demon_lord_passive_boundless": {
-      "cost": 120.0
+    "demon_lord_passive_dread": {
+      "cost": 120.0,
+      "damageBonus": 0.1,
+      "defenseBonus": 0.1
     },
     "demon_lord_passive_blade_wave": {
       "cost": 200.0,

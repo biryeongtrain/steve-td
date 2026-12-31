@@ -45,7 +45,7 @@ public final class BlueprintBuilderGameTest {
             var modules = new java.util.LinkedHashMap<kim.biryeong.semiontd.tower.blueprint.BlueprintModule, Integer>();
             modules.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.SLOW, 1);
             modules.put(kim.biryeong.semiontd.tower.blueprint.BlueprintModule.ARMOR, 1);
-            BlueprintStats stats = new BlueprintStats(200, 20, 20, 6, 25, DamageType.PHYSICAL)
+            BlueprintStats stats = new BlueprintStats(400, 40, 20, 6, 25, DamageType.PHYSICAL)
                     .withModules(modules, kim.biryeong.semiontd.tower.blueprint.BlueprintTargetPriority.FIRST);
             Blueprint design = BlueprintStates.create(owner, "원본", stats, visual).blueprint();
             var reversed = new java.util.LinkedHashMap<kim.biryeong.semiontd.tower.blueprint.BlueprintModule, Integer>();

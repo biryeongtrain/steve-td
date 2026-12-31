@@ -7,7 +7,7 @@ import java.util.Map;
 import kim.biryeong.semiontd.config.SummonConfig;
 import kim.biryeong.semiontd.config.TowerBalanceConfig;
 import kim.biryeong.semiontd.config.TowerBalanceRuntime;
-import kim.biryeong.semiontd.config.WaveConfig;
+import kim.biryeong.semiontd.summon.SummonBalancePolicy;
 import kim.biryeong.semiontd.tower.demonlord.DemonLordTowers;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -28,23 +28,23 @@ class IncomeTowerBalanceTest {
         assertEquals(250, IncomeTowerBalance.upgradeCost(100, 4));
         assertEquals(3, IncomeTowerBalance.incomeAt(3, 1));
         assertEquals(15, IncomeTowerBalance.incomeAt(3, 5));
-        assertEquals(1.0, IncomeTowerBalance.statMultiplier(1), 1.0E-9);
-        assertEquals(2.6, IncomeTowerBalance.statMultiplier(5), 1.0E-9);
+        assertEquals(0.85, IncomeTowerBalance.statMultiplier(1), 1.0E-9);
+        assertEquals(2.04, IncomeTowerBalance.statMultiplier(5), 1.0E-9);
         assertEquals(55, IncomeTowerBalance.sellRefund(110));
     }
 
     @Test
-    void enemyDispatchUsesItsOwnLevelCurveWhileGuardsKeepFullGrowth() {
+    void enemyDispatchMatchesGuardsByDefaultAndCanBeTunedSeparately() {
         var original = TowerBalanceRuntime.current();
         var defaults = TowerBalanceConfig.defaultConfig();
-        var wave = new IncomeTowerBalance.WaveScale(7.5, 5.0);
+        var wave = new IncomeTowerBalance.RoundScale(7.5, 5.0);
         try {
             TowerBalanceRuntime.apply(defaults);
-            double[] ratios = {0.40, 0.45, 0.50, 0.55, 0.60};
+            double[] ratios = {0.85, 1.1475, 1.445, 1.7425, 2.04};
             for (int level = 1; level <= IncomeTowerBalance.MAX_LEVEL; level++) {
                 var enemy = IncomeTowerBalance.dispatchScale(wave, level, true);
                 var ally = IncomeTowerBalance.dispatchScale(wave, level, false);
-                double growth = 1.0 + 0.4 * (level - 1);
+                double growth = 0.85 * (1.0 + 0.35 * (level - 1));
                 assertEquals(7.5 * growth, ally.health(), 1.0E-9);
                 assertEquals(5.0 * growth, ally.attackDamage(), 1.0E-9);
                 assertEquals(wave.health() * ratios[level - 1], enemy.health(), 1.0E-9);
@@ -58,7 +58,7 @@ class IncomeTowerBalanceTest {
                 var enemy = IncomeTowerBalance.dispatchScale(wave, 5, true);
                 assertEquals(7.5 * (0.80 + step * 4), enemy.health(), 1.0E-9);
                 assertEquals(5.0 * (0.80 + step * 4), enemy.attackDamage(), 1.0E-9);
-                assertEquals(wave, IncomeTowerBalance.dispatchScale(wave, 1, false));
+                assertEquals(7.5 * 0.85, IncomeTowerBalance.dispatchScale(wave, 1, false).health(), 1.0E-9);
             }
         } finally {
             TowerBalanceRuntime.apply(original);
@@ -66,24 +66,30 @@ class IncomeTowerBalanceTest {
     }
 
     @Test
-    void waveScaleFollowsLaneMonstersWithoutBossSpikesOrDips() {
-        WaveConfig waves = WaveConfig.defaultConfig();
-        assertEquals(IncomeTowerBalance.WaveScale.NONE, IncomeTowerBalance.waveScale(waves, 1));
-        double previousHealth = 1.0;
-        double previousAttack = 1.0;
-        for (int round = 2; round <= 30; round++) {
-            IncomeTowerBalance.WaveScale scale = IncomeTowerBalance.waveScale(waves, round);
-            assertTrue(scale.health() >= previousHealth, "Health scale must never drop at round " + round);
-            assertTrue(scale.attackDamage() >= previousAttack, "Attack scale must never drop at round " + round);
-            previousHealth = scale.health();
-            previousAttack = scale.attackDamage();
+    void unitsFollowTheOrdinarySummonRoundCurve() {
+        assertEquals(IncomeTowerBalance.RoundScale.NONE, IncomeTowerBalance.roundScale(0));
+        assertEquals(IncomeTowerBalance.RoundScale.NONE, IncomeTowerBalance.roundScale(1));
+        for (int round = 1; round <= 40; round++) {
+            var scale = IncomeTowerBalance.roundScale(round);
+            assertEquals(SummonBalancePolicy.summonHealthMultiplier(round), scale.health(), 1.0E-9);
+            assertEquals(SummonBalancePolicy.summonAttackDamageMultiplier(round), scale.attackDamage(), 1.0E-9);
         }
-        IncomeTowerBalance.WaveScale round10 = IncomeTowerBalance.waveScale(waves, 10);
-        IncomeTowerBalance.WaveScale round15 = IncomeTowerBalance.waveScale(waves, 15);
-        IncomeTowerBalance.WaveScale round19 = IncomeTowerBalance.waveScale(waves, 19);
-        assertTrue(round10.health() > 1.5, "Lane monsters are clearly tougher by round 10.");
-        assertTrue(round19.health() > round10.health(), "Scaling keeps rising into the late rounds.");
-        assertTrue(round15.health() < 20.0, "A single boss round must not blow up the income unit scale.");
+    }
+
+    @Test
+    void bundledOgreReachesTheIntendedLateRoundStats() {
+        var original = TowerBalanceRuntime.current();
+        try {
+            TowerBalanceRuntime.apply(TowerBalanceConfig.defaultConfig());
+            var ogre = SummonConfig.defaultConfig().summons().get("ogre_champion");
+            for (boolean enemyLane : new boolean[] {true, false}) {
+                var scale = IncomeTowerBalance.dispatchScale(IncomeTowerBalance.roundScale(20), 5, enemyLane);
+                assertEquals(590 * 0.85 * 2.4 * 2.25, ogre.maxHealth() * scale.health(), 1.0E-6);
+                assertEquals(42 * 0.85 * 2.4 * 2.4, ogre.attackDamage() * scale.attackDamage(), 1.0E-6);
+            }
+        } finally {
+            TowerBalanceRuntime.apply(original);
+        }
     }
 
     /** 비싼 유닛일수록 타워 수를 더 차지하고, 번들 설정과 코드 기본값이 같습니다. */
@@ -102,22 +108,21 @@ class IncomeTowerBalanceTest {
     }
 
     @Test
-    void earlyInvasionUnitsLoseTwentyPercentStatsWithoutEconomyChanges() {
+    void invasionUnitStatsMatchOrdinarySummonsWithoutEconomyChanges() {
         SummonConfig defaults = SummonConfig.defaultConfig();
-        String[] ids = {"goblin_scout", "elf_assassin", "dark_priest"};
-        double[] health = {36, 72, 80};
-        double[] damage = {2, 5.6, 6.4};
-        long[] costs = {35, 110, 140};
-        long[] income = {2, 5, 6};
-        for (int i = 0; i < ids.length; i++) {
-            var unit = defaults.summons().get(ids[i]);
-            assertEquals(health[i], unit.maxHealth(), 1.0e-9);
-            assertEquals(damage[i], unit.attackDamage(), 1.0e-9);
-            assertEquals(costs[i], unit.emeraldCost());
-            assertEquals(income[i], unit.incomeGain());
+        double[] health = {27, 66, 84, 102, 160, 205, 230, 350, 390, 490, 590};
+        double[] damage = {2.3, 5.5, 7, 9, 13, 13, 15, 23, 25, 33, 42};
+        long[] costs = {35, 110, 140, 170, 230, 290, 350, 420, 470, 590, 710};
+        long[] income = {2, 5, 6, 8, 10, 13, 15, 18, 20, 25, 30};
+        for (int i = 0; i < health.length; i++) {
+            String id = IncomeTowerBalance.UNIT_IDS.get(i);
+            var unit = defaults.summons().get(id);
+            assertEquals(health[i], unit.maxHealth(), 1.0e-9, id);
+            assertEquals(damage[i], unit.attackDamage(), 1.0e-9, id);
+            assertEquals(costs[i], unit.emeraldCost(), id);
+            assertEquals(income[i], unit.incomeGain(), id);
         }
-        assertEquals(460, defaults.summons().get("siege_golem").maxHealth());
-        assertEquals(40, defaults.summons().get("siege_golem").attackDamage());
+        assertEquals(IncomeTowerBalance.UNIT_IDS.size(), health.length);
     }
 
     @Test

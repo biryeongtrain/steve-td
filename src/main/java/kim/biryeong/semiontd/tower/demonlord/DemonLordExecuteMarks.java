@@ -53,20 +53,14 @@ public final class DemonLordExecuteMarks {
         }
         double ratio = TowerBalanceRuntime.ability(altar.type().id(), "executeHealthRatio", 0.50);
         Map<Integer, SemionMonsterEntity> now = new HashMap<>();
-        List<PlayerLane> lanes = state.boundless() ? lane.teamLanes() : List.of(lane);
-        for (PlayerLane each : lanes) {
-            if (each.arenaWorld() == null) {
+        for (Monster monster : List.copyOf(lane.activeMonsters())) {
+            if (monster == null || !monster.isAlive() || !monster.hasMinecraftEntity()
+                    || monster.health() > monster.maxHealth() * ratio || !state.canFight(monster)) {
                 continue;
             }
-            for (Monster monster : List.copyOf(each.activeMonsters())) {
-                if (monster == null || !monster.isAlive() || !monster.hasMinecraftEntity()
-                        || monster.health() > monster.maxHealth() * ratio || !state.canFight(monster)) {
-                    continue;
-                }
-                if (each.arenaWorld().getEntity(monster.minecraftEntityId()) instanceof SemionMonsterEntity entity
-                        && entity.isAlive() && !entity.isStealthed()) {
-                    now.put(entity.getId(), entity);
-                }
+            if (lane.arenaWorld().getEntity(monster.minecraftEntityId()) instanceof SemionMonsterEntity entity
+                    && entity.isAlive() && !entity.isStealthed()) {
+                now.put(entity.getId(), entity);
             }
         }
         update(player, now);

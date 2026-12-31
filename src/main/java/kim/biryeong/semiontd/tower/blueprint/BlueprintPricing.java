@@ -9,15 +9,19 @@ import kim.biryeong.semiontd.entity.monster.DamageType;
  *
  * <p>가격은 "위력" P를 초선형으로 올린 값입니다.
  * <pre>
- *   공격  = (초당 피해 × 피해 유형 배율 / dpsUnit) × (사거리 / rangePivot)^rangeExponent × Π(1 + 공격 모듈 가중치 × 단계)
- *   생존  = 체력 / healthUnit × Π(1 + 생존 모듈 가중치 × 단계)
+ *   공격  = 성장(초당 피해 / dpsUnit, dpsExponent) × 피해 유형 배율 × (사거리 / rangePivot)^rangeExponent × Π(1 + 공격 모듈 가중치 × 단계)
+ *   생존  = 성장(체력 / healthUnit, healthExponent) × Π(1 + 생존 모듈 가중치 × 단계)
+ *   성장(x, 지수) = x가 1 이하면 x, 넘으면 x^지수
  *   유틸  = Σ 유틸 모듈 가중치 × 단계 × √(초당 맞힘) × (1 + utilityTargetBonus × (맞히는 대상 수 - 1))
  *   소환  = (기본 공격 위력 + 기본 생존 위력) × 하수인 능력치 비율 × 평균 동시 개체 수 × summon.powerWeight
  *   P     = 공격 + 생존 + 유틸 + Σ 지원 모듈 위력 × 단계 + 소환
  *   가격  = priceScale × P^priceExponent   (priceStep 단위로 반올림, 최소 minimumPrice)
  * </pre>
- * 기본 계수는 기존 빌더 타워의 가격대별 중앙값(가격 50·130·260 → 초당 피해 8·16.7·26.7, 체력 88·140·200)에
- * 맞췄습니다. 저가 설계도는 최대 30% 할인하고, 기존 가격 150~350 구간에서 할인율을 선형으로 줄입니다.
+ * 설계도 타워는 다른 빌더처럼 타워를 모아 능력치를 올릴 수 없으므로, 기본 초당 피해와 체력은 높일수록 위력을 덜 셉니다.
+ * 모듈 가중치와 사거리 계수는 줄이지 않습니다.
+ *
+ * <p>저가 설계도는 최대 30% 할인하고, 할인 전 가격 150~350 구간에서 할인율을 선형으로 줄입니다. 기본 계수로는 기존 빌더
+ * 타워의 가격대별 중앙값(가격 50·130·260 → 초당 피해 8·16.7·26.7, 체력 88·140·200)의 위력을 20·55·95에 삽니다.
  * 지수가 1보다 커서 세게 만들수록 값이 가파르게 오릅니다.
  * 계수는 모두 {@link BlueprintTowers#CONFIG_ID} 아래 능력 값이라 설정에서 바꿀 수 있습니다.
  */
@@ -58,9 +62,6 @@ public final class BlueprintPricing {
 
     /** 가격 공식의 위력 P. 공격 쪽, 생존 쪽, 지원 모듈을 더합니다. */
     public static double power(BlueprintStats stats) {
-        double offense = stats.damagePerSecond() * damageTypeMultiplier(stats.damageType()) / value("dpsUnit");
-        double rangeFactor = Math.pow(Math.max(0.1, stats.range()) / value("rangePivot"), value("rangeExponent"));
-        double defense = stats.maxHealth() / value("healthUnit");
         // 모듈은 서로 겹쳐 세지므로(다중 사격 화살마다 광역·연쇄가 터짐) 같은 쪽 모듈끼리는 곱합니다.
         double offenseMultiplier = 1.0;
         double defenseMultiplier = 1.0;
@@ -78,7 +79,21 @@ public final class BlueprintPricing {
                 case SUMMON -> { /* 하수인은 다른 모듈을 계승하지 않으므로 별도 계산합니다. */ }
             }
         }
-        return offense * rangeFactor * offenseMultiplier + defense * defenseMultiplier + utility + support + summonPower(stats);
+        return baseOffense(stats) * offenseMultiplier + baseDefense(stats) * defenseMultiplier + utility + support + summonPower(stats);
+    }
+
+    private static double baseOffense(BlueprintStats stats) {
+        double rangeFactor = Math.pow(Math.max(0.1, stats.range()) / value("rangePivot"), value("rangeExponent"));
+        return growth(stats.damagePerSecond() / value("dpsUnit"), value("dpsExponent"))
+                * damageTypeMultiplier(stats.damageType()) * rangeFactor;
+    }
+
+    private static double baseDefense(BlueprintStats stats) {
+        return growth(stats.maxHealth() / value("healthUnit"), value("healthExponent"));
+    }
+
+    private static double growth(double amount, double exponent) {
+        return amount <= 1.0 ? amount : Math.pow(amount, exponent);
     }
 
     private static double summonPower(BlueprintStats stats) {
@@ -87,9 +102,7 @@ public final class BlueprintPricing {
             return 0.0;
         }
         BlueprintModule summon = BlueprintModule.SUMMON;
-        double offense = stats.damagePerSecond() * damageTypeMultiplier(stats.damageType()) / value("dpsUnit");
-        double rangeFactor = Math.pow(Math.max(0.1, stats.range()) / value("rangePivot"), value("rangeExponent"));
-        double basePower = offense * rangeFactor + stats.maxHealth() / value("healthUnit");
+        double basePower = baseOffense(stats) + baseDefense(stats);
         double averageCount = Math.min(summon.value("count", level),
                 summon.value("durationTicks", level) / summon.value("intervalTicks", level));
         return basePower * summon.value("statRatio", level) * averageCount * summon.priceWeight();
