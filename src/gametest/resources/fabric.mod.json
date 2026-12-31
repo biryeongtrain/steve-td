@@ -77,7 +77,8 @@
       "kim.biryeong.semiontd.tower.animal.AnimalAdvAugmentGameTest",
       "kim.biryeong.semiontd.tower.undead.UndeadAdvAugmentGameTest",
       "kim.biryeong.semiontd.tower.insect.InsectAdvAugmentsGameTest",
-      "kim.biryeong.semiontd.augment.AdvAugmentTargetGameTest"
+      "kim.biryeong.semiontd.augment.AdvAugmentTargetGameTest",
+      "kim.biryeong.semiontd.summon.invasion.InvasionAreaAttackGameTest"
     ]
   }
 }

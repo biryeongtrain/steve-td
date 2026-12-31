@@ -417,6 +417,10 @@
 - **파견 배율**은 `tower_balance.json`의 `abilities.demon_lord_global`에서 조정합니다. 1레벨은
   `enemyDispatchStatRatio`(기본 0.40), 강화당 증가분은 `enemyDispatchRatioPerLevel`(기본 0.05)입니다.
   `/semiontd reload` 후 다음 파견부터 적용됩니다. 설치비·인컴·일반 소환·마수 소환은 그대로입니다.
+- **침공군 범위 공격**: 오우거 투사와 암흑 신관은 노린 타워부터 가까운 순서로 최대 5개까지 맞힙니다. 드워프 총병의
+  관통탄은 타워를 하나 꿰뚫을 때마다 피해가 20%씩 줄어듭니다. 암흑 신관은 `16 × 신관의 체력 성장 배율 + 대상 최대 체력의
+  4%`를 치유합니다. `summons.json`의 해당 유닛 `abilityValues`에 `maxTargets`, `pierceFalloff`, `healAmount`,
+  `healMaxHealthRatio`를 넣어 바꿀 수 있습니다.
 - 구매한 스킬은 재접속해도 경기 동안 유지됩니다. 새 경기에서만 비워집니다.
 - **핫바**: 전투 중에는 핫바 전체가 마왕 전용입니다. 스킬과 **9번 슬롯의 마검**(네더라이트 검)만
   남습니다. **전투에서 벗어나면** 스킬을 걷고 평소 매치 도구(나침반·에코 샤드)를 돌려줍니다.
