@@ -8571,8 +8571,8 @@
       "damageIntervalTicks": 20.0
     },
     "builder_blueprint": {
-      "priceScale": 16.5,
-      "priceExponent": 1.6,
+      "priceScale": 12.0,
+      "priceExponent": 1.5,
       "earlyDiscountRatio": 0.3,
       "earlyDiscountFullPrice": 150.0,
       "earlyDiscountEndPrice": 350.0,
