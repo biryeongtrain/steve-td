@@ -102,9 +102,9 @@ public final class IncomeTowerGameTest {
                     "Levelling the income tower must succeed.");
             require(tower.level() == 2, "Level up must raise the level.");
             var preview = IncomeTowerService.previewScale(game, tower.level(), IncomeTowerService.guardsAllies(owner));
-            require(Math.abs(preview.health() - 0.45) < 1.0E-6
-                            && Math.abs(preview.attackDamage() - 0.45) < 1.0E-6,
-                    "One upgrade must raise the enemy preview from 40% to 45%.");
+            require(Math.abs(preview.health() - 1.1475) < 1.0E-6
+                            && Math.abs(preview.attackDamage() - 1.1475) < 1.0E-6,
+                    "One upgrade must raise the enemy preview from 85% to 114.75%.");
             require(economy.income() == incomeBefore + incomePerLevel * 2, "Each level must add its income.");
             require(economy.emerald() == emeraldBefore - buildCost - IncomeTowerBalance.upgradeCost(buildCost, 1),
                     "Level up must be paid in emerald.");
@@ -135,7 +135,7 @@ public final class IncomeTowerGameTest {
             var goblin = game.summonShop().find("goblin_scout").orElseThrow();
             double expectedThreat = goblin.maxHealth() * preview.health() + goblin.attackDamage() * preview.attackDamage();
             require(Math.abs(enemyLane.queuedSummonThreat() - threatBefore - expectedThreat) < 1.0E-6,
-                    "The enemy queue must contain the reduced unit shown in the preview.");
+                    "The enemy queue must contain the unit shown in the preview.");
             require(lane.towerAt(grid) == tower, "The income tower must stay after sending its unit.");
             require(tower.entityId().isEmpty(), "The income tower body must be hidden while the round is fought.");
             lane.resetForRound();
@@ -149,26 +149,26 @@ public final class IncomeTowerGameTest {
     }
 
     @GameTest(maxTicks = 20)
-    public void onlyEnemyDispatchReducesAllInvasionUnits(GameTestHelper context) {
+    public void everyInvasionUnitStartsAtTheLevelOneRatioOnEitherSide(GameTestHelper context) {
         UUID owner = stableUuid("income-dispatch-owner");
         UUID enemy = stableUuid("income-dispatch-enemy");
         SemionGame game = startedGame(context, owner, enemy);
         try {
             var sender = game.players().get(owner);
-            var wave = new IncomeTowerBalance.WaveScale(2.2, 2.0);
+            var scale = new IncomeTowerBalance.RoundScale(2.2, 2.0);
             var position = GridPosition.from(emptyPosition(game.playerLane(owner).orElseThrow(), 0));
             for (String id : IncomeTowerBalance.UNIT_IDS) {
                 var unit = game.summonShop().find(id).orElseThrow();
                 var tower = new IncomeTower(IncomeTowerService.towerType(unit), owner, TeamId.RED, 1, position, id);
-                var sent = IncomeTowerService.createDispatch(game, sender, tower, TeamId.BLUE, 1, wave).orElseThrow();
-                var guard = IncomeTowerService.createDispatch(game, sender, tower, TeamId.RED, 1, wave).orElseThrow();
-                require(Math.abs(sent.maxHealth() - unit.maxHealth() * 2.2 * 0.40) < 1.0E-6
+                var sent = IncomeTowerService.createDispatch(game, sender, tower, TeamId.BLUE, 1, scale).orElseThrow();
+                var guard = IncomeTowerService.createDispatch(game, sender, tower, TeamId.RED, 1, scale).orElseThrow();
+                require(Math.abs(sent.maxHealth() - unit.maxHealth() * 2.2 * 0.85) < 1.0E-6
                                 && Math.abs(sent.health() - sent.maxHealth()) < 1.0E-6
-                                && Math.abs(sent.attackDamage() - unit.attackDamage() * 2.0 * 0.40) < 1.0E-6,
-                        id + " must start at 40% of its wave-scaled stats on an enemy lane.");
-                require(Math.abs(guard.maxHealth() - unit.maxHealth() * 2.2) < 1.0E-6
-                                && Math.abs(guard.attackDamage() - unit.attackDamage() * 2.0) < 1.0E-6,
-                        id + " must retain full stats when deployed to its own team.");
+                                && Math.abs(sent.attackDamage() - unit.attackDamage() * 2.0 * 0.85) < 1.0E-6,
+                        id + " must start at 85% of its round-scaled stats on an enemy lane.");
+                require(Math.abs(guard.maxHealth() - unit.maxHealth() * 2.2 * 0.85) < 1.0E-6
+                                && Math.abs(guard.attackDamage() - unit.attackDamage() * 2.0 * 0.85) < 1.0E-6,
+                        id + " must start at 85% of its round-scaled stats when it guards its own team.");
             }
             context.succeed();
         } finally {
@@ -197,11 +197,11 @@ public final class IncomeTowerGameTest {
             }
             var incomeTower = (IncomeTower) lane.towerAt(GridPosition.from(position));
             var sent = IncomeTowerService.createDispatch(game, game.players().get(owner), incomeTower,
-                    TeamId.BLUE, 1, IncomeTowerBalance.WaveScale.NONE).orElseThrow();
+                    TeamId.BLUE, 1, IncomeTowerBalance.RoundScale.NONE).orElseThrow();
             var unit = game.summonShop().find("goblin_scout").orElseThrow();
-            require(Math.abs(sent.maxHealth() - unit.maxHealth() * 0.60) < 1.0E-6
-                            && Math.abs(sent.attackDamage() - unit.attackDamage() * 0.60) < 1.0E-6,
-                    "A level-five enemy dispatch must have 60% of the wave-scaled stats, without guard growth.");
+            require(Math.abs(sent.maxHealth() - unit.maxHealth() * 2.04) < 1.0E-6
+                            && Math.abs(sent.attackDamage() - unit.attackDamage() * 2.04) < 1.0E-6,
+                    "A level-five enemy dispatch must have 204% of the round-scaled stats.");
             var state = kim.biryeong.semiontd.tower.demonlord.DemonLordStates.getOrCreate(owner);
             require(kim.biryeong.semiontd.tower.demonlord.DemonLordSkillShop.buyPassive(state, economy,
                             kim.biryeong.semiontd.tower.demonlord.DemonLordPassiveSlot.EIGHT,
@@ -226,11 +226,11 @@ public final class IncomeTowerGameTest {
             require(guards.getFirst().isTemporaryCopy() && !guards.getFirst().countsForLaneDefense(),
                     "The guard is temporary and does not hold the lane on its own.");
             var preview = IncomeTowerService.previewScale(game, incomeTower.level(), IncomeTowerService.guardsAllies(owner));
-            require(Math.abs(preview.health() - 2.6) < 1.0E-6 && Math.abs(preview.attackDamage() - 2.6) < 1.0E-6,
+            require(Math.abs(preview.health() - 2.04) < 1.0E-6 && Math.abs(preview.attackDamage() - 2.04) < 1.0E-6,
                     "A level-five guard keeps full level growth.");
-            require(Math.abs(guards.getFirst().type().maxHealth() - unit.maxHealth() * 2.6) < 1.0E-6
-                            && Math.abs(guards.getFirst().type().damage() - unit.attackDamage() * 2.6) < 1.0E-6,
-                    "The enemy dispatch reduction must not weaken an allied guard.");
+            require(Math.abs(guards.getFirst().type().maxHealth() - unit.maxHealth() * 2.04) < 1.0E-6
+                            && Math.abs(guards.getFirst().type().damage() - unit.attackDamage() * 2.04) < 1.0E-6,
+                    "The deployed guard must match the level-five preview.");
             context.succeed();
         } finally {
             if (game != null) {

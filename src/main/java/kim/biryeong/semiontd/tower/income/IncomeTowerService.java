@@ -200,22 +200,20 @@ public final class IncomeTowerService {
     }
 
     /** 상점과 관리 창에 표시할 이번 라운드 능력치 배율. 호위는 실제 배치 시 적용되는 패시브까지 반영합니다. */
-    public static IncomeTowerBalance.WaveScale previewScale(SemionGame game, int level, boolean guard) {
-        var wave = IncomeTowerBalance.waveScale(game.waveConfig(), game.currentRound());
-        var stats = IncomeTowerBalance.dispatchScale(wave, level, !guard);
+    public static IncomeTowerBalance.RoundScale previewScale(SemionGame game, int level, boolean guard) {
+        var stats = IncomeTowerBalance.dispatchScale(IncomeTowerBalance.roundScale(game.currentRound()), level, !guard);
         if (!guard) {
             return stats;
         }
         var passive = DemonLordPassive.INVASION_GUARD;
-        return new IncomeTowerBalance.WaveScale(stats.health() * passive.ability("healthRatio", 1.0),
+        return new IncomeTowerBalance.RoundScale(stats.health() * passive.ability("healthRatio", 1.0),
                 stats.attackDamage() * passive.ability("damageRatio", 1.0));
     }
 
     /**
      * 이 타워가 이번 라운드에 보낼 유닛 한 마리.
      *
-     * <p>라운드 보정은 소환 몹 공식 대신 기본 레인 몹이 라운드마다 세지는 비율({@link IncomeTowerBalance#waveScale})을
-     * 쓰고, 그 위에 레벨 보정을 곱합니다.
+     * <p>일반 소환 몹과 같은 라운드 곡선({@link IncomeTowerBalance#roundScale})에 레벨 보정을 곱합니다.
      */
     public static Optional<Monster> createDispatch(
             SemionGame game,
@@ -223,7 +221,7 @@ public final class IncomeTowerService {
             IncomeTower tower,
             TeamId targetTeam,
             int targetLaneId,
-            IncomeTowerBalance.WaveScale scale
+            IncomeTowerBalance.RoundScale scale
     ) {
         SummonMonsterType unit = unit(game, tower.summonId()).orElse(null);
         if (unit == null) {

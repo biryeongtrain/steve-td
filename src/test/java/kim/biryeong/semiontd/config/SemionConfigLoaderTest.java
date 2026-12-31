@@ -459,8 +459,8 @@ final class SemionConfigLoaderTest {
                 {"abilities":{"demon_lord_global":{"enemyDispatchStatRatio":0.8,"bladeDamage":23.0}}}
                 """);
         TowerBalanceConfig migrated = SemionConfigLoader.load(tempDir, LoggerFactory.getLogger("test")).towerBalance();
-        assertEquals(0.40, migrated.ability(global, "enemyDispatchStatRatio", -1));
-        assertEquals(0.05, migrated.ability(global, "enemyDispatchRatioPerLevel", -1));
+        assertEquals(0.85, migrated.ability(global, "enemyDispatchStatRatio", -1));
+        assertEquals(0.2975, migrated.ability(global, "enemyDispatchRatioPerLevel", -1));
         assertEquals(23.0, migrated.ability(global, "bladeDamage", -1));
         String saved = Files.readString(path);
         assertTrue(saved.contains("enemyDispatchRatioPerLevel"));

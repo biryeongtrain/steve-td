@@ -1511,7 +1511,7 @@ public final class SemionGame {
      * 보냅니다. 레인은 소환 몹의 인컴 레인 배분 규칙을 따릅니다.
      */
     private void dispatchIncomeTowers() {
-        IncomeTowerBalance.WaveScale scale = IncomeTowerBalance.waveScale(waveConfig, currentRound);
+        IncomeTowerBalance.RoundScale scale = IncomeTowerBalance.roundScale(currentRound);
         java.util.Random guardRandom = new java.util.Random();
         for (SemionTeam team : livingTeams()) {
             for (PlayerLane lane : team.laneGroup().lanes()) {

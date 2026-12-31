@@ -47,9 +47,9 @@ class BlueprintPricingTest {
     @Test
     void earlyDesignsDiscountTheMedianBasedPrice() {
         // 기존 빌더 타워 가격대별 중앙값: 가격 50·130·260 → 체력 88·140·200, 초당 피해 8·16.7·26.7, 사거리 5.5·6.25·7.
-        assertEquals(30, BlueprintPricing.price(stats(88, 8.0, 5.5)));
-        assertEquals(95, BlueprintPricing.price(stats(140, 16.7, 6.25)));
-        assertEquals(270, BlueprintPricing.price(stats(200, 26.7, 7.0)));
+        assertEquals(20, BlueprintPricing.price(stats(88, 8.0, 5.5)));
+        assertEquals(60, BlueprintPricing.price(stats(140, 16.7, 6.25)));
+        assertEquals(135, BlueprintPricing.price(stats(200, 26.7, 7.0)));
     }
 
     @Test
@@ -66,9 +66,9 @@ class BlueprintPricingTest {
             if (price >= 350) assertEquals(price, discounted);
             previous = discounted;
         }
-        assertEquals(65, BlueprintPricing.price(stats(150, 10, 6)));
+        assertEquals(40, BlueprintPricing.price(stats(150, 10, 6)));
         TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 0.0)));
-        assertEquals(95, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
+        assertEquals(60, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 1.1))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountEndPrice", 150.0))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountFullPrice", 400.0))));
@@ -285,8 +285,8 @@ class BlueprintPricingTest {
     @Test
     void summonsPayForBaseHealthAndDamageButNotInheritedModules() {
         BlueprintStats plain = stats(300, 0, 6);
-        assertEquals(80, BlueprintPricing.price(plain));
-        long[] expected = {145, 215, 240};
+        assertEquals(55, BlueprintPricing.price(plain));
+        long[] expected = {85, 110, 120};
         double[] powerRatios = {0.35, 0.60, 0.675};
         for (int level = 1; level <= 3; level++) {
             BlueprintStats summoned = plain.withModules(Map.of(BlueprintModule.SUMMON, level), BlueprintTargetPriority.FIRST);

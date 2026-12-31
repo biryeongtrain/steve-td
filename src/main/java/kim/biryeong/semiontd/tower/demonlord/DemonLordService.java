@@ -312,7 +312,6 @@ public final class DemonLordService {
         DemonLordState state = DemonLordStates.getOrCreate(owner);
         state.syncAugments(lane.augmentSnapshot());
         state.setLaneId(lane.laneId());
-        state.setTeamId(lane.teamId());
         long gameTime = lane.arenaWorld().getGameTime();
         state.augments().tickVisuals(gameTime);
 
@@ -659,8 +658,7 @@ public final class DemonLordService {
             return;
         }
         if (!lane.clearedThisRound()) {
-            // 경계 없는 마왕은 라인 밖으로 나가 아군 라인을 도울 수 있습니다.
-            if (!state.boundless() && !containsHorizontally(layout.laneArea(), player.position())) {
+            if (!containsHorizontally(layout.laneArea(), player.position())) {
                 teleport(player, laneCentre(layout));
             }
             return;
@@ -673,7 +671,7 @@ public final class DemonLordService {
                     (area.minX + area.maxX) / 2.0,
                     area.maxY,
                     (area.minZ + area.maxZ) / 2.0));
-        } else if (!state.boundless() && !layout.isInsideFinalDefenseTowerArea(player.position())) {
+        } else if (!layout.isInsideFinalDefenseTowerArea(player.position())) {
             teleport(player, layout.clampToFinalDefenseTowerArea(player.position()));
         }
     }
