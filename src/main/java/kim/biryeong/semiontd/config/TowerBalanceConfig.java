@@ -1886,8 +1886,8 @@ public record TowerBalanceConfig(
     }
 
     /**
-     * 빌더 빌더 설계도의 가격 계수와 한도. 가격 = priceScale × P^priceExponent, P = 초당 피해/dpsUnit × (사거리/rangePivot)^rangeExponent
-     * + 체력/healthUnit. 저가 할인까지 적용하면 기존 타워의 가격대별 중앙값 위력을 그 가격의 절반 안팎에 삽니다.
+     * 빌더 빌더 설계도의 가격 계수와 한도. 가격 = priceScale × P^priceExponent, P = (초당 피해/dpsUnit)^dpsExponent × (사거리/rangePivot)^rangeExponent
+     * + (체력/healthUnit)^healthExponent. 지수는 비율이 1을 넘을 때만 적용합니다. 저가 할인까지 적용하면 기존 타워의 가격대별 중앙값 위력을 그 가격의 절반 안팎에 삽니다.
      */
     private static void putBlueprintAbilities(LinkedHashMap<String, Map<String, Double>> abilities) {
         putAbilities(abilities, kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID, Map.ofEntries(
@@ -1898,6 +1898,8 @@ public record TowerBalanceConfig(
                 Map.entry("earlyDiscountEndPrice", 350.0),
                 Map.entry("dpsUnit", 8.0),
                 Map.entry("healthUnit", 88.0),
+                Map.entry("dpsExponent", 0.8),
+                Map.entry("healthExponent", 0.9),
                 Map.entry("rangePivot", 6.0),
                 Map.entry("rangeExponent", 0.8),
                 Map.entry("magicDamageMultiplier", 1.0),
@@ -2406,8 +2408,8 @@ public record TowerBalanceConfig(
         validatePetAbilities();
         validateFantasyAbilities();
         String blueprint = kim.biryeong.semiontd.tower.blueprint.BlueprintTowers.CONFIG_ID;
-        validateRatios(blueprint, "earlyDiscountRatio");
-        validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice");
+        validateRatios(blueprint, "earlyDiscountRatio", "dpsExponent", "healthExponent");
+        validatePositive(blueprint, "earlyDiscountFullPrice", "earlyDiscountEndPrice", "dpsExponent", "healthExponent");
         if (ability(blueprint, "earlyDiscountEndPrice", 350.0)
                 <= ability(blueprint, "earlyDiscountFullPrice", 150.0)) {
             throw new IllegalArgumentException("Blueprint discount end price must exceed its full discount price.");

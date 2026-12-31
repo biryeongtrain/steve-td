@@ -8578,6 +8578,8 @@
       "earlyDiscountEndPrice": 350.0,
       "dpsUnit": 8.0,
       "healthUnit": 88.0,
+      "dpsExponent": 0.8,
+      "healthExponent": 0.9,
       "rangePivot": 6.0,
       "rangeExponent": 0.8,
       "magicDamageMultiplier": 1.0,

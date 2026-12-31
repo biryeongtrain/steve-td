@@ -48,8 +48,8 @@ class BlueprintPricingTest {
     void earlyDesignsDiscountTheMedianBasedPrice() {
         // 기존 빌더 타워 가격대별 중앙값: 가격 50·130·260 → 체력 88·140·200, 초당 피해 8·16.7·26.7, 사거리 5.5·6.25·7.
         assertEquals(20, BlueprintPricing.price(stats(88, 8.0, 5.5)));
-        assertEquals(60, BlueprintPricing.price(stats(140, 16.7, 6.25)));
-        assertEquals(135, BlueprintPricing.price(stats(200, 26.7, 7.0)));
+        assertEquals(55, BlueprintPricing.price(stats(140, 16.7, 6.25)));
+        assertEquals(95, BlueprintPricing.price(stats(200, 26.7, 7.0)));
     }
 
     @Test
@@ -68,7 +68,7 @@ class BlueprintPricingTest {
         }
         assertEquals(40, BlueprintPricing.price(stats(150, 10, 6)));
         TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 0.0)));
-        assertEquals(60, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
+        assertEquals(55, BlueprintPricing.price(stats(150, 10, 6)), "Discount can be tuned with existing balance settings.");
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountRatio", 1.1))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountEndPrice", 150.0))));
         assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of("earlyDiscountFullPrice", 400.0))));
@@ -78,11 +78,47 @@ class BlueprintPricingTest {
     void strongerDesignsCostMoreThanProportionally() {
         long base = BlueprintPricing.price(stats(150, 15.0, 6.0));
         long doubled = BlueprintPricing.price(stats(300, 30.0, 6.0));
-        assertTrue(doubled > base * 2.5, "Doubling every stat must more than double the price: " + base + " -> " + doubled);
+        assertTrue(doubled > base * 2, "Doubling every stat must more than double the price: " + base + " -> " + doubled);
         assertTrue(BlueprintPricing.price(stats(150, 15.0, 9.0)) > base, "More range must cost more.");
         assertTrue(BlueprintPricing.price(stats(400, 15.0, 6.0)) > base, "More health must cost more.");
         assertTrue(BlueprintPricing.price(new BlueprintStats(150, 15.0, 20, 6.0, 25, DamageType.TRUE)) > base,
                 "True damage must cost more than physical damage.");
+    }
+
+    @Test
+    void largeRawStatsAreDiscountedButModuleWeightsAreNot() {
+        BlueprintStats small = stats(88, 8, 6);
+        BlueprintStats large = stats(880, 80, 6);
+        BlueprintStats debuffer = stats(30, 0, 6).withModules(
+                Map.of(BlueprintModule.SLOW, 3, BlueprintModule.STUN, 3), BlueprintTargetPriority.FIRST);
+        BlueprintStats armed = large.withModules(Map.of(BlueprintModule.SPLASH, 3), BlueprintTargetPriority.FIRST);
+        double largePower = BlueprintPricing.power(large);
+        double debufferPower = BlueprintPricing.power(debuffer);
+        double splashOnly = BlueprintPricing.power(armed) - largePower;
+        assertEquals(2.0, BlueprintPricing.power(small), 1.0e-9);
+        assertEquals(Math.pow(10, 0.8) + Math.pow(10, 0.9), largePower, 1.0e-9);
+        assertEquals(Math.pow(10, 0.8) * 3 * BlueprintModule.SPLASH.priceWeight(), splashOnly, 1.0e-9);
+
+        TowerBalanceRuntime.apply(summonConfig(Map.of("dpsExponent", 1.0, "healthExponent", 1.0)));
+        assertEquals(2.0, BlueprintPricing.power(small), 1.0e-9, "Small designs must cost the same.");
+        assertEquals(20.0, BlueprintPricing.power(large), 1.0e-9, "Exponent 1 must restore linear pricing.");
+        assertEquals(debufferPower, BlueprintPricing.power(debuffer), 1.0e-9, "Utility modules must not get cheaper.");
+        for (String key : java.util.List.of("dpsExponent", "healthExponent")) {
+            assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of(key, 0.0))), key);
+            assertThrows(IllegalArgumentException.class, () -> TowerBalanceRuntime.apply(summonConfig(Map.of(key, 1.1))), key);
+        }
+    }
+
+    @Test
+    void largerStatsNeverLowerThePrice() {
+        for (double health = 30; health <= 3000; health += 90) {
+            long previous = 0;
+            for (double damage = 0; damage <= 400; damage += 5) {
+                long price = BlueprintPricing.price(stats(health, damage, 6));
+                assertTrue(price >= previous, "Price dropped at health " + health + " damage " + damage);
+                previous = price;
+            }
+        }
     }
 
     @Test
@@ -285,8 +321,8 @@ class BlueprintPricingTest {
     @Test
     void summonsPayForBaseHealthAndDamageButNotInheritedModules() {
         BlueprintStats plain = stats(300, 0, 6);
-        assertEquals(55, BlueprintPricing.price(plain));
-        long[] expected = {85, 110, 120};
+        assertEquals(45, BlueprintPricing.price(plain));
+        long[] expected = {70, 90, 95};
         double[] powerRatios = {0.35, 0.60, 0.675};
         for (int level = 1; level <= 3; level++) {
             BlueprintStats summoned = plain.withModules(Map.of(BlueprintModule.SUMMON, level), BlueprintTargetPriority.FIRST);
