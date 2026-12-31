@@ -568,8 +568,8 @@ final class DemonLordTowerCatalogTest {
         assertEquals(500.0, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "baseMaxHealth", -1), EPSILON);
         assertEquals(52.5, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "maxHealthPerLevel", -1), EPSILON);
         assertEquals(19.0, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "bladeDamage", -1), EPSILON);
-        assertEquals(0.40, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchStatRatio", -1), EPSILON);
-        assertEquals(0.05, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchRatioPerLevel", -1), EPSILON);
+        assertEquals(0.85, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchStatRatio", -1), EPSILON);
+        assertEquals(0.2975, merged.ability(DemonLordTowers.GLOBAL_CONFIG_ID, "enemyDispatchRatioPerLevel", -1), EPSILON);
         assertEquals(34.0, merged.ability(DemonLordSkill.WAVE_OF_MALICE.towerId(1), "damage", -1), EPSILON);
     }
 
